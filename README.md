@@ -1,9 +1,11 @@
 # SNK integral codegen
 
-> **Experimental branch.** The generator changes on this branch (`method` / `store_order` options,
-> recurrence-DAG expressions, templated per-primitive body) are temporary and experimental, and are
-> still being validated on x86. See [`bench/README.md`](bench/README.md). Use `main` for the
-> published version.
+> **Experimental branch.** The generator changes on this branch (`method` / `hrr_method` /
+> `store_order` / `tile_bytes` / `greedy_min_live` options, recurrence-DAG and per-primitive HGP expressions, grid
+> tiling, templated per-primitive body) are temporary and experimental. The first round of changes
+> was timed on an Apple M4 Pro; everything (both rounds) has been timed on an AMD Threadripper 9960X
+> (Zen 5) only. See [`bench/README.md`](bench/README.md) and the round 2 report
+> [`bench/ROUND2_REPORT.md`](bench/ROUND2_REPORT.md). Use `main` for the published version.
 
 Integral kernel code generation for evaluating 3c1e nuclear attraction-type integrals, originally used for seminumerical exchange (SNK). Both VRR and HRR kernels can be generated with/without same-center optimizations for arbitrary multishells (sets of shells sharing the same center and primitive exponents but potentially having different L quantum numbers and contraction coefficients). 
 
@@ -38,10 +40,15 @@ codegen.generate_hrr(MSA="G", MSB="F", same_center=False, dname="SNK_CODEGEN", v
 
 where `MSA`, `MSB` are strings corresponding to a multishell in `MULTISHELLS` (`multishells.py`), `same_center` is a boolean controlling whether or not a same-center kernel is generated, `dname` is the output directory name (which will be created if it does not exist), and `verbose` is a boolean controlling the level of printing during execution.
 
-Both functions also take two optional keyword arguments:
+Both functions also take these optional keyword arguments:
 
-- `method` (`'auto'`, `'cse'` or `'dag'`, default `'auto'`): how the per-primitive VRR expressions are built. `'cse'` fully unrolls every target integral and applies SymPy CSE. `'dag'` assigns one temporary to every distinct recurrence intermediate (building the larger shell first) and applies CSE on top, which needs far fewer floating point operations for different-center integrals. `'auto'` uses `'dag'` for different-center and `'cse'` for same-center kernels.
-- `store_order` (`'end'` or `'asap'`, default `'end'`): whether the integral stores come after all temporaries, or each store comes right after the last temporary it needs. This changes register pressure; which is faster depends on the kernel and the compiler.
+- `method` (`'auto'`, `'cse'`, `'dag'` or `'hgp'`, default `'auto'`): how the per-primitive expressions (VRR kernel integrals, HRR kernel base integrals) are built. `'cse'` fully unrolls every target integral and applies SymPy CSE (original approach). `'dag'` assigns one temporary to every distinct recurrence intermediate (decrementing the smaller shell first, and choosing the axis of every step so that as many `1/2p` terms as possible vanish) and applies CSE on top. `'hgp'` (different-center VRR kernels only) runs the recurrence on center A only and transfers angular momentum to shell B with the horizontal recurrence inside the grid loop (Head-Gordon–Pople per primitive; the transfer always goes from A to B, which keeps the accuracy of the original kernels, while the B to A direction was measured to be up to 35x less accurate for LA < LB). `'auto'` builds every applicable candidate and keeps the one with the fewest floating point operations per grid point (`'cse'`/`'dag'` for same-center, `'dag'`/`'hgp'` for different-center kernels).
+- `hrr_method` (`generate_hrr` only; `'auto'`, `'cse'` or `'dag'`, default `'auto'`): the same choice for the final HRR step, which runs once per contracted shell pair.
+- `store_order` (`'auto'`, `'end'`, `'asap'` or `'greedy'`, default `'auto'`): the order of the statements in the grid loop. `'end'` computes all temporaries first and then stores all integrals (original), `'asap'` stores each integral right after the last temporary it needs, `'greedy'` is a register-pressure-aware list schedule (about half the peak number of live values of `'end'`; GCC hardly reorders straight-line code on x86, so this order is close to the machine order). `'auto'` uses `'greedy'` only where the `'end'` order would keep more than `greedy_min_live` grid values live at once, and `'end'` otherwise: below that the values fit in the vector registers anyway, and the greedy order only costs instruction-level parallelism (it was measured up to ~1.5x slower for small kernels and up to ~1.5x faster for large ones).
+- `greedy_min_live` (integer, default `32`): the threshold of `store_order='auto'`. 32 is the number of vector registers of AVX-512, NEON and SVE; on Zen 5 the greedy order stopped losing and started to pay off between 28 and 36 live values of the `'end'` order (measured for every kernel with LA + LB <= 8, untiled). For a target with 16 vector registers (AVX2, SSE) 16 may be better (not measured).
+- `tile_bytes` (integer or `None`, default `16384`): if set, the grid batch is processed in tiles of TB grid points, and all primitives of a tile are accumulated in a small contiguous scratch tile on the stack (at most `tile_bytes`, so that it stays in the L1 cache) before it is written out once (VRR) or turned into the final integrals by the HRR step (HRR kernels; the `base_integrals` argument is then not used). This avoids re-reading and re-writing the whole integral buffer from L2 for every primitive and the cache-set conflicts of its power-of-two strides. VRR kernels skip the tile and accumulate straight into the output when called with fewer than `SNK_TILE_MIN_NPRIM` (default 3) primitives, or when their output buffer (integrals x `gb_size` x `sizeof(T)`) is no larger than `SNK_TILE_MIN_BYTES` (default `SNK_TILE_BYTES`) and fits in L1 anyway; both were measured faster untiled. TB is a power-of-two multiple of 64 bytes; the generated code reads the budget from the `SNK_TILE_BYTES` macro (default `tile_bytes`) and caps TB at `SNK_TILE_MAX` (default 64 points); these macros can be changed per machine at compile time (e.g. `-DSNK_TILE_BYTES=32768`) without regenerating the kernels. `None` gives the untiled loop structure.
+
+The kernels' interface is unchanged. With tiling, the stack use of a kernel call grows by at most `SNK_TILE_BYTES` (plus a small input buffer for grid batches with fewer than TB points).
 
 ## License
 

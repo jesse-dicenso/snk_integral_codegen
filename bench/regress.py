@@ -3,9 +3,10 @@
 #
 #   python bench/regress.py --cxx g++
 #
-#   56 cases (28 kernels x float/double) x 4 generator settings: VRR/HRR, same/different center,
-#   S..F shells and the SP / SPD multishells (with contraction coefficient ratios).
+#   70 cases (35 kernels x float/double) x 9 generator settings: VRR/HRR, same/different center,
+#   S..G shells and the SP / SPD multishells (with contraction coefficient ratios).
 #   Output buffers are pre-filled with NaN so unwritten entries fail. Exit code = number of failures.
+#   (bench/sweep.py checks every kernel up to LA + LB = 8 against a long double reference.)
 #
 
 import argparse
@@ -19,14 +20,26 @@ from common import (REPO_DIR, CPP_INPUTS, export_original_generator, generate_as
 
 KERNELS = [("VRR", a, b, bool(sc)) for a, b, sc in [
                ("S","S",0), ("P","S",0), ("S","P",0), ("P","P",0), ("D","P",0), ("P","D",0), ("D","D",0),
-               ("F","P",0), ("D","F",0), ("SP","SP",0), ("SPD","P",0), ("P","SPD",0),
-               ("D","P",1), ("P","D",1), ("SP","SP",1), ("D","D",1), ("SPD","SP",1)]] + \
+               ("F","P",0), ("D","F",0), ("G","D",0), ("D","G",0), ("SP","SP",0), ("SPD","P",0), ("P","SPD",0),
+               ("SPD","SPD",0), ("D","P",1), ("P","D",1), ("SP","SP",1), ("D","D",1), ("SPD","SP",1)]] + \
           [("HRR", a, b, bool(sc)) for a, b, sc in [
-               ("P","P",0), ("D","P",0), ("P","D",0), ("F","D",0), ("D","F",0), ("SP","P",0),
-               ("SPD","SP",0), ("P","SPD",0), ("D","D",1), ("SP","SP",1), ("P","SPD",1)]]
+               ("P","P",0), ("D","P",0), ("P","D",0), ("F","D",0), ("D","F",0), ("G","F",0), ("F","G",0),
+               ("SP","P",0), ("SPD","SP",0), ("P","SPD",0), ("SPD","SPD",0), ("D","D",1), ("SP","SP",1),
+               ("P","SPD",1), ("SPD","D",1)]]
 
-VARIANTS = {"ng_auto_end": {}, "ng_auto_asap": {"store_order": "asap"},
-            "ng_cse_end": {"method": "cse"}, "ng_dag_asap": {"method": "dag", "store_order": "asap"}}
+# kwargs a generator function does not take (hrr_method for VRR kernels) are dropped (common.py).
+# Tests run with nprim = 3 and gb_size = 37: tiled VRR kernels take the tiled path, tiles of up to
+# 64 points cover the small-batch path, 'ng_tile_min' (8 / 16 point tiles) the full-tile path with an
+# overlapping last tile; the untiled kernels cover the code VRR kernels use for nprim < 3.
+VARIANTS = {"ng_default": {},
+            "ng_untiled_end": {"store_order": "end", "tile_bytes": None},
+            "ng_cse": {"method": "cse", "hrr_method": "cse", "tile_bytes": None},
+            "ng_dag_asap": {"method": "dag", "store_order": "asap", "hrr_method": "dag"},
+            "ng_hgp_end": {"method": "hgp", "store_order": "end", "hrr_method": "dag"},
+            "ng_hgp_untiled": {"method": "hgp", "hrr_method": "cse", "tile_bytes": None},
+            "ng_tile_min": {"tile_bytes": 64, "method": "dag", "store_order": "asap"},
+            "ng_tile_min_hgp": {"tile_bytes": 64, "method": "hgp"},
+            "ng_greedy": {"store_order": "greedy", "hrr_method": "dag"}}
 
 # The original generator emits `PBx = PAx + ABx` without declaring PAx when LAmax == 0, so these
 # do not compile; they are checked against the new generator's unrolled 'cse' path instead.
@@ -75,7 +88,7 @@ template <typename T> void check(const char* name, const char* var, const std::v
                 kind, A, B, sc = k
                 fn = kernel_name(*k)
                 nci, nbase, Nmax, nrat = kernel_sizes(*k)
-                ref_ns = "ng_cse_end" if k in BROKEN_ORIGINAL else "orig"
+                ref_ns = "ng_cse" if k in BROKEN_ORIGINAL else "orig"
                 tests.append(f"test_{T}_{fn}")
                 f.write(f"void test_{T}_{fn}() {{\n  typedef {T} T; const int nprim = 3, gb = 37;  // odd gb_size exercises the SIMD remainder\n")
                 f.write(f"  Inputs<T> in = make_inputs<T>(nprim, gb, {Nmax}, {nrat}, 7);\n")

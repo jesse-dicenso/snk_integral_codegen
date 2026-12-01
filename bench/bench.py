@@ -84,6 +84,7 @@ def main():
     ap.add_argument("--reps", type=int, default=50, help="calls per timing round")
     ap.add_argument("--pad-bytes", type=int, default=64, help="stride padding for *_pad variants")
     ap.add_argument("--out", default=None, help="work directory (default: a new temp dir)")
+    ap.add_argument("--cpu", type=int, default=None, help="run the timing binaries pinned to this hardware thread (taskset)")
     args = ap.parse_args()
 
     kernels = parse_kernels(args.kernels)
@@ -128,7 +129,8 @@ def main():
     with open(results, "w") as res:
         res.write(f"# cxx: {args.cxx}  flags: {args.flags}  nprim: {args.nprim}  pad: {args.pad_bytes} B\n")
         for k, exe, _ in builds:
-            out = subprocess.check_output([exe, str(args.reps)], text=True)
+            pin = ["taskset", "-c", str(args.cpu)] if args.cpu is not None else []
+            out = subprocess.check_output(pin + [exe, str(args.reps)], text=True)
             print(out, end="", flush=True)
             res.write(out)
     print(f"results: {results}")

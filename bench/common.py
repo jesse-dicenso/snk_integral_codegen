@@ -32,7 +32,7 @@ def export_original_generator(dest):
     return dest
 
 _GEN_SCRIPT = r'''
-import sys, json
+import sys, json, inspect
 gen_dir, out_dir, spec = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 sys.path.insert(0, gen_dir)
 import multishells
@@ -40,7 +40,8 @@ multishells.MULTISHELLS.update({k: tuple(v) for k, v in spec["extra"].items()})
 import codegen
 for kind, A, B, sc, kw in spec["kernels"]:
     f = codegen.generate_vrr if kind == "VRR" else codegen.generate_hrr
-    f(A, B, sc, out_dir, False, **kw)
+    accepted = inspect.signature(f).parameters   # e.g. hrr_method only exists for generate_hrr
+    f(A, B, sc, out_dir, False, **{k: v for k, v in kw.items() if k in accepted})
 '''
 
 def generate_async(gen_dir, out_dir, kernels, kwargs):

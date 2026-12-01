@@ -121,12 +121,79 @@ def do_VRR_multishell(vLA,vLB,same_center,verbose=False):
 #                                                                                                     #
 #   The order in which indices are decremented changes how many intermediates the DAG has. Taking     #
 #   all indices of the smaller shell first (so the larger shell is built underneath it) is what       #
-#   matters; the x/y/z order within a shell makes no difference.                                      #
+#   matters most. Within a shell, the axis is chosen per intermediate so that as many of the tpi      #
+#   terms as possible vanish (decrementing an axis whose index is 1 drops the (i-1) term); this       #
+#   saves 25-45% of the operations at high L compared with a fixed x, y, z order.                     #
 #                                                                                                     #
-#   For same-center integrals (PA = PB = 0) the fully unrolled + CSE form is cheaper, so the DAG is   #
-#   only meant for different-center integrals.                                                        #
+#   For same-center integrals (PA = PB = 0) the fully unrolled + CSE form is usually cheaper;         #
+#   codegen (method='auto') builds both and keeps the cheaper one.                                    #
 #                                                                                                     #
 #######################################################################################################
+
+def tpi_times(c):
+    return Symbol('tpi') if c == 1 else Symbol(f'tpi_{c}')   # tpi_c = c*tpi, set per primitive
+
+def choose_axis(x, y):
+    """
+    Axis to decrement in shell x (y: the partner shell's indices). Fewest tpi terms first: the
+    (x_d - 1) term vanishes when x_d == 1 and the partner term when y_d == 0; then the smallest x_d.
+    """
+    return min((i for i in range(3) if x[i] > 0), key=lambda i: ((x[i] > 1) + (y[i] > 0), x[i], i))
+
+def _dec(t, d, k=1):
+    t = list(t); t[d] -= k; return tuple(t)
+
+def _inc(t, d):
+    t = list(t); t[d] += 1; return tuple(t)
+
+class _Dag:
+    """ordered assignments (Symbol, expr), one temporary per distinct intermediate"""
+    def __init__(self, prefix="v"):
+        self.assignments, self.memo, self.prefix = [], {}, prefix
+    def get(self, key):
+        return self.memo.get(key)
+    def add(self, key, expr):
+        if expr.is_Symbol or expr.is_Number:        # nothing to compute: alias
+            self.memo[key] = expr
+            return expr
+        sym = Symbol(f"{self.prefix}{len(self.assignments)}")
+        self.assignments.append((sym, expr))
+        self.memo[key] = sym
+        return sym
+
+def _vrr_symbols(same_center):
+    if same_center:
+        PA, PB = (0,0,0), (0,0,0)
+    else:
+        PA, PB = symbols('PAx PAy PAz'), symbols('PBx PBy PBz')
+    return PA, PB, symbols('PGx[g] PGy[g] PGz[g]')
+
+def _vrr_node_fn(dag, PA, PB, PG, first_B):
+    """node(a, b, N) for the two-center OS recurrence, decrementing the smaller shell first"""
+    def node(a, b, N):
+        if min(a) < 0 or min(b) < 0:
+            return S.Zero
+        if sum(a) + sum(b) == 0:
+            return Symbol(f"scaled_boys_{N}[g]")
+        key = (a, b, N)
+        hit = dag.get(key)
+        if hit is not None:
+            return hit
+        on_B = (sum(b) > 0) if first_B else (sum(a) == 0)
+        x, y = (b, a) if on_B else (a, b)            # x: shell decremented, y: partner shell
+        d = choose_axis(x, y)
+        P = (PB if on_B else PA)[d]
+        sub = (lambda xx, yy, NN: node(yy, xx, NN)) if on_B else (lambda xx, yy, NN: node(xx, yy, NN))
+        x1 = _dec(x, d)
+        expr = P*sub(x1, y, N) - PG[d]*sub(x1, y, N+1)
+        if x1[d] > 0:
+            x2 = _dec(x1, d)
+            expr += tpi_times(x1[d])*(sub(x2, y, N) - sub(x2, y, N+1))
+        if y[d] > 0:
+            y2 = _dec(y, d)
+            expr += tpi_times(y[d])*(sub(x1, y2, N) - sub(x1, y2, N+1))
+        return dag.add(key, expr)
+    return node
 
 def build_VRR_dag(targets, same_center, verbose=False):
     """
@@ -135,51 +202,71 @@ def build_VRR_dag(targets, same_center, verbose=False):
     expr only references earlier assignment symbols / scaled_boys_N[g] / PG*[g] / scalars, and
     outputs[i] is the expression (usually a Symbol) for targets[i].
     """
-    if same_center:
-        PA, PB = (0,0,0), (0,0,0)
-    else:
-        PA, PB = symbols('PAx PAy PAz'), symbols('PBx PBy PBz')
-    PG = symbols('PGx[g] PGy[g] PGz[g]')
-
-    # index layout q = (Ax, Bx, Ay, By, Az, Bz), matching VRR(i,j,k,l,m,n)
+    PA, PB, PG = _vrr_symbols(same_center)
     LA = max(t[0]+t[1]+t[2] for t in targets)
     LB = max(t[3]+t[4]+t[5] for t in targets)
-    prio = (1,3,5,0,2,4) if (LB <= LA) else (0,2,4,1,3,5)   # smaller shell decremented first
-
-    assignments = []
-    memo = {}
-
-    def tpi_times(c):
-        return Symbol('tpi') if c == 1 else Symbol(f'tpi_{c}')   # tpi_c = c*tpi, set per primitive
-
-    def node(q, N):
-        if min(q) < 0:
-            return S.Zero
-        if sum(q) == 0:
-            return Symbol(f"scaled_boys_{N}[g]")
-        key = (q, N)
-        if key in memo:
-            return memo[key]
-        d = next(t for t in prio if q[t] > 0)       # index to decrement
-        ax = d // 2
-        on_A = (d % 2 == 0)
-        P = (PA if on_A else PB)[ax]
-        partner = d + 1 if on_A else d - 1          # other center, same axis
-        q1 = list(q); q1[d] -= 1; q1 = tuple(q1)
-        expr = P*node(q1, N) - PG[ax]*node(q1, N+1)
-        for c, idx in ((q1[d], d), (q1[partner], partner)):
-            if c > 0:
-                q2 = list(q1); q2[idx] -= 1; q2 = tuple(q2)
-                expr += tpi_times(c)*(node(q2, N) - node(q2, N+1))
-        sym = Symbol(f"v{len(assignments)}")
-        assignments.append((sym, expr))
-        memo[key] = sym
-        return sym
-
-    outputs = [node((t[0],t[3],t[1],t[4],t[2],t[5]), 0) for t in targets]
+    dag = _Dag()
+    node = _vrr_node_fn(dag, PA, PB, PG, first_B=(LB <= LA))   # smaller shell decremented first
+    outputs = [node(tuple(t[:3]), tuple(t[3:6]), 0) for t in targets]
     if verbose:
-        print(f"VRR DAG: {len(targets)} targets, {len(assignments)} intermediates.")
-    return assignments, outputs
+        print(f"VRR DAG: {len(targets)} targets, {len(dag.assignments)} intermediates.")
+    return dag.assignments, outputs
+
+#######################################################################################################
+#                                                                                                     #
+#   Head-Gordon-Pople per primitive (method 'hgp')                                                    #
+#                                                                                                     #
+#   OS recurrence on center A only, up to [e|0]^[0] with |e| <= LA+LB, followed by the HRR (below)    #
+#   inside the grid loop to transfer angular momentum onto shell B:                                   #
+#       [a|b+1_i] = [a+1_i|b] + (AB)_i [a|b]                                                          #
+#   Every HRR intermediate costs a single FMA, so for different-center integrals with LA+LB >= 4     #
+#   this usually needs 20-65% fewer operations than the two-center DAG above (codegen 'auto'          #
+#   compares both). The results are the same per-primitive integrals, accumulated as before.          #
+#   (Transferring the other way, from B to A, is cheaper when LA < LB but less accurate.)             #
+#                                                                                                     #
+#######################################################################################################
+
+def build_HGP_dag(targets, verbose=False, on_A=True):
+    """
+    same interface as build_VRR_dag (different-center only). on_A: build the one-center integrals on
+    A and transfer to B (default, for any LA, LB), or on B and transfer to A. Building on B (fewer
+    operations when LA < LB) was measured up to 35x less accurate on physically consistent inputs (e.g.
+    VRR F|H float: 5.5e-6 vs 7.5e-7 relative to the largest integral; the kernels get PA and AB and
+    form PB = PA + AB); building on A keeps the accuracy within ~3x of the pure OS recurrence.
+    """
+    PA, PB, PG = _vrr_symbols(False)
+    AB = symbols('ABx ABy ABz')
+    LA = max(t[0]+t[1]+t[2] for t in targets)
+    LB = max(t[3]+t[4]+t[5] for t in targets)
+    zero = (0, 0, 0)
+    dag = _Dag()
+    vrr = _vrr_node_fn(dag, PA, PB, PG, first_B=on_A)          # only ever called with one shell empty
+
+    def hrr(a, b):
+        if min(a) < 0 or min(b) < 0:
+            return S.Zero
+        if on_A and sum(b) == 0:
+            return vrr(a, zero, 0)
+        if (not on_A) and sum(a) == 0:
+            return vrr(zero, b, 0)
+        key = ('hrr', a, b)
+        hit = dag.get(key)
+        if hit is not None:
+            return hit
+        if on_A:
+            d = choose_axis(b, zero)
+            b1 = _dec(b, d)
+            expr = hrr(_inc(a, d), b1) + AB[d]*hrr(a, b1)
+        else:
+            d = choose_axis(a, zero)
+            a1 = _dec(a, d)
+            expr = hrr(a1, _inc(b, d)) - AB[d]*hrr(a1, b)
+        return dag.add(key, expr)
+
+    outputs = [hrr(tuple(t[:3]), tuple(t[3:6])) for t in targets]
+    if verbose:
+        print(f"HGP DAG: {len(targets)} targets, {len(dag.assignments)} intermediates.")
+    return dag.assignments, outputs
 
 def vrr_targets_multishell(vLA, vLB):
     """(lax,lay,laz,lbx,lby,lbz) in the same order as do_VRR_multishell()"""
@@ -325,6 +412,44 @@ def do_HRR(lax,lay,laz,lbx,lby,lbz,same_center,hrr_blist):
     LB = lbx+lby+lbz
     ABx, ABy, ABz = symbols('ABx ABy ABz')
     return HRR_ltr(lax,lbx,lay,lby,laz,lbz,ABx,ABy,ABz,hrr_blist,LA,LB,same_center) if (LA>=LB) else HRR_rtl(lax,lbx,lay,lby,laz,lbz,ABx,ABy,ABz,hrr_blist,LA,LB,same_center)
+
+def build_HRR_dag(vLA, vLB, same_center, hrr_blist, verbose=False):
+    """
+    The final HRR step as a DAG (one temporary per distinct intermediate, axis chosen per
+    intermediate), in the same target order as do_HRR_multishell(). Same interface as build_VRR_dag.
+    Intermediates are keyed per (LA, LB) pair, since each pair has its own base integrals.
+    """
+    AB = symbols('ABx ABy ABz')
+    zero = (0, 0, 0)
+    dag = _Dag(prefix="h")
+
+    def hrr(a, b, LA, LB):
+        if min(a) < 0 or min(b) < 0:
+            return S.Zero
+        ltr = LA >= LB
+        if ltr and sum(b) == 0:
+            return Symbol(f"base_integral_{hrr_blist[a + zero + (LA, LB)]}[g]")
+        if (not ltr) and sum(a) == 0:
+            return Symbol(f"base_integral_{hrr_blist[zero + b + (LA, LB)]}[g]")
+        key = (a, b, LA, LB)
+        hit = dag.get(key)
+        if hit is not None:
+            return hit
+        if ltr:
+            d = choose_axis(b, zero)
+            b1 = _dec(b, d)
+            expr = hrr(_inc(a, d), b1, LA, LB) + (0 if same_center else AB[d]*hrr(a, b1, LA, LB))
+        else:
+            d = choose_axis(a, zero)
+            a1 = _dec(a, d)
+            expr = hrr(a1, _inc(b, d), LA, LB) - (0 if same_center else AB[d]*hrr(a1, b, LA, LB))
+        return dag.add(key, expr)
+
+    outputs = [hrr(tuple(t[:3]), tuple(t[3:6]), t[0]+t[1]+t[2], t[3]+t[4]+t[5])
+               for t in vrr_targets_multishell(vLA, vLB)]
+    if verbose:
+        print(f"HRR DAG: {len(outputs)} targets, {len(dag.assignments)} intermediates.")
+    return dag.assignments, outputs
 
 def do_HRR_multishell(vLA,vLB,same_center,hrr_blist,verbose=False,unroll_base=True):
     """unroll_base=False skips the unrolled VRR expressions for the base integrals (returns None
