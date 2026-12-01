@@ -3,7 +3,7 @@
 #
 #   python bench/regress.py --cxx g++
 #
-#   70 cases (35 kernels x float/double) x 9 generator settings: VRR/HRR, same/different center,
+#   70 cases (35 kernels x float/double) x 12 generator settings: VRR/HRR, same/different center,
 #   S..G shells and the SP / SPD multishells (with contraction coefficient ratios).
 #   Output buffers are pre-filled with NaN so unwritten entries fail. Exit code = number of failures.
 #   (bench/sweep.py checks every kernel up to LA + LB = 8 against a long double reference.)
@@ -39,7 +39,10 @@ VARIANTS = {"ng_default": {},
             "ng_hgp_untiled": {"method": "hgp", "hrr_method": "cse", "tile_bytes": None},
             "ng_tile_min": {"tile_bytes": 64, "method": "dag", "store_order": "asap"},
             "ng_tile_min_hgp": {"tile_bytes": 64, "method": "hgp"},
-            "ng_greedy": {"store_order": "greedy", "hrr_method": "dag"}}
+            "ng_greedy": {"store_order": "greedy", "hrr_method": "dag"},
+            "ng_shg": {"method": "shg"},                      # same-center kernels only (defaults elsewhere)
+            "ng_shg_tile_min": {"method": "shg", "tile_bytes": 64},
+            "ng_shg_fallback": {"shg_min_nprim": 4}}          # same-center VRR: nprim = 3 takes the recurrence kernel
 
 # The original generator emits `PBx = PAx + ABx` without declaring PAx when LAmax == 0, so these
 # do not compile; they are checked against the new generator's unrolled 'cse' path instead.
@@ -91,7 +94,7 @@ template <typename T> void check(const char* name, const char* var, const std::v
                 ref_ns = "ng_cse" if k in BROKEN_ORIGINAL else "orig"
                 tests.append(f"test_{T}_{fn}")
                 f.write(f"void test_{T}_{fn}() {{\n  typedef {T} T; const int nprim = 3, gb = 37;  // odd gb_size exercises the SIMD remainder\n")
-                f.write(f"  Inputs<T> in = make_inputs<T>(nprim, gb, {Nmax}, {nrat}, 7);\n")
+                f.write(f"  Inputs<T> in = make_inputs<T>(nprim, gb, {Nmax}, {nrat}, 7, {'true' if sc else 'false'});\n")
                 f.write(f"  std::vector<T> ref((size_t){nci}*gb, T(NAN)), out((size_t){nci}*gb, T(NAN));\n")
                 f.write(f"  std::vector<T> bref((size_t){max(nbase, 1)}*gb, T(NAN)), bout((size_t){max(nbase, 1)}*gb, T(NAN));\n")
                 f.write(f"  {kernel_call(ref_ns, kind, A, B, sc, 'ref', 'bref')};\n")

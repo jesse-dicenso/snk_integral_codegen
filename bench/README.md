@@ -1,7 +1,7 @@
 # Benchmarks and handoff notes — EXPERIMENTAL
 
 > **Temporary and experimental.** This folder and the generator changes on the
-> `experimental/codegen-optimizations` branch are a work in progress. Both rounds have been timed on
+> `experimental/codegen-optimizations` branch are a work in progress. All rounds have been timed on
 > an AMD Threadripper 9960X (Zen 5); round 1 also on an Apple M4 Pro. They may be rewritten, squashed
 > or dropped before anything is merged into `main`. Do not use the generated kernels in production
 > before validating them in the host code.
@@ -22,7 +22,7 @@ signatures and the generated kernels keep their interface. The original generato
 3. Fixes: `VRR_S_X` different-center kernels compile (the original emits `PBx = PAx + ABx` without
    declaring `PAx`); `T(0.5)` instead of `0.5`; `store_order` option.
 
-### Round 2 (this round)
+### Round 2 (commits `6e52920`, `06e78a7`, "ng2")
 
 1. **Axis choice per recurrence step** (`recurrences.choose_axis`): within the shell being built,
    decrement the axis that makes the most `1/2p` terms vanish (index 1, partner index 0). 25-45%
@@ -68,6 +68,33 @@ signatures and the generated kernels keep their interface. The original generato
    `-Wall` (the original warns for S|S and some same-center kernels). Without the dead temporaries
    the one-center DAG also becomes the cheaper candidate for the L = 8 one-center pyramids
    (VRR K|S / S|K same-center, the HRR same-center kernels with LA + LB = 8: 699 vs 805 operations).
+
+### Round 3: same-center kernels (`method='shg'`, see `ROUND3_REPORT.md`)
+
+For a same-center pair P = A for every primitive, so P − G is the same for all primitives, and a
+same-center integral separates into a radial part that depends on the exponents and an angular part
+that does not (the solid-harmonic Gaussian idea of Golze et al., J. Chem. Phys. 146, 034105 (2017);
+exact closed form of the same-center OS recurrence, `shg.py`):
+[x^e] = (−1)^D Σ_i (Δ^i x^e)(PG) Γ_{D,i}, Γ_{D,i} = Σ_prim ratio (tpi/2)^i/i! Σ_j C(i,j)(−1)^j F_{D−2i+j}.
+* Per primitive only the Γ's are accumulated (G|G: 20 operations instead of 805); the angular part
+  (a factorized, exponent-independent recurrence in PG) runs once per grid point after the primitive
+  loop (465 operations for G|G).
+* Same-center VRR kernels also contain the round 2 recurrence kernel and use it for calls with fewer
+  than `SNK_SHG_MIN_NPRIM` (default 2) primitives, where it is faster for small kernels; HRR kernels
+  use `shg` for every nprim. `method='auto'` picks `shg` for same-center kernels.
+* Same interface and outputs (Cartesian). The kernels assume all primitives of a call share P − G
+  (true for a same-center pair) and read it from the first primitive. Different-center kernels are
+  byte-identical to round 2.
+* Results (same-center kernels, 5 repeats, vs round 2, geometric mean, double / float): GCC 1.08 /
+  1.13 at nprim = 1, 1.59 / 1.71 at 2, 2.65 / 3.17 at 10; clang 1.08 / 1.12, 1.55 / 1.76,
+  2.88 / 3.46. No kernel significantly slower than the original or round 2; accuracy equal or
+  better. Details and every kernel: `ROUND3_REPORT.md`, `results/zen5/round3/`.
+* Test inputs for same-center kernels are now physically consistent (one P − G for all primitives in
+  `regress.py` and `sweep.py`; B = A for the physical inputs).
+* Batch size: with 128-point batches, the same-center kernels with many outputs (F|F to G|G) run
+  1.4–3x slower in double than with 120 or 136 points (output arrays 1 KB apart, cache-set
+  conflicts); D|D, K|S and float are unaffected. A host-side choice or an interface change, not made
+  (`ROUND3_REPORT.md` section 6.9, `results/zen5/round3/batchsize_gcc.tsv.gz`).
 
 ## Results: AMD Threadripper 9960X (Zen 5), all kernels with LA + LB <= 8
 
@@ -344,5 +371,6 @@ with the `_pad` stride-padding variants) is kept, with a new `--cpu` option.
 | `regress.py` | Correctness check against the original generator |
 | `opcount.py` | Operation counts per method |
 | `bench.py` | Round 1 timing harness (single layout) |
-| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
+| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round3/`: same-center kernels, round 3, and the batch-size test; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
 | `ROUND2_REPORT.md` | Round 2 report: all changes, all results for all kernels, prompts and console output of the session |
+| `ROUND3_REPORT.md` | Round 3 report: same-center kernels with the solid-harmonic separation (`method='shg'`), results for every same-center kernel, prompts and console output |

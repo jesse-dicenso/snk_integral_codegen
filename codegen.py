@@ -6,6 +6,7 @@ from multishells import MULTISHELLS, num_cartesian_integrals
 from recurrences import (do_VRR_multishell, get_hrr_blist, do_HRR_multishell, build_VRR_dag, build_HGP_dag,
                          build_HRR_dag, vrr_targets_multishell)
 from codestrings import get_codestrings
+import shg
 
 import heapq
 import re
@@ -36,10 +37,19 @@ def ccode_nopow(expr, **settings):
 #                Far fewer operations for different-center integrals.
 #       'hgp'  : OS on one center + HRR inside the grid loop (build_HGP_dag); VRR kernels with
 #                different centers only (for HRR kernel base integrals it is the same as 'dag').
-#       'auto' : build every applicable candidate and keep the one with the fewest floating point
-#                operations per grid point (count_ops): 'cse' / 'dag' for same-center,
-#                'dag' / 'hgp' for different-center (the fully unrolled form is far more expensive
-#                there, and very slow to generate at high L).
+#       'shg'  : same-center kernels only (shg.py): the integrals separate into a radial part that
+#                depends on the exponents, a few scalars per grid point accumulated over the
+#                primitives, and an angular part that does not, evaluated once per grid point after
+#                the primitive loop (the solid-harmonic Gaussian idea of Golze et al. 2017, in the
+#                exact closed form of the same-center OS recurrence). Always tiled. Same-center VRR
+#                kernels also contain the recurrence kernel and use it below SNK_SHG_MIN_NPRIM
+#                primitives (shg_min_nprim, default 2).
+#       'auto' : same-center kernels: 'shg' (if tile_bytes is set; measured faster for every kernel
+#                and nprim on Zen 5, with the recurrence fallback for single-primitive VRR calls).
+#                Otherwise build every applicable candidate and keep the one with the fewest
+#                floating point operations per grid point (count_ops): 'cse' / 'dag' for
+#                same-center (untiled), 'dag' / 'hgp' for different-center (the fully unrolled form
+#                is far more expensive there, and very slow to generate at high L).
 #
 #   hrr_method (HRR kernels: the final HRR step, once per contracted shell pair):
 #       'cse'  : fully unrolled HRR + sympy.cse (original)
@@ -61,7 +71,7 @@ def ccode_nopow(expr, **settings):
 #       of store_order='auto'. A hardware parameter in principle (16 for AVX2 / SSE may be better, not
 #       measured); on Zen 5 the greedy order started to pay off between 28 and 36 live values.
 
-METHODS = ('auto', 'cse', 'dag', 'hgp')
+METHODS = ('auto', 'cse', 'dag', 'hgp', 'shg')
 
 def resolve_method(method, same_center, hrr_base=False):
     """list of candidate methods for the per-primitive expressions"""
@@ -73,6 +83,8 @@ def resolve_method(method, same_center, hrr_base=False):
         return ['dag'] if hrr_base else ['dag', 'hgp']
     if method == 'hgp' and (same_center or hrr_base):
         return ['dag']      # one-center base integrals / AB = 0: nothing to transfer
+    if method == 'shg' and not same_center:
+        raise ValueError("codegen: method 'shg' is only for same-center kernels.")
     return [method]
 
 #####################################
@@ -439,6 +451,8 @@ def write_prim_kernel(f, helper_name, outname, nout, repls, exprs, ratio_idx,
         f.write("    const T tpi = T(0.5) / v_p[prim];\n")
     for c in multiples:
         f.write(f"    const T tpi_{c} = T({c}) * tpi;\n")
+    if 'htpi' in used:          # method 'shg': tpi/2
+        f.write("    const T htpi = T(0.25) / v_p[prim];\n")
     if not same_center:
         for c in "xyz":
             if f"PA{c}" in used:
@@ -549,6 +563,133 @@ def write_hrr_step(f, helper_name, nbase, nout, hoisted, stmts, same_center):
     f.write("    } // for g\n")
     f.write(f"}} // {helper_name}\n\n")
 
+def write_shg_finish(f, helper_name, nacc, nout, hoisted, stmts):
+    """
+    method 'shg', after the primitive loop: accumulators (leading dimension LDB, or gb_size for
+    LDB == 0, already offset to g0) and P - G of primitive 0 (P = A for every primitive) ->
+    integrals (leading dimension gb_size) for grid points g0 .. g0+n-1 (n = NB if NB > 0, else nb).
+    """
+    used = set()
+    for e in [e for _, e in hoisted] + [st[2] for st in stmts]:
+        used |= {x.name for x in e.free_symbols}
+    f.write("template <typename T, int LDB, int NB>\n")
+    f.write(f"static inline void {helper_name}(\n")
+    f.write("        T* integrals,\n        const T* base,\n")
+    f.write("        const T* v_PGx,\n        const T* v_PGy,\n        const T* v_PGz,\n")
+    f.write("        int g0,\n        int nb,\n        int gb_size)\n{\n")
+    f.write("    const int ldb = LDB > 0 ? LDB : gb_size;\n")
+    for i in range(nacc):
+        if f"base_integral_{i}[g]" in used:
+            f.write(f"    const T* __restrict base_integral_{i} = &base[{i}*ldb];\n")
+    for c in "xyz":
+        if f"PG{c}[g]" in used:
+            f.write(f"    const T* __restrict PG{c} = &v_PG{c}[g0];   // primitive 0\n")
+        else:
+            f.write(f"    (void)v_PG{c};\n")
+    for i in range(nout):
+        f.write(f"    T* __restrict integral_{i} = &integrals[{i}*gb_size + g0];\n")
+    for sym, e in hoisted:
+        f.write(f"    const T {sym} = {ccode_nopow(e)};\n")
+    f.write("\n    const int n = NB > 0 ? NB : nb;\n")
+    f.write("    #pragma omp simd\n")
+    f.write("    for (int g = 0; g < n; ++g) {\n")
+    for st in stmts:
+        if st[0] == 't':
+            f.write(f"        const T {st[1]} = {ccode_nopow(st[2])};\n")
+        else:
+            f.write(f"        integral_{st[1]}[g] = {ccode_nopow(st[2])};\n")
+    f.write("    } // for g\n")
+    f.write(f"}} // {helper_name}\n\n")
+
+def generate_shg(kind, MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order='auto', tile_bytes=16384,
+                 greedy_min_live=32, shg_min_nprim=2, fallback_method='auto'):
+    """
+    Same-center VRR or HRR kernel with method 'shg' (see shg.py): the per-primitive body
+    accumulates the radial scalars of every (LA, LB) block in an on-stack tile, the finish step
+    turns them into the integrals with P - G. Same interface and outputs as the other methods
+    (an HRR kernel's base_integrals argument is not used).
+    VRR kernels also contain the recurrence kernel (fallback_method, as a static function) and use
+    it when called with fewer than SNK_SHG_MIN_NPRIM primitives (default shg_min_nprim = 2): with
+    a single primitive there is nothing to amortize the finish step over, and for small kernels
+    the recurrence is faster (measured on Zen 5; HRR kernels use 'shg' for every nprim).
+    """
+    if not tile_bytes:
+        raise ValueError("codegen: method 'shg' needs tile_bytes (the accumulators live in the tile).")
+    vLA, vLB = MULTISHELLS[MSA], MULTISHELLS[MSB]
+    hrr = (kind == "HRR")
+    nLA, nLB = len(vLA), len(vLB)
+    LAmax, LBmax = max(vLA), max(vLB)
+    Nmax = LAmax + LBmax
+    nci = num_cartesian_integrals(vLA, vLB)
+    if verbose:
+        print(f"Automatic integral code generation, {MSA}-{MSB} (multi)shellpair, same center, method 'shg', "
+              f"{nci} cartesian integrals.")
+
+    prim_exprs, ratio_idx, _ = shg.prim_targets(vLA, vLB)
+    prim_repls, prim_exprs = cse(prim_exprs, optimizations='basic')
+    prim_order = resolve_store_order(store_order, prim_repls, prim_exprs, greedy_min_live)
+    fin_repls, fin_exprs = dag_cse(*shg.finish_dag(vLA, vLB))
+    fin_order = resolve_store_order(store_order, fin_repls, fin_exprs, greedy_min_live)
+    fin_hoisted, fin_stmts = schedule(fin_repls, fin_exprs, fin_order)
+    if verbose:
+        print(f"  per primitive: {count_ops(prim_repls, prim_exprs)[0]} operations, finish: "
+              f"{count_ops(fin_repls, fin_exprs)[0]} operations per grid point")
+
+    need_coeff_ratios = (nLA > 1) or (nLB > 1)
+    args_str_T, args_str_f, args_str_d, header_str = get_codestrings(hrr, need_coeff_ratios, True)
+    func_name = f"{kind}_{MSA}_{MSB}_SAMECENTER"
+    func_proto_h = f"void {func_name}(\n{header_str}"
+    func_proto_T = f"void {func_name}(\n{args_str_T}"
+    func_proto_f = f"void {func_name}<float>(\n{args_str_f}"
+    func_proto_d = f"void {func_name}<double>(\n{args_str_d}"
+    Path(dname).mkdir(exist_ok=True)
+    write_header(dname, func_name, func_proto_h)
+
+    helper_name, fin_name, tile_name = f"{func_name}_prim", f"{func_name}_fin", f"{func_name}_tile"
+    nacc = len(prim_exprs)
+    _, pargs = prim_kernel_args(True, need_coeff_ratios)
+    call_args = ", ".join(["integrals"] + pargs + ["nprim", "gb_size"])
+    with open(f"{dname}/{func_name}.C", 'w') as f:
+        f.write(f'#include "{func_name}.h"\n\n')
+        if not hrr:
+            # the recurrence kernel, for calls with few primitives
+            generate_vrr(MSA, MSB, True, dname, False, fallback_method, store_order, tile_bytes, greedy_min_live,
+                         _into=f, _name=f"{func_name}_os")
+        write_tile_struct(f, tile_name, nacc, tile_bytes)
+        write_prim_kernel(f, helper_name, "acc", nacc, prim_repls, prim_exprs, ratio_idx,
+                          True, need_coeff_ratios, nLA*nLB-1, LAmax, LBmax, Nmax, prim_order)
+        write_shg_finish(f, fin_name, nacc, len(fin_exprs), fin_hoisted, fin_stmts)
+        f.write("template <typename T>\n")
+        if hrr:
+            f.write(f"{func_proto_T} \n{{\n")
+            f.write("    if (nprim < 1) return;\n")
+            f.write("    (void)base_integrals;  // not needed: the integrals are built from the accumulator tile\n")
+        else:
+            # own (not inlined) function: its tile makes a stack frame the fallback should not pay for
+            f.write("#ifndef SNK_NOINLINE\n#if defined(__GNUC__)\n#define SNK_NOINLINE __attribute__((noinline))\n")
+            f.write("#else\n#define SNK_NOINLINE\n#endif\n#endif\n")
+            f.write(f"SNK_NOINLINE static void {func_name}_shg(\n{args_str_T}\n{{\n")
+        write_tiled_prims(f, helper_name, tile_name, nacc, Nmax, nLA*nLB-1, True, need_coeff_ratios,
+                          lambda f, ind: f.write(f"{ind}{fin_name}<T, TB, TB>(integrals, tile, v_PGx, v_PGy, v_PGz, g0, TB, gb_size);\n"),
+                          lambda f, ind: f.write(f"{ind}{fin_name}<T, TB, 0>(integrals, tile, v_PGx, v_PGy, v_PGz, 0, gb_size, gb_size);\n"))
+        if hrr:
+            f.write(f"}} // {func_name}\n\n")
+        else:
+            f.write(f"}} // {func_name}_shg\n\n")
+            f.write("#ifndef SNK_SHG_MIN_NPRIM\n")
+            f.write(f"#define SNK_SHG_MIN_NPRIM {shg_min_nprim}  // same-center VRR kernels: fewer primitives use the recurrence kernel\n")
+            f.write("#endif\n\n")
+            f.write("template <typename T>\n")
+            f.write(f"{func_proto_T} \n{{\n")
+            f.write("    if (nprim < 1) return;\n")
+            f.write(f"    if (nprim < SNK_SHG_MIN_NPRIM) {func_name}_os<T>({call_args});\n")
+            f.write(f"    else {func_name}_shg<T>({call_args});\n")
+            f.write(f"}} // {func_name}\n\n")
+        f.write(f"template {func_proto_f};\n\n")
+        f.write(f"template {func_proto_d};\n\n")
+    if verbose:
+        print("Finished!")
+
 #####################################
 #                                   #
 #   VRR Automatic Code Generation   #
@@ -556,7 +697,14 @@ def write_hrr_step(f, helper_name, nbase, nout, hoisted, stmts, same_center):
 #####################################
 
 def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, method='auto', store_order='auto',
-                 tile_bytes=16384, greedy_min_live=32):
+                 tile_bytes=16384, greedy_min_live=32, shg_min_nprim=2, _into=None, _name=None):
+    """
+    _into / _name (internal, used by generate_shg): write the kernel into the open file _into as a
+    static function _name, without header file, #include and explicit instantiations.
+    """
+    if same_center and _into is None and (method == 'shg' or (method == 'auto' and tile_bytes)):
+        return generate_shg("VRR", MSA, MSB, dname, verbose, store_order, tile_bytes, greedy_min_live,
+                            shg_min_nprim, fallback_method='auto' if method == 'shg' else method)
     vLA, vLB = MULTISHELLS[MSA], MULTISHELLS[MSB]
     nci = num_cartesian_integrals(vLA, vLB)
 
@@ -583,20 +731,25 @@ def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
     func_name = f"VRR_{MSA}_{MSB}"
     if same_center:
         func_name += "_SAMECENTER"
+    if _into is not None:
+        func_name = _name
     func_proto_h = f"void {func_name}(\n{header_str}"
-    func_proto_T = f"void {func_name}(\n{args_str_T}"
+    func_proto_T = f"void {func_name}(\n{args_str_T}" if _into is None else f"static void {func_name}(\n{args_str_T}"
     func_proto_f = f"void {func_name}<float>(\n{args_str_f}"
     func_proto_d = f"void {func_name}<double>(\n{args_str_d}"
 
-    code_dir = Path(dname)
-    code_dir.mkdir(exist_ok=True)
-    write_header(dname, func_name, func_proto_h)
+    if _into is None:
+        code_dir = Path(dname)
+        code_dir.mkdir(exist_ok=True)
+        write_header(dname, func_name, func_proto_h)
 
     # Implementation file
     helper_name = f"{func_name}_prim"
     nout = len(cse_exprs)
-    with open(f"{dname}/{func_name}.C", 'w') as f:
-        f.write(f'#include "{func_name}.h"\n\n')
+    from contextlib import nullcontext
+    with (open(f"{dname}/{func_name}.C", 'w') if _into is None else nullcontext(_into)) as f:
+        if _into is None:
+            f.write(f'#include "{func_name}.h"\n\n')
         if tile_bytes:
             write_tile_struct(f, f"{func_name}_tile", nout, tile_bytes, vrr=True)
         ratio_idx = vrr_ratio_indices(vLA, vLB) if need_coeff_ratios else [None]*nout
@@ -637,10 +790,11 @@ def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
         else:
             write_prim_loop(f, helper_name, "integrals", same_center, need_coeff_ratios)
         f.write(f"}} // {func_name}\n\n")
-        f.write(f"template {func_proto_f};\n\n")
-        f.write(f"template {func_proto_d};\n\n")
+        if _into is None:
+            f.write(f"template {func_proto_f};\n\n")
+            f.write(f"template {func_proto_d};\n\n")
 
-    if verbose:
+    if verbose and _into is None:
         print(f"Finished!")
 
 #####################################
@@ -661,6 +815,8 @@ def generate_hrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
         if verbose:
             print(f"Skipping this {MSA}-{MSB} (multi)shellpair, no HRRs to do!")
         return
+    if same_center and (method == 'shg' or (method == 'auto' and tile_bytes)):
+        return generate_shg("HRR", MSA, MSB, dname, verbose, store_order, tile_bytes, greedy_min_live)
 
     Nmax = LAmax + LBmax
 

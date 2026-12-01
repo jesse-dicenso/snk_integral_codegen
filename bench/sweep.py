@@ -37,10 +37,12 @@ from common import BENCH_DIR, REPO_DIR, kernel_name, kernel_sizes
 VARIANTS = {
     "orig":       ("f15df00", {}),                                       # original generator (main)
     "ng1":        ("6443db9", {}),                                       # round 1 (recurrence DAG)
+    "ng2":        ("06e78a7", {}),                                       # round 2 (as committed)
     "ng":         (None, {}),                                            # working tree, defaults
     "ng_alg":     (None, {"store_order": "end", "tile_bytes": None}),    # round 2 recurrences only
     "ng_untiled": (None, {"tile_bytes": None}),                          # + statement order, no tiling
     "ng_greedy":  (None, {"store_order": "greedy"}),                     # greedy order for every body
+    "ng_shg":     (None, {"method": "shg"}),                             # same-center kernels: method 'shg'
     "ng_end":     (None, {"store_order": "end"}),
     "ng_asap":    (None, {"store_order": "asap"}),
     "ng_cse":     (None, {"method": "cse"}),
@@ -61,6 +63,8 @@ sys.path.insert(0, gen_dir)
 import codegen
 kind, A, B, sc, kw = spec
 f = codegen.generate_vrr if kind == "VRR" else codegen.generate_hrr
+if kw.get("method") == "shg" and not sc:      # 'shg' is a same-center method: defaults elsewhere
+    kw = {k: v for k, v in kw.items() if k != "method"}
 f(A, B, sc, out_dir, False, **{k: v for k, v in kw.items() if k in inspect.signature(f).parameters})
 '''
 
@@ -98,7 +102,7 @@ template <typename T> struct Inputs {
   avec<T> boys, p, PGx, PGy, PGz, PAx, PAy, PAz, ratios; T ABx, ABy, ABz;
 };
 // random values in realistic ranges (same as bench/common.py)
-template <typename T> Inputs<T> make_inputs(int nprim, int gb, int Nmax, int nrat, unsigned seed) {
+template <typename T> Inputs<T> make_inputs(int nprim, int gb, int Nmax, int nrat, unsigned seed, bool same_center = false) {
   std::mt19937 rng(seed); std::uniform_real_distribution<double> u(0, 1);
   Inputs<T> in;
   in.boys.resize((std::size_t)nprim*(Nmax+1)*gb); in.p.resize(nprim);
@@ -108,6 +112,9 @@ template <typename T> Inputs<T> make_inputs(int nprim, int gb, int Nmax, int nra
   for (auto& x : in.boys) x = T(0.1 + 0.9*u(rng));
   for (auto& x : in.p) x = T(0.5 + 5*u(rng));
   for (auto* v : {&in.PGx, &in.PGy, &in.PGz}) for (auto& x : *v) x = T(4*u(rng) - 2);
+  if (same_center)   // A = B: P = A for every primitive, so all primitives share P - G
+    for (auto* v : {&in.PGx, &in.PGy, &in.PGz})
+      for (int k = 1; k < nprim; ++k) for (int g = 0; g < gb; ++g) (*v)[(std::size_t)k*gb + g] = (*v)[g];
   for (auto* v : {&in.PAx, &in.PAy, &in.PAz}) for (auto& x : *v) x = T(2*u(rng) - 1);
   for (auto& x : in.ratios) x = T(0.2 + 1.8*u(rng));
   in.ABx = T(0.7); in.ABy = T(-0.4); in.ABz = T(0.3);
@@ -142,7 +149,9 @@ inline void boys_ld(int Nmax, long double T, long double* F) {
 // Physically consistent inputs: shells on A = 0 and B = A - AB (|AB| = ab_len), random exponents
 // 0.1..20 per primitive, grid points in a box around the pair; P = (aA + bB)/p, PA = P - A,
 // PG = P - G, scaled_boys_N = 2 pi / p exp(-ab/p |AB|^2) F_N(p |PG|^2) (contraction ratios random)
-template <typename T> Inputs<T> make_phys_inputs(int nprim, int gb, int Nmax, int nrat, unsigned seed, double ab_len) {
+template <typename T> Inputs<T> make_phys_inputs(int nprim, int gb, int Nmax, int nrat, unsigned seed, double ab_len,
+                                                 bool same_center = false) {
+  if (same_center) ab_len = 0;   // A = B, so P = A for every primitive
   std::mt19937 rng(seed); std::uniform_real_distribution<double> u(0, 1);
   Inputs<T> in;
   in.boys.resize((std::size_t)nprim*(Nmax+1)*gb); in.p.resize(nprim);
@@ -356,6 +365,7 @@ def harness_source(work, kernel, variants, srcdirs):
         s.append(f'namespace {v} {{\n#include "{os.path.join(srcdirs[v], fn + ".h")}"\n}}\n#undef SNK_{fn}')
     s.append("void ref_call(Inputs<long double>& in, long double* out, long double* base, int nprim, int gb);")
     s.append(f"static const char* NAMES[{nv}] = {{" + ", ".join(f'"{v}"' for v in variants) + "};")
+    s.append(f"static const bool SAME_CENTER = {'true' if sc else 'false'};")
     s.append(r"""
 template <typename T> struct Ptrs { const T *boys, *p, *PGx, *PGy, *PGz, *PAx, *PAy, *PAz, *ratios; T ABx, ABy, ABz; };
 template <typename T> Ptrs<T> ptrs_of(const Inputs<T>& in) {
@@ -383,9 +393,9 @@ template <typename T> void run(const char* tname, int nprim, int gb, int nsub, i
   // (same T-rounded inputs), outputs pre-filled with NaN; on random inputs and on physically consistent
   // ones (|AB| = 2.5 bohr, or $SNK_AB_LEN)
   double err[NV], errp[NV];
-  Inputs<T> in = make_inputs<T>(nprim, gb, NMAX, %(nrat)d, 1000u + nprim);
+  Inputs<T> in = make_inputs<T>(nprim, gb, NMAX, %(nrat)d, 1000u + nprim, SAME_CENTER);
   const char* abenv = std::getenv("SNK_AB_LEN");   // |AB| (bohr) of the physical inputs, default 2.5
-  Inputs<T> inp = make_phys_inputs<T>(nprim, gb, NMAX, %(nrat)d, 2000u + nprim, abenv ? std::atof(abenv) : 2.5);
+  Inputs<T> inp = make_phys_inputs<T>(nprim, gb, NMAX, %(nrat)d, 2000u + nprim, abenv ? std::atof(abenv) : 2.5, SAME_CENTER);
   for (int set = 0; set < 2; ++set) {
     Inputs<T>& x = set == 0 ? in : inp;
     Inputs<long double> xl = convert<long double>(x);
@@ -411,6 +421,11 @@ template <typename T> void run(const char* tname, int nprim, int gb, int nsub, i
   FastRng rng(7777u + 131u*nprim + rep);
   for (std::size_t i = 0; i < boys.size(); ++i) boys[i] = T(0.1 + 0.9*rng.u());
   for (std::size_t i = 0; i < PGx.size(); ++i) { PGx[i] = T(4*rng.u() - 2); PGy[i] = T(4*rng.u() - 2); PGz[i] = T(4*rng.u() - 2); }
+  if (SAME_CENTER)   // A = B: all primitives share P - G
+    for (int s = 0; s < nsub; ++s) for (int k = 1; k < nprim; ++k) for (int g = 0; g < gb; ++g) {
+      const std::size_t d = s*npg + (std::size_t)k*gb + g, o = s*npg + g;
+      PGx[d] = PGx[o]; PGy[d] = PGy[o]; PGz[d] = PGz[o];
+    }
   Ptrs<T> q = ptrs_of(in);
   double tns[NV];
   for (int j = 0; j < NV; ++j) {

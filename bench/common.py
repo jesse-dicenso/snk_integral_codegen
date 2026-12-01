@@ -41,6 +41,8 @@ import codegen
 for kind, A, B, sc, kw in spec["kernels"]:
     f = codegen.generate_vrr if kind == "VRR" else codegen.generate_hrr
     accepted = inspect.signature(f).parameters   # e.g. hrr_method only exists for generate_hrr
+    if kw.get("method") == "shg" and not sc:      # 'shg' is a same-center method: defaults elsewhere
+        kw = {k: v for k, v in kw.items() if k != "method"}
     f(A, B, sc, out_dir, False, **{k: v for k, v in kw.items() if k in accepted})
 '''
 
@@ -101,7 +103,7 @@ CPP_INPUTS = r'''
 template <typename T> struct Inputs {
   std::vector<T> boys, p, PGx, PGy, PGz, PAx, PAy, PAz, ratios; T ABx, ABy, ABz;
 };
-template <typename T> Inputs<T> make_inputs(int nprim, int gb, int Nmax, int nrat, unsigned seed) {
+template <typename T> Inputs<T> make_inputs(int nprim, int gb, int Nmax, int nrat, unsigned seed, bool same_center = false) {
   std::mt19937 rng(seed); std::uniform_real_distribution<double> u(0, 1);
   Inputs<T> in;
   in.boys.resize((size_t)nprim*(Nmax+1)*gb); in.p.resize(nprim);
@@ -111,6 +113,9 @@ template <typename T> Inputs<T> make_inputs(int nprim, int gb, int Nmax, int nra
   for (auto& x : in.boys) x = T(0.1 + 0.9*u(rng));
   for (auto& x : in.p) x = T(0.5 + 5*u(rng));
   for (auto* v : {&in.PGx, &in.PGy, &in.PGz}) for (auto& x : *v) x = T(4*u(rng) - 2);
+  if (same_center)   // A = B: P = A for every primitive, so all primitives share P - G
+    for (auto* v : {&in.PGx, &in.PGy, &in.PGz})
+      for (int k = 1; k < nprim; ++k) for (int g = 0; g < gb; ++g) (*v)[(std::size_t)k*gb + g] = (*v)[g];
   for (auto* v : {&in.PAx, &in.PAy, &in.PAz}) for (auto& x : *v) x = T(2*u(rng) - 1);
   for (auto& x : in.ratios) x = T(0.2 + 1.8*u(rng));
   in.ABx = T(0.7); in.ABy = T(-0.4); in.ABz = T(0.3);
