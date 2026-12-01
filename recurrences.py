@@ -110,6 +110,90 @@ def do_VRR_multishell(vLA,vLB,same_center,verbose=False):
         raise RuntimeError(f"recurrences.do_VRR_multishell(): Expected {nci} integrals, made {ic} integrals!")
     return vrr_exprs
 
+#######################################################################################################
+#                                                                                                     #
+#   VRR as an explicit recurrence DAG                                                                 #
+#                                                                                                     #
+#   Same recurrence as VRR above, but every distinct [ijklmn]^[N] is computed exactly once and        #
+#   assigned to its own temporary (v0, v1, ...), instead of fully unrolling each target integral      #
+#   into one large expression tree.  Because the shared intermediates are explicit, CSE run on top    #
+#   only has to find the remaining small redundancies (e.g. PGx*[...]^[N+1] used by several parents). #
+#                                                                                                     #
+#   The order in which indices are decremented changes how many intermediates the DAG has. Taking     #
+#   all indices of the smaller shell first (so the larger shell is built underneath it) is what       #
+#   matters; the x/y/z order within a shell makes no difference.                                      #
+#                                                                                                     #
+#   For same-center integrals (PA = PB = 0) the fully unrolled + CSE form is cheaper, so the DAG is   #
+#   only meant for different-center integrals.                                                        #
+#                                                                                                     #
+#######################################################################################################
+
+def build_VRR_dag(targets, same_center, verbose=False):
+    """
+    targets: list of (lax,lay,laz,lbx,lby,lbz)
+    returns (assignments, outputs): assignments is an ordered list of (Symbol, expr) where each
+    expr only references earlier assignment symbols / scaled_boys_N[g] / PG*[g] / scalars, and
+    outputs[i] is the expression (usually a Symbol) for targets[i].
+    """
+    if same_center:
+        PA, PB = (0,0,0), (0,0,0)
+    else:
+        PA, PB = symbols('PAx PAy PAz'), symbols('PBx PBy PBz')
+    PG = symbols('PGx[g] PGy[g] PGz[g]')
+
+    # index layout q = (Ax, Bx, Ay, By, Az, Bz), matching VRR(i,j,k,l,m,n)
+    LA = max(t[0]+t[1]+t[2] for t in targets)
+    LB = max(t[3]+t[4]+t[5] for t in targets)
+    prio = (1,3,5,0,2,4) if (LB <= LA) else (0,2,4,1,3,5)   # smaller shell decremented first
+
+    assignments = []
+    memo = {}
+
+    def tpi_times(c):
+        return Symbol('tpi') if c == 1 else Symbol(f'tpi_{c}')   # tpi_c = c*tpi, set per primitive
+
+    def node(q, N):
+        if min(q) < 0:
+            return S.Zero
+        if sum(q) == 0:
+            return Symbol(f"scaled_boys_{N}[g]")
+        key = (q, N)
+        if key in memo:
+            return memo[key]
+        d = next(t for t in prio if q[t] > 0)       # index to decrement
+        ax = d // 2
+        on_A = (d % 2 == 0)
+        P = (PA if on_A else PB)[ax]
+        partner = d + 1 if on_A else d - 1          # other center, same axis
+        q1 = list(q); q1[d] -= 1; q1 = tuple(q1)
+        expr = P*node(q1, N) - PG[ax]*node(q1, N+1)
+        for c, idx in ((q1[d], d), (q1[partner], partner)):
+            if c > 0:
+                q2 = list(q1); q2[idx] -= 1; q2 = tuple(q2)
+                expr += tpi_times(c)*(node(q2, N) - node(q2, N+1))
+        sym = Symbol(f"v{len(assignments)}")
+        assignments.append((sym, expr))
+        memo[key] = sym
+        return sym
+
+    outputs = [node((t[0],t[3],t[1],t[4],t[2],t[5]), 0) for t in targets]
+    if verbose:
+        print(f"VRR DAG: {len(targets)} targets, {len(assignments)} intermediates.")
+    return assignments, outputs
+
+def vrr_targets_multishell(vLA, vLB):
+    """(lax,lay,laz,lbx,lby,lbz) in the same order as do_VRR_multishell()"""
+    targets = []
+    for LA in vLA:
+        for lax in range(LA,-1,-1):
+            for lay in range(LA-lax,-1,-1):
+                laz = LA-lax-lay
+                for LB in vLB:
+                    for lbx in range(LB,-1,-1):
+                        for lby in range(LB-lbx,-1,-1):
+                            targets.append((lax,lay,laz,lbx,lby,LB-lbx-lby))
+    return targets
+
 ################################################################################################
 #                                                                                              #
 #   Horizontal Recurrence Relation (HRR):                                                      #
@@ -242,21 +326,23 @@ def do_HRR(lax,lay,laz,lbx,lby,lbz,same_center,hrr_blist):
     ABx, ABy, ABz = symbols('ABx ABy ABz')
     return HRR_ltr(lax,lbx,lay,lby,laz,lbz,ABx,ABy,ABz,hrr_blist,LA,LB,same_center) if (LA>=LB) else HRR_rtl(lax,lbx,lay,lby,laz,lbz,ABx,ABy,ABz,hrr_blist,LA,LB,same_center)
 
-def do_HRR_multishell(vLA,vLB,same_center,hrr_blist,verbose=False):
-    hrr_bi_exprs = []
+def do_HRR_multishell(vLA,vLB,same_center,hrr_blist,verbose=False,unroll_base=True):
+    """unroll_base=False skips the unrolled VRR expressions for the base integrals (returns None
+    for them), for use with build_VRR_dag()."""
+    hrr_bi_exprs = [] if unroll_base else None
     ncbi = len(hrr_blist)
     bic = 0
-    
-    if verbose:
+
+    if verbose and unroll_base:
         print(f"Evaluating HRR base integrals via VRR ({ncbi} base integrals).")
-    
-    for lqns, idx in hrr_blist.items():
+
+    for lqns, idx in (hrr_blist.items() if unroll_base else ()):
         lax, lay, laz, lbx, lby, lbz = lqns[0], lqns[1], lqns[2], lqns[3], lqns[4], lqns[5]
         hrr_bi_exprs.append(do_VRR(lax,lay,laz,lbx,lby,lbz,same_center))
         bic += 1
         if verbose:
             print(f"{bic}/{ncbi} : Evaluated [{lax},{lay},{laz}|{lbx},{lby},{lbz}]")
-    
+
     hrr_exprs= []
     nci = num_cartesian_integrals(vLA, vLB)
     ic = 0

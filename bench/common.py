@@ -1,0 +1,118 @@
+#
+#   Shared helpers for the benchmark / regression scripts (EXPERIMENTAL, see bench/README.md)
+#
+
+import json
+import os
+import subprocess
+import sys
+
+BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_DIR = os.path.dirname(BENCH_DIR)
+sys.path.insert(0, REPO_DIR)
+
+# Commit holding the original generator (before the DAG / templated-body changes)
+ORIGINAL_COMMIT = "f15df00"
+GENERATOR_FILES = ("codegen.py", "recurrences.py", "codestrings.py", "multishells.py")
+
+# Extra multishells used by the tests, injected into both generators
+EXTRA_MULTISHELLS = {"SP": (0, 1), "SPD": (0, 1, 2)}
+
+def multishell(name):
+    from multishells import MULTISHELLS
+    return EXTRA_MULTISHELLS.get(name) or MULTISHELLS[name]
+
+def export_original_generator(dest):
+    """Write the original generator (at ORIGINAL_COMMIT) into dest, via git show."""
+    os.makedirs(dest, exist_ok=True)
+    for fname in GENERATOR_FILES:
+        src = subprocess.check_output(["git", "-C", REPO_DIR, "show", f"{ORIGINAL_COMMIT}:{fname}"])
+        with open(os.path.join(dest, fname), "wb") as f:
+            f.write(src)
+    return dest
+
+_GEN_SCRIPT = r'''
+import sys, json
+gen_dir, out_dir, spec = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+sys.path.insert(0, gen_dir)
+import multishells
+multishells.MULTISHELLS.update({k: tuple(v) for k, v in spec["extra"].items()})
+import codegen
+for kind, A, B, sc, kw in spec["kernels"]:
+    f = codegen.generate_vrr if kind == "VRR" else codegen.generate_hrr
+    f(A, B, sc, out_dir, False, **kw)
+'''
+
+def generate_async(gen_dir, out_dir, kernels, kwargs):
+    """Start a subprocess generating kernels [(kind, A, B, same_center), ...] with the generator in gen_dir."""
+    os.makedirs(out_dir, exist_ok=True)
+    spec = {"extra": EXTRA_MULTISHELLS,
+            "kernels": [(k, a, b, bool(sc), kwargs) for (k, a, b, sc) in kernels]}
+    return subprocess.Popen([sys.executable, "-c", _GEN_SCRIPT, gen_dir, out_dir, json.dumps(spec)])
+
+def kernel_name(kind, A, B, sc):
+    return f"{kind}_{A}_{B}" + ("_SAMECENTER" if sc else "")
+
+def kernel_sizes(kind, A, B, sc):
+    """(number of cartesian integrals, number of HRR base integrals (0 for VRR), Nmax, number of ratios)"""
+    vLA, vLB = multishell(A), multishell(B)
+    nci = sum((x+1)*(x+2)*(y+1)*(y+2)//4 for x in vLA for y in vLB)
+    nbase = 0
+    if kind == "HRR":
+        nbase = sum(sum((L+1)*(L+2)//2 for L in ([x+y] if sc else range(max(x, y), x+y+1)))
+                    for x in vLA for y in vLB)
+    return nci, nbase, max(vLA) + max(vLB), len(vLA)*len(vLB) - 1
+
+def has_hrr(kind, A, B):
+    return kind == "VRR" or (max(multishell(A)) > 0 and max(multishell(B)) > 0)
+
+def parse_kernels(text):
+    """'VRR:D:D:0,HRR:G:F:0' -> [('VRR','D','D',False), ('HRR','G','F',False)]"""
+    out = []
+    for item in text.split(","):
+        kind, A, B, sc = item.strip().split(":")
+        out.append((kind.upper(), A, B, sc == "1"))
+    return out
+
+def kernel_call(ns, kind, A, B, sc, out, base, inputs="in."):
+    """C++ call expression of a generated kernel with the harness's buffers."""
+    nrat = kernel_sizes(kind, A, B, sc)[3]
+    i = inputs
+    s = f"{ns}::{kernel_name(kind, A, B, sc)}<T>({out}.data(), "
+    if kind == "HRR":
+        s += f"{base}.data(), "
+    s += f"{i}boys.data(), {i}p.data(), {i}PGx.data(), {i}PGy.data(), {i}PGz.data(), "
+    if not sc:
+        s += f"{i}PAx.data(), {i}PAy.data(), {i}PAz.data(), {i}ABx, {i}ABy, {i}ABz, "
+    if nrat > 0:
+        s += f"{i}ratios.data(), "
+    return s + "nprim, gb)"
+
+# C++ inputs struct shared by the harnesses: random values in realistic ranges
+CPP_INPUTS = r'''
+#include <vector>
+#include <random>
+#include <chrono>
+#include <cstdio>
+#include <cmath>
+#include <algorithm>
+#include <cstdlib>
+template <typename T> struct Inputs {
+  std::vector<T> boys, p, PGx, PGy, PGz, PAx, PAy, PAz, ratios; T ABx, ABy, ABz;
+};
+template <typename T> Inputs<T> make_inputs(int nprim, int gb, int Nmax, int nrat, unsigned seed) {
+  std::mt19937 rng(seed); std::uniform_real_distribution<double> u(0, 1);
+  Inputs<T> in;
+  in.boys.resize((size_t)nprim*(Nmax+1)*gb); in.p.resize(nprim);
+  in.PGx.resize((size_t)nprim*gb); in.PGy = in.PGx; in.PGz = in.PGx;
+  in.PAx.resize(nprim); in.PAy = in.PAx; in.PAz = in.PAx;
+  in.ratios.resize((size_t)nprim*(nrat > 0 ? nrat : 1));
+  for (auto& x : in.boys) x = T(0.1 + 0.9*u(rng));
+  for (auto& x : in.p) x = T(0.5 + 5*u(rng));
+  for (auto* v : {&in.PGx, &in.PGy, &in.PGz}) for (auto& x : *v) x = T(4*u(rng) - 2);
+  for (auto* v : {&in.PAx, &in.PAy, &in.PAz}) for (auto& x : *v) x = T(2*u(rng) - 1);
+  for (auto& x : in.ratios) x = T(0.2 + 1.8*u(rng));
+  in.ABx = T(0.7); in.ABy = T(-0.4); in.ABz = T(0.3);
+  return in;
+}
+'''

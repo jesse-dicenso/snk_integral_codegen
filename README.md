@@ -1,5 +1,10 @@
 # SNK integral codegen
 
+> **Experimental branch.** The generator changes on this branch (`method` / `store_order` options,
+> recurrence-DAG expressions, templated per-primitive body) are temporary and experimental, and are
+> still being validated on x86. See [`bench/README.md`](bench/README.md). Use `main` for the
+> published version.
+
 Integral kernel code generation for evaluating 3c1e nuclear attraction-type integrals, originally used for seminumerical exchange (SNK). Both VRR and HRR kernels can be generated with/without same-center optimizations for arbitrary multishells (sets of shells sharing the same center and primitive exponents but potentially having different L quantum numbers and contraction coefficients). 
 
 The output kernels are written as templates for mixed precision evaluation (FP32 and FP64). These kernels are optimized for CPUs with SIMD vector instructions. No external C++ headers are required and the generated code is compatible with C++11 projects.
@@ -32,6 +37,11 @@ codegen.generate_hrr(MSA="G", MSB="F", same_center=False, dname="SNK_CODEGEN", v
 ```
 
 where `MSA`, `MSB` are strings corresponding to a multishell in `MULTISHELLS` (`multishells.py`), `same_center` is a boolean controlling whether or not a same-center kernel is generated, `dname` is the output directory name (which will be created if it does not exist), and `verbose` is a boolean controlling the level of printing during execution.
+
+Both functions also take two optional keyword arguments:
+
+- `method` (`'auto'`, `'cse'` or `'dag'`, default `'auto'`): how the per-primitive VRR expressions are built. `'cse'` fully unrolls every target integral and applies SymPy CSE. `'dag'` assigns one temporary to every distinct recurrence intermediate (building the larger shell first) and applies CSE on top, which needs far fewer floating point operations for different-center integrals. `'auto'` uses `'dag'` for different-center and `'cse'` for same-center kernels.
+- `store_order` (`'end'` or `'asap'`, default `'end'`): whether the integral stores come after all temporaries, or each store comes right after the last temporary it needs. This changes register pressure; which is faster depends on the kernel and the compiler.
 
 ## License
 
