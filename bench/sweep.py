@@ -15,7 +15,7 @@
 #   variant on one batch of --gb points against a long double reference (computed by --ref-variant,
 #   compiled without fast-math) with NaN-prefilled outputs, then times each variant on --points grid
 #   points (default 128000) in sub-batches of --gb (default 128) with distinct inputs per sub-batch
-#   (one warm-up pass, one timed pass). This is repeated --repeats times (default 3), each in a
+#   (one warm-up pass, one timed pass). This is repeated --repeats times (default 5), each in a
 #   separate run with a different code / data layout. Results: <out>/results_<compiler>.tsv;
 #   bench/summarize.py reports mean and standard deviation over the repeats.
 #
@@ -376,7 +376,7 @@ struct FastRng {
     s.append("  }\n}")
     s.append(r'''
 static double now_ns() { return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-template <typename T> void run(const char* tname, int nprim, int gb, int nsub, int rep) {
+template <typename T> void run(const char* tname, int nprim, int gb, int nsub, int rep, int passes) {
   const int NV = %(nv)d, NCI = %(nci)d, NBASE = %(nbase)d, NMAX = %(Nmax)d;
   avec<T> out((std::size_t)NCI*gb), base((std::size_t)std::max(NBASE, 1)*gb);
   // accuracy, on one batch of gb points: max |out - ref| / max |ref| against the long double reference
@@ -404,8 +404,8 @@ template <typename T> void run(const char* tname, int nprim, int gb, int nsub, i
   }
   // timing: nsub sub-batches of gb points, each with its own grid inputs (Boys values, P - G); the
   // per-primitive scalars are shared; the output buffers are reused (consumed per sub-batch in the
-  // host code). Per variant one warm-up pass, then one timed pass over all nsub*gb points. The
-  // variant order rotates with the repeat index.
+  // host code). Per variant one warm-up pass, then `passes` timed passes over all nsub*gb points
+  // (longer timings with the same input footprint). The variant order rotates with the repeat index.
   const std::size_t nbo = (std::size_t)nprim*(NMAX + 1)*gb, npg = (std::size_t)nprim*gb;
   avec<T> boys(nsub*nbo), PGx(nsub*npg), PGy(nsub*npg), PGz(nsub*npg);
   FastRng rng(7777u + 131u*nprim + rep);
@@ -417,16 +417,17 @@ template <typename T> void run(const char* tname, int nprim, int gb, int nsub, i
     const int k = (j + rep) %% NV;
     for (int pass = 0; pass < 2; ++pass) {
       const double a = now_ns();
-      for (int s = 0; s < nsub; ++s) {
-        q.boys = &boys[s*nbo]; q.PGx = &PGx[s*npg]; q.PGy = &PGy[s*npg]; q.PGz = &PGz[s*npg];
-        call<T>(k, out.data(), base.data(), q, nprim, gb);
-        asm volatile("" ::: "memory");
-      }
+      for (int r = 0; r < (pass == 0 ? 1 : passes); ++r)
+        for (int s = 0; s < nsub; ++s) {
+          q.boys = &boys[s*nbo]; q.PGx = &PGx[s*npg]; q.PGy = &PGy[s*npg]; q.PGz = &PGz[s*npg];
+          call<T>(k, out.data(), base.data(), q, nprim, gb);
+          asm volatile("" ::: "memory");
+        }
       tns[k] = now_ns() - a;   // pass 0 (warm-up) is overwritten
     }
   }
   for (int k = 0; k < NV; ++k)
-    std::printf("%(fn)s\t%%s\t%%d\t%%d\t%%d\t%%s\t%%d\t%%.0f\t%%.3e\t%%.3e\n", tname, nprim, gb, nsub*gb, NAMES[k], rep, tns[k], err[k], errp[k]);
+    std::printf("%(fn)s\t%%s\t%%d\t%%d\t%%d\t%%s\t%%d\t%%.0f\t%%.3e\t%%.3e\n", tname, nprim, gb, nsub*gb*passes, NAMES[k], rep, tns[k], err[k], errp[k]);
   std::fflush(stdout);
 }
 unsigned g_layout_seed = 0, g_alloc_count = 0;
@@ -436,16 +437,18 @@ template <typename F> void with_stack_offset(unsigned bytes, F f) {
   pad[bytes] = 0;
 }
 int main(int argc, char** argv) {
-  // usage: bench nprim_list gb points repeat   (nprim_list comma separated; points: total grid points
-  // timed, in sub-batches of gb; repeat: index of this run, also the layout seed)
+  // usage: bench nprim_list gb points repeat [passes]   (nprim_list comma separated; points: distinct
+  // grid points, in sub-batches of gb; repeat: index of this run, also the layout seed; passes: timed
+  // passes over the points, default 1)
   std::vector<int> nprims;
   for (char* p = argv[1]; *p; ) { nprims.push_back((int)std::strtol(p, &p, 10)); if (*p == ',') ++p; }
   const int gb = std::atoi(argv[2]), nsub = std::max(1, std::atoi(argv[3]) / gb), rep = std::atoi(argv[4]);
+  const int passes = argc > 5 ? std::max(1, std::atoi(argv[5])) : 1;
   g_layout_seed = (unsigned)rep;
   with_stack_offset(64 * ((g_layout_seed * 23u) %% 64u), [&]() {
     for (int nprim : nprims) {
-      run<double>("double", nprim, gb, nsub, rep);
-      run<float>("float", nprim, gb, nsub, rep);
+      run<double>("double", nprim, gb, nsub, rep, passes);
+      run<float>("float", nprim, gb, nsub, rep, passes);
     }
   });
 }
@@ -469,7 +472,7 @@ def padding_objects(work, cxx):
         out.append(obj)
     return out
 
-def phase_run(work, tag, exes, cxx, flags, cpu, nprims, gb, points, repeats):
+def phase_run(work, tag, exes, cxx, flags, cpu, nprims, gb, points, repeats, fixed_layout=False, passes=1):
     """
     Each binary runs `repeats` times, each run timing every variant once on `points` grid points
     (sub-batches of gb), relinked with different padding in front of each variant's code (code
@@ -477,17 +480,25 @@ def phase_run(work, tag, exes, cxx, flags, cpu, nprims, gb, points, repeats):
     and stack offsets: the speed of these very large loop bodies depends on code and data placement
     (up to 2.5x seen on Zen 5 for byte-identical executables, 10-20% from code alignment alone).
     summarize.py reports the mean and standard deviation over the repeats.
+    fixed_layout: every repeat runs the plain build itself (same file, so the same page-cache pages)
+    with the same heap / stack offsets and inputs, to measure run-to-run noise without layout changes
+    (the physical pages of the data still change from run to run).
     """
     results = os.path.join(work, f"results_{tag}.tsv")
     tmpdir = os.path.join(work, "run_tmp")
     os.makedirs(tmpdir, exist_ok=True)
     pads = padding_objects(work, cxx)
     with open(results, "w") as res:
-        res.write(f"# cxx: {cxx}  flags: {flags}  cpu: {cpu}  nprim: {nprims}  gb: {gb}  points: {points}  repeats: {repeats}\n")
+        res.write(f"# cxx: {cxx}  flags: {flags}  cpu: {cpu}  nprim: {nprims}  gb: {gb}  points: {points}  repeats: {repeats}"
+                  + (f"  passes: {passes}" if passes > 1 else "") + ("  layout: fixed" if fixed_layout else "") + "\n")
         res.write("kernel\ttype\tnprim\tgb\tpoints\tvariant\trepeat\tns_total\trelerr\trelerr_phys\n")
         t0 = time.time()
         for i, (k, exe, link, hobj, objs) in enumerate(exes):
             for rep in range(repeats):
+                if fixed_layout:
+                    out = subprocess.check_output(["taskset", "-c", str(cpu), exe, nprims, str(gb), str(points), "0", str(passes)], text=True)
+                    res.write(out)
+                    continue
                 # relink with padding in front of every object: shifts each variant's code by a
                 # different multiple of 16 bytes (repeat 0 = the plain build); new file = new pages
                 tmp = os.path.join(tmpdir, f"{os.path.basename(exe)}.{rep}")
@@ -499,7 +510,7 @@ def phase_run(work, tag, exes, cxx, flags, cpu, nprims, gb, points, repeats):
                     for j, o in enumerate(objs):
                         order += [pads[(rep * 7 + j * 5) % len(pads)], o]
                     subprocess.check_call(link + order + ["-o", tmp])
-                out = subprocess.check_output(["taskset", "-c", str(cpu), tmp, nprims, str(gb), str(points), str(rep)], text=True)
+                out = subprocess.check_output(["taskset", "-c", str(cpu), tmp, nprims, str(gb), str(points), str(rep), str(passes)], text=True)
                 os.remove(tmp)
                 res.write(out)
             res.flush()
@@ -522,7 +533,9 @@ def main():
     ap.add_argument("--nprim", default="1,2,10")
     ap.add_argument("--gb", type=int, default=128, help="grid points per kernel call (sub-batch)")
     ap.add_argument("--points", type=int, default=128000, help="grid points per timing (in sub-batches of --gb)")
-    ap.add_argument("--repeats", type=int, default=3, help="independent timings (separate runs, different code/data layouts)")
+    ap.add_argument("--repeats", type=int, default=5, help="independent timings (separate runs, different code/data layouts)")
+    ap.add_argument("--fixed-layout", action="store_true", help="repeat with the same binary, offsets and inputs (run-to-run noise only)")
+    ap.add_argument("--passes", type=int, default=1, help="timed passes over the --points grid points (longer timings, same inputs)")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 4))
     ap.add_argument("--phases", default="gen,build,run")
     ap.add_argument("--out", required=True, help="work directory (reused between runs)")
@@ -550,7 +563,8 @@ def main():
                                                args.jobs if "build" in phases else 1))
     if "run" in phases:
         for cxx, tag, exes in builds:
-            phase_run(work, tag, exes, cxx, args.flags, args.cpu, args.nprim, args.gb, args.points, args.repeats)
+            phase_run(work, tag, exes, cxx, args.flags, args.cpu, args.nprim, args.gb, args.points, args.repeats,
+                      args.fixed_layout, args.passes)
 
 if __name__ == "__main__":
     main()

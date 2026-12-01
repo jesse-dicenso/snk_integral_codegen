@@ -9,8 +9,10 @@
   repository owner. Round 1 is commit `6443db9`; the original generator is `f15df00` (`main`).
 * **Date:** 2026-11-30 to 2026-12-01.
 * **Machine:** AMD Ryzen Threadripper 9960X (Zen 5), boost off (4.2 GHz); GCC 15.2.1 and clang 22.1.8.
-* **Scope:** all 146 VRR / HRR kernels with LA + LB <= 8 (same and different center, both shell
-  orders), float and double, nprim = 1, 2, 10.
+* **Scope:** all VRR / HRR kernels with LA + LB <= 8 (same and different center, both shell
+  orders), float and double, nprim = 1, 2, 10: 146 kernels, of which the two S|S kernels (no
+  recurrence, only a sum of Boys values over primitives) are left out of the results (section 4), so
+  144 are reported.
 * **Constraints given:** optimizations must be hardware-agnostic; the original repository
   (`snk_integral_codegen`) was not modified; the feasibility of hardware-specific generator inputs was
   to be assessed separately.
@@ -25,13 +27,13 @@ Contents: [1. Summary](#1-summary) · [2. Are the kernels optimal?](#2-are-the-k
 ## 1. Summary
 
 * **Speed** (round 2 vs the original generator, geometric mean over the kernels of each group,
-  mean of 3 timings of 128,000 grid points each, GCC with the paper's flags):
-  different-center VRR **2.29-2.44x**, different-center HRR **1.58-1.98x**, same-center VRR
-  1.01-1.66x, same-center HRR 1.08-1.29x; all 146 kernels **1.45-1.81x** (round 1: 1.11-1.23x).
-  clang: all kernels 1.53-1.83x. Restricted to the 82 kernels with LA >= LB that the host code uses:
-  1.50-1.85x (GCC), 1.58-1.88x (clang). The gains grow with L: different-center VRR at
-  LA + LB = 8 is 4.2-4.6x faster (GCC), individual kernels up to 8-9x (VRR I|D, H|F with GCC; 6-7x
-  with clang). Section 5 has all group tables, section 7 every kernel.
+  mean of 5 timings of 128,000 grid points each, GCC with the paper's flags):
+  different-center VRR **2.33-2.51x**, different-center HRR **1.57-1.93x**, same-center VRR
+  1.01-1.64x, same-center HRR 1.07-1.26x; all 144 kernels **1.45-1.79x** (round 1: 1.10-1.23x).
+  clang: all kernels 1.51-1.83x. Restricted to the 80 kernels with LA >= LB that the host code uses:
+  1.51-1.85x (GCC), 1.58-1.88x (clang). The gains grow with L: different-center VRR at
+  LA + LB = 8 is 4.0-4.6x faster (GCC), individual kernels up to 9.0x (VRR I|D float nprim = 10) with GCC and
+  6.4x (VRR I|D double nprim = 1) with clang. Section 5 has all group tables, section 7 every kernel.
 * **Where the gains come from** (all hardware-agnostic): 2.6-4.6x fewer floating point operations
   for the large different-center kernels (per-step axis choice, Head-Gordon-Pople per primitive,
   cost-model selection between candidate formulations), L1-resident accumulation over primitives
@@ -41,17 +43,19 @@ Contents: [1. Summary](#1-summary) · [2. Are the kernels optimal?](#2-are-the-k
   x float / double x 9 generator settings, against the original generator); every kernel was
   checked against a long double reference on random and physically consistent inputs; no kernel is
   more than 10x less accurate than the original in any configuration, and the worst errors are at
-  the original's level (GCC: 2.2e-14 double, 6.7e-6 float, both in HRR kernels with LA < LB, which
+  the original's level (GCC: 2.2e-14 double, 6.7e-06 float, in HRR kernels with LA < LB, which
   the host code does not use). All 146 generated kernels compile warning-free with `-Wall -Werror`
   (GCC and clang). Round 1 was re-checked and is correct.
 * **Hardware-specific inputs** are feasible, and the cheap ones are done (compile-time tile-size
   macros, the `greedy_min_live` register threshold), but one hardware-agnostic default came within
   5-8% (geometric mean) of the best per-kernel configuration on both AVX-512 and AVX2. Per-machine
   tuning, if wanted, should be empirical (section 6).
-* **Weak spots:** 4 (GCC) and 4 (clang) of the 876 kernel x precision x nprim cases are
-  significantly slower than the original (speedup + 2 sd < 0.95), 0.76-0.90x, all same-center
-  kernels with an unrolled body, 0.2-17 us per call; only 1 (GCC) and 2 (clang) of them have
-  LA >= LB.
+* **Weak spots:** 6 (GCC) and 3 (clang) of the 864 kernel x precision x nprim cases are
+  significantly slower than the original (speedup + 2 sd < 0.95; section 5.6); 2 (GCC) and
+  3 (clang) of them have LA >= LB.
+* **Timing precision:** the 128,000-point timings are long enough; their spread (median 3.0% GCC,
+  4.4% clang over 5 repeats) comes from code and data placement between runs, which longer
+  timings or more grid points do not remove (tested in 5.10).
 
 ## 2. Are the kernels optimal?
 
@@ -62,7 +66,7 @@ kernels' interface:
 * **Arithmetic.** The operation counts of the large different-center kernels are down 2.6-4.6x from
   the original (VRR G|G 15773 -> 3437 per primitive and grid point), and the generator already
   chooses per kernel between several recurrence formulations by operation count. The large kernels
-  now execute **40-50% of the machine's arithmetic peak** (2 FMAs per cycle; operations counted as
+  now execute **37-51% of the machine's arithmetic peak** (2 FMAs per cycle; operations counted as
   in `opcount.py`, an FMA as two), see the table below. The rest of the time goes to loads and
   stores that the computation needs anyway: the inputs, hundreds of outputs per grid point, and
   some spilling. A further large step would need fewer operations, i.e. a different integral
@@ -72,10 +76,11 @@ kernels' interface:
   (e.g. VRR G|G same-center double, nprim = 1: 9% of peak, the same time as the original); that is
   fixed by the interface (one output array per primitive pair, written once per call).
 * **Instruction order** is the last knob, and the one where the measurements stopped improving: the
-  last change of this round (section 3.3, item 8) changed the averages by -1% to +3%; alternatives
-  differ by a few percent on average, and individual small same-center kernels move by +-10-20% with the
-  compiler and nprim in a way no simple rule captured. These account for all the remaining
-  significant slowdowns.
+  last change of this round (section 3.3, item 8) changed the averages by -2% to +1% (GCC) and
+  0% to +3% (clang); alternatives differ by a few percent on average, and individual same-center
+  kernels move by +-10-20% with the compiler and nprim in a way no simple rule captured. This, the
+  loop structure of a few small same-center kernels with GCC, and tiling in one case account for
+  the remaining significant slowdowns (5.6).
 
 What could still give more needs either hardware-specific tuning or an interface change:
 
@@ -85,22 +90,22 @@ What could still give more needs either hardware-specific tuning or an interface
    consume or contract its integrals instead of storing all of them (the store-bound same-center
    kernels), or computing the Boys values inside the kernel (the input stream at nprim = 10).
 
-Achieved throughput (round 2, 128,000 grid points; peak = 2 FMAs x 2 operations x SIMD lanes x
+Achieved throughput (round 2, 128,000 grid points, median of the 5 repeats; peak = 2 FMAs x 2 operations x SIMD lanes x
 4.2 GHz = 134 G operations/s in double, 269 in float):
 
 | kernel | precision | nprim | operations per grid point | GCC: G op/s (% of peak) | clang: G op/s (% of peak) |
 | --- | --- | --- | --- | --- | --- |
-| VRR_G_G | double | 1 | 3437 x 1 | 51 (38%) | 63 (47%) |
-| VRR_G_G | float | 1 | 3437 x 1 | 112 (42%) | 121 (45%) |
-| VRR_G_G | float | 10 | 3437 x 10 | 130 (48%) | 121 (45%) |
-| VRR_H_F | float | 10 | 2792 x 10 | 138 (51%) | 121 (45%) |
-| VRR_F_F | double | 1 | 1302 x 1 | 58 (43%) | 58 (43%) |
-| HRR_G_G | double | 10 | 1555 x 10 + 1894 | 54 (40%) | 54 (40%) |
-| HRR_G_G | float | 10 | 1555 x 10 + 1894 | 122 (45%) | 117 (43%) |
-| HRR_H_F | double | 10 | 1537 x 10 + 1272 | 53 (40%) | 54 (40%) |
+| VRR_G_G | double | 1 | 3437 x 1 | 50 (37%) | 63 (47%) |
+| VRR_G_G | float | 1 | 3437 x 1 | 112 (42%) | 123 (46%) |
+| VRR_G_G | float | 10 | 3437 x 10 | 132 (49%) | 109 (41%) |
+| VRR_H_F | float | 10 | 2792 x 10 | 138 (51%) | 118 (44%) |
+| VRR_F_F | double | 1 | 1302 x 1 | 57 (42%) | 61 (46%) |
+| HRR_G_G | double | 10 | 1555 x 10 + 1894 | 53 (40%) | 54 (40%) |
+| HRR_G_G | float | 10 | 1555 x 10 + 1894 | 120 (45%) | 115 (43%) |
+| HRR_H_F | double | 10 | 1537 x 10 + 1272 | 52 (39%) | 56 (41%) |
 | VRR_G_G_SAMECENTER | double | 1 | 805 x 1 | 12 (9%) | 11 (8%) |
-| VRR_G_G_SAMECENTER | double | 10 | 805 x 10 | 33 (25%) | 30 (22%) |
-| VRR_K_S_SAMECENTER | float | 1 | 699 x 1 | 195 (73%) | 234 (87%) |
+| VRR_G_G_SAMECENTER | double | 10 | 805 x 10 | 33 (24%) | 28 (21%) |
+| VRR_K_S_SAMECENTER | float | 1 | 699 x 1 | 195 (73%) | 231 (86%) |
 
 ## 3. Changes made in round 2
 
@@ -198,7 +203,8 @@ call uses at most `SNK_TILE_BYTES` (16 KB by default) of extra stack.
 
 * `sweep.py` (new): generation, one translation unit per variant and kernel (as in production, so
   the harness cannot inline a kernel into the timing loop), layout-randomized pinned timing over
-  128,000 grid points in 128-point sub-batches with 3 repeats, and a separate one-batch accuracy
+  128,000 grid points in 128-point sub-batches with 3 repeats (`--fixed-layout` and `--passes` for
+  the noise tests of section 5.10), and a separate one-batch accuracy
   check against a long double reference on random and physically consistent inputs (with Boys
   functions in long double, validated against mpmath to 4e-19). Patches the original
   generator's VRR S|X kernels (undeclared `PAx`) in the generated files so they can be timed.
@@ -226,6 +232,13 @@ layout effect described in section 4, not a real regression.
 * **Kernels.** Every kernel with LA + LB <= 8: VRR and HRR, same and different center, both orders
   of the shells (146 kernels; HRR kernels need LA, LB >= 1), in float and double, with nprim = 1, 2
   and 10 primitives and gb_size = 128 grid points per call (the paper's sub-batch size).
+* **S|S excluded from the results.** The two VRR S|S kernels (same- and different-center) contain no
+  recurrence: the integral is the order-0 scaled Boys value summed over the primitives (a copy for
+  nprim = 1), and none of the round 2 changes apply to them. They were generated, built and timed
+  like the others (they are in the raw data), but all results, averages and counts in this report are
+  over the remaining 144 kernels. Their speedups (0.94-1.11x) show how much code structure and
+  placement alone change a kernel whose arithmetic is identical: a few percent, sometimes
+  systematically (GCC VRR S|S same-center float nprim = 10: 0.96 ± 0.01).
 * **Machine.** AMD Ryzen Threadripper 9960X (Zen 5, 24 cores, AVX-512 with a full 512-bit datapath,
   48 KB L1d and 1 MB L2 per core), boost disabled (fixed 4.2 GHz, as in the paper). GCC 15.2.1 and
   clang 22.1.8, both with `-std=c++11 -O3 -march=native -ffast-math -fopenmp-simd` (the paper's
@@ -238,7 +251,7 @@ layout effect described in section 4, not a real regression.
   calls of 128-point sub-batches, each sub-batch with its own grid inputs (Boys values and P - G;
   the per-primitive scalars are shared), reusing the output buffer (the host code consumes each
   sub-batch's integrals right away). One untimed warm-up pass precedes the timed pass.
-* **Repeats and layouts.** The timing is repeated 3 times, each in a separate run of a separately
+* **Repeats and layouts.** The timing is repeated 5 times, each in a separate run of a separately
   linked binary, and reported as mean ± sample standard deviation. The speed of these very long
   straight-line loop bodies depends on where code and data end up: two byte-identical
   executables differed by 2.5x (VRR K|S same-center, float, nprim = 10: 6.0 vs 14.8 µs per call;
@@ -279,148 +292,148 @@ Geometric mean over the kernels of each group of (original mean time / variant m
 
 | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 1.49 → **2.39** | 1.50 → **2.31** | 1.42 → **2.29** | 1.67 → **2.44** | 1.60 → **2.38** | 1.49 → **2.37** |
-| VRR same-center | 1.01 → **1.06** | 1.00 → **1.01** | 0.99 → **1.66** | 1.06 → **1.10** | 1.00 → **1.04** | 0.97 → **1.25** |
-| HRR | 1.05 → **1.58** | 1.04 → **1.62** | 1.01 → **1.98** | 1.15 → **1.67** | 1.12 → **1.67** | 1.03 → **1.74** |
-| HRR same-center | 1.01 → **1.08** | 0.99 → **1.11** | 0.97 → **1.29** | 1.02 → **1.10** | 1.01 → **1.14** | 0.96 → **1.16** |
-| all | 1.15 → **1.48** | 1.14 → **1.45** | 1.11 → **1.81** | 1.23 → **1.52** | 1.18 → **1.50** | 1.12 → **1.60** |
+| VRR | 1.49 → **2.40** | 1.49 → **2.34** | 1.42 → **2.33** | 1.72 → **2.51** | 1.62 → **2.42** | 1.50 → **2.36** |
+| VRR same-center | 1.01 → **1.05** | 0.99 → **1.01** | 0.98 → **1.64** | 1.05 → **1.10** | 0.99 → **1.04** | 0.99 → **1.23** |
+| HRR | 1.05 → **1.57** | 1.05 → **1.62** | 1.00 → **1.93** | 1.15 → **1.70** | 1.12 → **1.68** | 1.03 → **1.72** |
+| HRR same-center | 1.01 → **1.07** | 1.00 → **1.10** | 0.97 → **1.26** | 1.02 → **1.11** | 1.01 → **1.15** | 0.97 → **1.14** |
+| all | 1.15 → **1.46** | 1.14 → **1.45** | 1.10 → **1.79** | 1.23 → **1.54** | 1.18 → **1.51** | 1.13 → **1.58** |
 
 clang 22.1.8:
 
 | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 1.55 → **2.29** | 1.49 → **2.15** | 1.36 → **2.21** | 1.59 → **2.25** | 1.53 → **2.17** | 1.46 → **2.31** |
-| VRR same-center | 1.01 → **1.10** | 1.01 → **1.10** | 1.00 → **1.63** | 1.02 → **1.10** | 1.00 → **1.09** | 1.01 → **1.33** |
-| HRR | 1.18 → **1.76** | 1.23 → **1.94** | 1.18 → **2.18** | 1.26 → **1.82** | 1.28 → **1.96** | 1.25 → **2.10** |
-| HRR same-center | 1.01 → **1.19** | 1.02 → **1.24** | 1.03 → **1.38** | 1.00 → **1.23** | 0.99 → **1.29** | 0.95 → **1.32** |
-| all | 1.18 → **1.53** | 1.18 → **1.54** | 1.14 → **1.83** | 1.21 → **1.54** | 1.19 → **1.56** | 1.16 → **1.72** |
+| VRR | 1.53 → **2.26** | 1.49 → **2.16** | 1.37 → **2.21** | 1.62 → **2.28** | 1.55 → **2.23** | 1.47 → **2.33** |
+| VRR same-center | 1.00 → **1.09** | 1.00 → **1.09** | 0.99 → **1.62** | 1.02 → **1.09** | 1.00 → **1.09** | 1.02 → **1.32** |
+| HRR | 1.17 → **1.72** | 1.22 → **1.93** | 1.19 → **2.16** | 1.25 → **1.80** | 1.28 → **1.96** | 1.26 → **2.06** |
+| HRR same-center | 1.00 → **1.17** | 1.01 → **1.24** | 1.03 → **1.40** | 1.02 → **1.23** | 1.00 → **1.30** | 0.97 → **1.31** |
+| all | 1.17 → **1.51** | 1.18 → **1.54** | 1.14 → **1.83** | 1.22 → **1.54** | 1.20 → **1.57** | 1.18 → **1.71** |
 
 Same, with minimum and maximum over the kernels (round 2), GCC:
 
 | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 2.39 [1.03 .. 9.35] | 2.31 [1.03 .. 8.62] | 2.29 [0.94 .. 8.82] | 2.44 [0.99 .. 8.36] | 2.38 [1.03 .. 8.18] | 2.37 [0.97 .. 9.16] |
-| VRR same-center | 1.06 [0.91 .. 1.53] | 1.01 [0.82 .. 1.42] | 1.66 [0.98 .. 3.51] | 1.10 [0.92 .. 1.54] | 1.04 [0.92 .. 1.45] | 1.25 [0.80 .. 2.09] |
-| HRR | 1.58 [1.06 .. 2.23] | 1.62 [1.08 .. 2.20] | 1.98 [1.10 .. 2.61] | 1.67 [1.10 .. 3.05] | 1.67 [1.09 .. 2.53] | 1.74 [0.94 .. 2.46] |
-| HRR same-center | 1.08 [0.87 .. 1.29] | 1.11 [0.93 .. 1.25] | 1.29 [1.09 .. 1.57] | 1.10 [0.86 .. 1.52] | 1.14 [0.85 .. 1.49] | 1.16 [0.95 .. 1.40] |
-| all | 1.48 [0.87 .. 9.35] | 1.45 [0.82 .. 8.62] | 1.81 [0.94 .. 8.82] | 1.52 [0.86 .. 8.36] | 1.50 [0.85 .. 8.18] | 1.60 [0.80 .. 9.16] |
+| VRR | 2.40 [1.01 .. 8.08] | 2.34 [1.05 .. 8.14] | 2.33 [0.96 .. 8.59] | 2.51 [0.96 .. 8.36] | 2.42 [1.03 .. 8.30] | 2.36 [1.03 .. 8.99] |
+| VRR same-center | 1.05 [0.88 .. 1.49] | 1.01 [0.82 .. 1.42] | 1.64 [0.94 .. 3.45] | 1.10 [0.88 .. 1.56] | 1.04 [0.90 .. 1.44] | 1.23 [0.75 .. 2.00] |
+| HRR | 1.57 [1.08 .. 2.24] | 1.62 [1.08 .. 2.22] | 1.93 [1.10 .. 2.57] | 1.70 [1.07 .. 2.78] | 1.68 [1.13 .. 2.31] | 1.72 [0.89 .. 2.57] |
+| HRR same-center | 1.07 [0.92 .. 1.21] | 1.10 [0.99 .. 1.27] | 1.26 [1.06 .. 1.63] | 1.11 [0.85 .. 1.63] | 1.15 [0.85 .. 1.60] | 1.14 [0.95 .. 1.42] |
+| all | 1.46 [0.88 .. 8.08] | 1.45 [0.82 .. 8.14] | 1.79 [0.94 .. 8.59] | 1.54 [0.85 .. 8.36] | 1.51 [0.85 .. 8.30] | 1.58 [0.75 .. 8.99] |
 
 clang:
 
 | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 2.29 [1.02 .. 6.39] | 2.15 [1.01 .. 5.84] | 2.21 [0.96 .. 6.03] | 2.25 [1.03 .. 6.05] | 2.17 [1.04 .. 5.85] | 2.31 [1.02 .. 6.72] |
-| VRR same-center | 1.10 [0.89 .. 2.13] | 1.10 [0.90 .. 1.92] | 1.63 [0.96 .. 3.13] | 1.10 [0.76 .. 2.42] | 1.09 [0.89 .. 2.21] | 1.33 [0.88 .. 2.02] |
-| HRR | 1.76 [1.31 .. 2.30] | 1.94 [1.31 .. 2.40] | 2.18 [1.05 .. 2.81] | 1.82 [1.20 .. 2.60] | 1.96 [1.14 .. 2.54] | 2.10 [0.94 .. 3.13] |
-| HRR same-center | 1.19 [0.99 .. 1.63] | 1.24 [1.06 .. 1.55] | 1.38 [0.85 .. 1.98] | 1.23 [1.02 .. 1.59] | 1.29 [1.07 .. 1.73] | 1.32 [0.99 .. 1.82] |
-| all | 1.53 [0.89 .. 6.39] | 1.54 [0.90 .. 5.84] | 1.83 [0.85 .. 6.03] | 1.54 [0.76 .. 6.05] | 1.56 [0.89 .. 5.85] | 1.72 [0.88 .. 6.72] |
+| VRR | 2.26 [1.02 .. 6.39] | 2.16 [0.99 .. 5.90] | 2.21 [0.95 .. 5.91] | 2.28 [1.04 .. 5.96] | 2.23 [1.03 .. 5.70] | 2.33 [1.06 .. 6.33] |
+| VRR same-center | 1.09 [0.92 .. 2.36] | 1.09 [0.92 .. 2.08] | 1.62 [0.96 .. 3.06] | 1.09 [0.78 .. 2.23] | 1.09 [0.90 .. 2.09] | 1.32 [0.79 .. 2.09] |
+| HRR | 1.72 [1.30 .. 2.03] | 1.93 [1.27 .. 2.24] | 2.16 [0.97 .. 2.88] | 1.80 [1.23 .. 2.29] | 1.96 [1.13 .. 2.37] | 2.06 [0.84 .. 2.94] |
+| HRR same-center | 1.17 [0.95 .. 1.54] | 1.24 [1.04 .. 1.59] | 1.40 [0.86 .. 2.07] | 1.23 [1.01 .. 1.62] | 1.30 [1.07 .. 1.76] | 1.31 [0.97 .. 1.90] |
+| all | 1.51 [0.92 .. 6.39] | 1.54 [0.92 .. 5.90] | 1.83 [0.86 .. 5.91] | 1.54 [0.78 .. 5.96] | 1.57 [0.90 .. 5.70] | 1.71 [0.79 .. 6.33] |
 
-Only the 82 kernels with LA >= LB (the ones the host code uses), GCC:
+Only the 80 kernels with LA >= LB (the ones the host code uses), GCC:
 
 | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 1.56 → **2.70** | 1.59 → **2.59** | 1.48 → **2.53** | 1.73 → **2.76** | 1.69 → **2.68** | 1.58 → **2.66** |
-| VRR same-center | 1.00 → **1.06** | 1.00 → **1.02** | 0.99 → **1.65** | 1.06 → **1.09** | 1.00 → **1.04** | 0.97 → **1.25** |
-| HRR | 1.06 → **1.54** | 1.06 → **1.60** | 1.01 → **1.95** | 1.15 → **1.69** | 1.13 → **1.69** | 1.04 → **1.72** |
-| HRR same-center | 1.00 → **1.07** | 0.99 → **1.10** | 0.97 → **1.30** | 1.03 → **1.10** | 1.01 → **1.13** | 0.96 → **1.15** |
-| all | 1.16 → **1.52** | 1.16 → **1.50** | 1.12 → **1.85** | 1.24 → **1.58** | 1.20 → **1.55** | 1.14 → **1.65** |
+| VRR | 1.59 → **2.75** | 1.60 → **2.69** | 1.51 → **2.63** | 1.79 → **2.88** | 1.72 → **2.79** | 1.59 → **2.68** |
+| VRR same-center | 1.01 → **1.05** | 0.99 → **1.01** | 0.97 → **1.63** | 1.05 → **1.10** | 0.99 → **1.03** | 0.99 → **1.23** |
+| HRR | 1.07 → **1.54** | 1.06 → **1.61** | 1.01 → **1.91** | 1.16 → **1.71** | 1.14 → **1.69** | 1.04 → **1.70** |
+| HRR same-center | 1.01 → **1.06** | 0.99 → **1.10** | 0.98 → **1.26** | 1.02 → **1.12** | 1.01 → **1.14** | 0.98 → **1.14** |
+| all | 1.17 → **1.52** | 1.16 → **1.51** | 1.12 → **1.85** | 1.25 → **1.61** | 1.21 → **1.57** | 1.15 → **1.63** |
 
 clang:
 
 | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 1.68 → **2.63** | 1.60 → **2.46** | 1.44 → **2.46** | 1.72 → **2.59** | 1.65 → **2.47** | 1.55 → **2.58** |
-| VRR same-center | 1.00 → **1.09** | 1.01 → **1.10** | 1.00 → **1.61** | 1.01 → **1.09** | 0.99 → **1.08** | 1.01 → **1.31** |
-| HRR | 1.18 → **1.72** | 1.23 → **1.93** | 1.19 → **2.14** | 1.27 → **1.81** | 1.30 → **1.95** | 1.26 → **2.05** |
-| HRR same-center | 1.01 → **1.19** | 1.01 → **1.23** | 1.03 → **1.37** | 1.01 → **1.23** | 0.99 → **1.29** | 0.95 → **1.31** |
-| all | 1.21 → **1.58** | 1.21 → **1.60** | 1.16 → **1.88** | 1.24 → **1.60** | 1.22 → **1.62** | 1.19 → **1.76** |
+| VRR | 1.70 → **2.67** | 1.62 → **2.49** | 1.47 → **2.47** | 1.75 → **2.65** | 1.67 → **2.55** | 1.56 → **2.62** |
+| VRR same-center | 1.01 → **1.11** | 1.01 → **1.10** | 0.99 → **1.63** | 1.02 → **1.09** | 1.00 → **1.09** | 1.01 → **1.30** |
+| HRR | 1.17 → **1.69** | 1.23 → **1.93** | 1.20 → **2.12** | 1.25 → **1.78** | 1.27 → **1.92** | 1.23 → **2.01** |
+| HRR same-center | 1.00 → **1.16** | 1.01 → **1.22** | 1.03 → **1.37** | 1.02 → **1.23** | 1.00 → **1.29** | 0.97 → **1.29** |
+| all | 1.21 → **1.58** | 1.21 → **1.60** | 1.17 → **1.88** | 1.25 → **1.61** | 1.22 → **1.63** | 1.19 → **1.75** |
 
 ### 5.2 By LA + LB
 
 Round 2 vs original, geometric mean over the kernels with that LA + LB. GCC:
 
-| kernels | config | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR | double n=1 | 1.08 | 1.03 | 1.10 | 1.29 | 1.84 | 2.15 | 2.53 | 3.48 | 4.57 |
-| VRR | double n=2 | 1.03 | 1.07 | 1.09 | 1.27 | 1.79 | 2.06 | 2.43 | 3.43 | 4.19 |
-| VRR | double n=10 | 1.04 | 0.98 | 1.04 | 1.09 | 1.80 | 2.29 | 2.51 | 3.10 | 4.47 |
-| VRR | float n=1 | 1.06 | 1.06 | 1.10 | 1.26 | 1.79 | 2.19 | 2.66 | 3.68 | 4.64 |
-| VRR | float n=2 | 1.05 | 1.07 | 1.09 | 1.25 | 1.74 | 2.14 | 2.61 | 3.67 | 4.33 |
-| VRR | float n=10 | 0.97 | 1.22 | 1.14 | 1.11 | 1.68 | 2.14 | 2.61 | 3.60 | 4.48 |
-| VRR same-center | double n=1 | 1.06 | 0.98 | 1.01 | 1.17 | 1.03 | 1.04 | 1.02 | 1.07 | 1.12 |
-| VRR same-center | double n=2 | 1.00 | 0.99 | 1.00 | 1.02 | 1.07 | 0.98 | 0.98 | 0.99 | 1.06 |
-| VRR same-center | double n=10 | 1.13 | 1.00 | 1.03 | 1.07 | 1.12 | 1.58 | 1.97 | 2.34 | 2.26 |
-| VRR same-center | float n=1 | 1.06 | 1.05 | 1.07 | 1.10 | 1.02 | 1.08 | 1.10 | 1.16 | 1.13 |
-| VRR same-center | float n=2 | 0.99 | 1.00 | 1.03 | 0.99 | 1.06 | 0.99 | 1.04 | 1.07 | 1.10 |
-| VRR same-center | float n=10 | 1.00 | 1.12 | 1.09 | 0.90 | 0.95 | 1.15 | 1.27 | 1.55 | 1.61 |
-| HRR | double n=1 |  |  | 1.06 | 1.13 | 1.52 | 1.46 | 1.45 | 1.76 | 1.89 |
-| HRR | double n=2 |  |  | 1.08 | 1.14 | 1.64 | 1.54 | 1.58 | 1.80 | 1.82 |
-| HRR | double n=10 |  |  | 1.16 | 1.14 | 1.49 | 2.16 | 2.30 | 2.11 | 2.32 |
-| HRR | float n=1 |  |  | 1.10 | 1.14 | 1.40 | 1.51 | 1.55 | 1.88 | 2.15 |
-| HRR | float n=2 |  |  | 1.09 | 1.12 | 1.49 | 1.60 | 1.71 | 1.81 | 1.95 |
-| HRR | float n=10 |  |  | 1.08 | 0.98 | 1.29 | 1.66 | 1.88 | 1.98 | 2.18 |
-| HRR same-center | double n=1 |  |  | 0.95 | 1.24 | 1.11 | 1.09 | 1.02 | 1.12 | 1.04 |
-| HRR same-center | double n=2 |  |  | 0.98 | 1.24 | 1.13 | 1.14 | 1.03 | 1.15 | 1.09 |
-| HRR same-center | double n=10 |  |  | 1.11 | 1.16 | 1.24 | 1.15 | 1.27 | 1.35 | 1.45 |
-| HRR same-center | float n=1 |  |  | 0.90 | 0.94 | 1.04 | 1.06 | 1.10 | 1.08 | 1.28 |
-| HRR same-center | float n=2 |  |  | 0.85 | 1.10 | 1.07 | 1.13 | 1.08 | 1.11 | 1.32 |
-| HRR same-center | float n=10 |  |  | 0.96 | 1.29 | 1.10 | 1.01 | 1.05 | 1.15 | 1.36 |
+| kernels | config | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| VRR | double n=1 | 1.04 | 1.09 | 1.29 | 1.83 | 2.11 | 2.54 | 3.51 | 4.28 |
+| VRR | double n=2 | 1.06 | 1.11 | 1.28 | 1.76 | 2.07 | 2.48 | 3.44 | 4.03 |
+| VRR | double n=10 | 0.98 | 0.99 | 1.14 | 1.72 | 2.26 | 2.48 | 3.41 | 4.25 |
+| VRR | float n=1 | 1.05 | 1.10 | 1.27 | 1.78 | 2.17 | 2.92 | 3.67 | 4.59 |
+| VRR | float n=2 | 1.07 | 1.09 | 1.26 | 1.71 | 2.13 | 2.70 | 3.61 | 4.34 |
+| VRR | float n=10 | 1.17 | 1.13 | 1.11 | 1.60 | 2.06 | 2.63 | 3.39 | 4.49 |
+| VRR same-center | double n=1 | 0.98 | 1.00 | 1.12 | 1.02 | 1.04 | 1.00 | 1.05 | 1.11 |
+| VRR same-center | double n=2 | 0.99 | 1.01 | 0.97 | 1.03 | 0.99 | 0.99 | 0.99 | 1.06 |
+| VRR same-center | double n=10 | 1.00 | 1.00 | 1.01 | 1.14 | 1.66 | 1.93 | 2.20 | 2.20 |
+| VRR same-center | float n=1 | 1.03 | 1.07 | 1.03 | 1.10 | 1.05 | 1.12 | 1.15 | 1.13 |
+| VRR same-center | float n=2 | 1.01 | 1.03 | 0.96 | 1.03 | 0.98 | 1.03 | 1.06 | 1.11 |
+| VRR same-center | float n=10 | 1.13 | 1.00 | 0.85 | 0.90 | 1.08 | 1.31 | 1.51 | 1.60 |
+| HRR | double n=1 |  | 1.08 | 1.13 | 1.55 | 1.43 | 1.40 | 1.77 | 1.88 |
+| HRR | double n=2 |  | 1.08 | 1.13 | 1.58 | 1.54 | 1.57 | 1.84 | 1.83 |
+| HRR | double n=10 |  | 1.10 | 1.16 | 1.45 | 2.02 | 2.22 | 2.06 | 2.27 |
+| HRR | float n=1 |  | 1.07 | 1.19 | 1.40 | 1.50 | 1.57 | 1.90 | 2.25 |
+| HRR | float n=2 |  | 1.13 | 1.17 | 1.49 | 1.58 | 1.73 | 1.83 | 1.97 |
+| HRR | float n=10 |  | 0.99 | 0.92 | 1.26 | 1.64 | 1.90 | 1.97 | 2.19 |
+| HRR same-center | double n=1 |  | 0.96 | 1.19 | 1.11 | 1.06 | 1.01 | 1.10 | 1.05 |
+| HRR same-center | double n=2 |  | 0.99 | 1.19 | 1.15 | 1.08 | 1.04 | 1.13 | 1.11 |
+| HRR same-center | double n=10 |  | 1.06 | 1.14 | 1.22 | 1.14 | 1.24 | 1.29 | 1.44 |
+| HRR same-center | float n=1 |  | 0.90 | 0.94 | 1.03 | 1.07 | 1.09 | 1.08 | 1.33 |
+| HRR same-center | float n=2 |  | 0.85 | 1.10 | 1.07 | 1.12 | 1.08 | 1.12 | 1.36 |
+| HRR same-center | float n=10 |  | 0.95 | 1.19 | 1.08 | 1.01 | 1.05 | 1.15 | 1.34 |
 
 clang:
 
-| kernels | config | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR | double n=1 | 1.06 | 1.05 | 1.11 | 1.59 | 2.16 | 2.20 | 2.38 | 2.96 | 3.61 |
-| VRR | double n=2 | 1.04 | 1.09 | 1.09 | 1.47 | 2.09 | 2.15 | 2.22 | 2.71 | 3.26 |
-| VRR | double n=10 | 1.24 | 0.98 | 1.11 | 1.24 | 1.98 | 2.44 | 2.47 | 2.84 | 3.36 |
-| VRR | float n=1 | 1.03 | 1.12 | 1.13 | 1.46 | 2.04 | 2.25 | 2.30 | 2.99 | 3.48 |
-| VRR | float n=2 | 1.04 | 1.09 | 1.06 | 1.38 | 1.94 | 2.21 | 2.29 | 2.89 | 3.33 |
-| VRR | float n=10 | 1.02 | 1.25 | 1.16 | 1.30 | 1.95 | 2.49 | 2.60 | 2.97 | 3.57 |
-| VRR same-center | double n=1 | 1.06 | 1.01 | 1.00 | 0.98 | 1.05 | 1.05 | 1.03 | 1.20 | 1.28 |
-| VRR same-center | double n=2 | 1.01 | 1.07 | 1.02 | 1.06 | 1.02 | 1.00 | 1.06 | 1.15 | 1.27 |
-| VRR same-center | double n=10 | 1.29 | 1.06 | 1.02 | 1.07 | 1.06 | 1.57 | 1.98 | 2.11 | 2.28 |
-| VRR same-center | float n=1 | 1.13 | 1.00 | 1.07 | 1.00 | 1.06 | 1.03 | 1.14 | 1.13 | 1.20 |
-| VRR same-center | float n=2 | 1.04 | 0.99 | 1.03 | 0.98 | 0.99 | 0.95 | 1.20 | 1.10 | 1.28 |
-| VRR same-center | float n=10 | 1.02 | 1.19 | 1.14 | 1.08 | 0.98 | 1.10 | 1.46 | 1.50 | 1.82 |
-| HRR | double n=1 |  |  | 1.49 | 1.36 | 2.14 | 1.88 | 1.79 | 1.74 | 1.71 |
-| HRR | double n=2 |  |  | 1.36 | 1.31 | 2.31 | 2.10 | 2.05 | 1.95 | 1.95 |
-| HRR | double n=10 |  |  | 1.05 | 1.13 | 2.02 | 2.45 | 2.51 | 2.33 | 2.43 |
-| HRR | float n=1 |  |  | 1.31 | 1.28 | 1.95 | 1.92 | 1.94 | 1.79 | 1.93 |
-| HRR | float n=2 |  |  | 1.19 | 1.20 | 2.08 | 2.18 | 2.18 | 1.97 | 2.03 |
-| HRR | float n=10 |  |  | 1.03 | 1.01 | 1.70 | 2.32 | 2.36 | 2.34 | 2.48 |
-| HRR same-center | double n=1 |  |  | 0.99 | 1.61 | 1.41 | 1.09 | 1.08 | 1.15 | 1.22 |
-| HRR same-center | double n=2 |  |  | 1.06 | 1.53 | 1.27 | 1.15 | 1.15 | 1.23 | 1.33 |
-| HRR same-center | double n=10 |  |  | 0.85 | 1.18 | 1.17 | 1.12 | 1.32 | 1.51 | 1.79 |
-| HRR same-center | float n=1 |  |  | 1.04 | 1.11 | 1.32 | 1.23 | 1.11 | 1.17 | 1.40 |
-| HRR same-center | float n=2 |  |  | 1.10 | 1.18 | 1.24 | 1.22 | 1.13 | 1.27 | 1.58 |
-| HRR same-center | float n=10 |  |  | 1.14 | 1.61 | 1.01 | 1.07 | 1.17 | 1.31 | 1.76 |
+| kernels | config | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| VRR | double n=1 | 1.03 | 1.09 | 1.48 | 2.16 | 2.08 | 2.31 | 2.93 | 3.51 |
+| VRR | double n=2 | 1.09 | 1.06 | 1.42 | 2.05 | 2.07 | 2.15 | 2.79 | 3.25 |
+| VRR | double n=10 | 0.96 | 1.12 | 1.23 | 1.95 | 2.36 | 2.43 | 2.89 | 3.24 |
+| VRR | float n=1 | 1.12 | 1.11 | 1.49 | 2.04 | 2.18 | 2.37 | 2.97 | 3.45 |
+| VRR | float n=2 | 1.11 | 1.06 | 1.40 | 2.03 | 2.17 | 2.32 | 2.92 | 3.35 |
+| VRR | float n=10 | 1.23 | 1.10 | 1.32 | 1.97 | 2.42 | 2.54 | 2.99 | 3.55 |
+| VRR same-center | double n=1 | 1.00 | 0.99 | 0.97 | 1.02 | 1.03 | 1.02 | 1.18 | 1.29 |
+| VRR same-center | double n=2 | 1.04 | 1.00 | 1.00 | 0.99 | 1.00 | 1.05 | 1.15 | 1.28 |
+| VRR same-center | double n=10 | 1.08 | 1.03 | 1.07 | 1.07 | 1.55 | 1.94 | 2.05 | 2.30 |
+| VRR same-center | float n=1 | 1.01 | 1.05 | 1.01 | 1.07 | 0.99 | 1.16 | 1.10 | 1.20 |
+| VRR same-center | float n=2 | 0.98 | 1.05 | 1.00 | 1.00 | 0.95 | 1.18 | 1.08 | 1.29 |
+| VRR same-center | float n=10 | 1.14 | 1.08 | 1.02 | 0.94 | 1.10 | 1.43 | 1.54 | 1.81 |
+| HRR | double n=1 |  | 1.50 | 1.37 | 1.97 | 1.85 | 1.77 | 1.73 | 1.67 |
+| HRR | double n=2 |  | 1.37 | 1.33 | 2.16 | 2.10 | 2.06 | 1.97 | 1.93 |
+| HRR | double n=10 |  | 0.97 | 1.13 | 1.82 | 2.48 | 2.52 | 2.33 | 2.45 |
+| HRR | float n=1 |  | 1.32 | 1.35 | 1.88 | 1.96 | 1.82 | 1.77 | 1.93 |
+| HRR | float n=2 |  | 1.22 | 1.20 | 2.07 | 2.17 | 2.05 | 2.04 | 2.08 |
+| HRR | float n=10 |  | 1.01 | 0.87 | 1.70 | 2.30 | 2.24 | 2.35 | 2.52 |
+| HRR same-center | double n=1 |  | 1.02 | 1.52 | 1.37 | 1.03 | 1.05 | 1.13 | 1.24 |
+| HRR same-center | double n=2 |  | 1.04 | 1.49 | 1.24 | 1.14 | 1.12 | 1.24 | 1.35 |
+| HRR same-center | double n=10 |  | 0.86 | 1.15 | 1.18 | 1.13 | 1.30 | 1.53 | 1.85 |
+| HRR same-center | float n=1 |  | 1.06 | 1.10 | 1.34 | 1.19 | 1.09 | 1.18 | 1.44 |
+| HRR same-center | float n=2 |  | 1.14 | 1.16 | 1.26 | 1.21 | 1.15 | 1.26 | 1.63 |
+| HRR same-center | float n=10 |  | 1.04 | 1.48 | 0.97 | 1.05 | 1.18 | 1.28 | 1.83 |
 
 ### 5.3 Where the gains come from
 
-Geometric mean speedup over the original of each `sweep.py` variant, all 146 kernels (section 4 lists
+Geometric mean speedup over the original of each `sweep.py` variant, all 144 kernels (section 4 lists
 the variants). GCC:
 
 | variant | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| round 1 (`ng1`) | 1.15 | 1.14 | 1.11 | 1.23 | 1.18 | 1.12 |
-| round 2 operation counts only (`ng_alg`) | 1.30 | 1.29 | 1.24 | 1.42 | 1.39 | 1.28 |
-| + statement-order rule, untiled (`ng_untiled`) | 1.41 | 1.39 | 1.34 | 1.47 | 1.44 | 1.39 |
-| tiled, greedy order everywhere (`ng_greedy`) | 1.45 | 1.43 | 1.83 | 1.50 | 1.47 | 1.59 |
-| **round 2 default (`ng`)** | 1.48 | 1.45 | 1.81 | 1.52 | 1.50 | 1.60 |
+| round 1 (`ng1`) | 1.15 | 1.14 | 1.10 | 1.23 | 1.18 | 1.13 |
+| round 2 operation counts only (`ng_alg`) | 1.30 | 1.29 | 1.23 | 1.43 | 1.40 | 1.31 |
+| + statement-order rule, untiled (`ng_untiled`) | 1.40 | 1.39 | 1.33 | 1.48 | 1.45 | 1.37 |
+| tiled, greedy order everywhere (`ng_greedy`) | 1.42 | 1.43 | 1.79 | 1.52 | 1.48 | 1.56 |
+| **round 2 default (`ng`)** | 1.46 | 1.45 | 1.79 | 1.54 | 1.51 | 1.58 |
 
 clang:
 
 | variant | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| round 1 (`ng1`) | 1.18 | 1.18 | 1.14 | 1.21 | 1.19 | 1.16 |
-| round 2 operation counts only (`ng_alg`) | 1.28 | 1.31 | 1.28 | 1.38 | 1.37 | 1.31 |
-| + statement-order rule, untiled (`ng_untiled`) | 1.43 | 1.44 | 1.42 | 1.47 | 1.48 | 1.45 |
-| tiled, greedy order everywhere (`ng_greedy`) | 1.49 | 1.51 | 1.83 | 1.49 | 1.52 | 1.70 |
-| **round 2 default (`ng`)** | 1.53 | 1.54 | 1.83 | 1.54 | 1.56 | 1.72 |
+| round 1 (`ng1`) | 1.17 | 1.18 | 1.14 | 1.22 | 1.20 | 1.18 |
+| round 2 operation counts only (`ng_alg`) | 1.28 | 1.31 | 1.28 | 1.38 | 1.38 | 1.34 |
+| + statement-order rule, untiled (`ng_untiled`) | 1.41 | 1.43 | 1.42 | 1.48 | 1.50 | 1.45 |
+| tiled, greedy order everywhere (`ng_greedy`) | 1.46 | 1.50 | 1.84 | 1.50 | 1.54 | 1.68 |
+| **round 2 default (`ng`)** | 1.51 | 1.54 | 1.83 | 1.54 | 1.57 | 1.71 |
 
-The new operation counts alone (`ng_alg`) give 1.24-1.42x (GCC) / 1.28-1.38x (clang); the
-statement-order rule adds 3-12% without tiling (`ng_untiled`), and tiling adds most at nprim = 10 and
-for the HRR kernels.
+The new operation counts alone (`ng_alg`) give 1.23-1.43x (GCC) / 1.28-1.38x (clang); the
+statement-order rule adds 3-8% (GCC) / 7-11% (clang) without tiling (`ng_untiled`), and tiling adds
+most at nprim = 10 and for the HRR kernels.
 
 ### 5.4 The statement-order threshold
 
@@ -429,68 +442,83 @@ run: time of `ng_greedy` / time of `ng` (> 1: the threshold is faster). GCC:
 
 | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | **1.01** | **1.01** | **0.96** | **1.02** | **1.02** | **0.99** |
-| VRR same-center | **1.06** | **1.04** | **0.98** | **1.05** | **1.04** | **1.01** |
-| HRR | **0.99** | **0.99** | **1.00** | **0.99** | **0.99** | **1.01** |
-| HRR same-center | **1.00** | **1.00** | **1.01** | **0.99** | **0.99** | **1.02** |
-| all | **1.02** | **1.02** | **0.99** | **1.02** | **1.02** | **1.01** |
+| VRR | **1.01** | **1.02** | **0.98** | **1.00** | **1.02** | **1.00** |
+| VRR same-center | **1.08** | **1.04** | **1.01** | **1.06** | **1.04** | **1.01** |
+| HRR | **1.00** | **1.00** | **1.00** | **1.00** | **0.99** | **1.00** |
+| HRR same-center | **1.02** | **1.01** | **1.01** | **1.00** | **1.00** | **1.03** |
+| all | **1.03** | **1.02** | **1.00** | **1.02** | **1.02** | **1.01** |
 
 clang:
 
 | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | **1.02** | **1.02** | **0.99** | **1.02** | **1.03** | **1.02** |
-| VRR same-center | **1.08** | **1.05** | **1.01** | **1.08** | **1.05** | **1.01** |
-| HRR | **1.00** | **1.00** | **1.01** | **1.00** | **0.99** | **1.00** |
-| HRR same-center | **1.00** | **1.01** | **1.01** | **1.01** | **1.01** | **1.01** |
-| all | **1.03** | **1.02** | **1.00** | **1.03** | **1.02** | **1.01** |
+| VRR | **1.02** | **1.02** | **0.98** | **1.02** | **1.02** | **1.02** |
+| VRR same-center | **1.09** | **1.05** | **1.01** | **1.08** | **1.05** | **1.02** |
+| HRR | **1.01** | **1.01** | **1.00** | **1.00** | **1.01** | **1.01** |
+| HRR same-center | **1.02** | **1.01** | **1.01** | **1.01** | **1.01** | **1.02** |
+| all | **1.04** | **1.03** | **1.00** | **1.03** | **1.02** | **1.02** |
 
 Against the intermediate rule (greedy for DAG / HGP bodies and in the tiled path, original order for
 unrolled bodies in the untiled path), measured in a separate run of the same sweep
-(`results/zen5/previous_rule/`), the all-kernel geometric means were 1.47 / 1.45 / 1.82 / 1.51 /
-1.49 / 1.57 (GCC; double then float, nprim = 1 / 2 / 10) and 1.49 / 1.50 / 1.83 / 1.53 / 1.52 / 1.69
-(clang), vs 1.48 / 1.45 / 1.81 / 1.52 / 1.50 / 1.60 and 1.53 / 1.54 / 1.83 / 1.54 / 1.56 / 1.72 now.
-Its significant slowdowns were VRR P|P / S|D at nprim <= 2 with clang (0.87-0.94; now 1.23-1.24 /
-1.01-1.08) and HRR P|P same-center float nprim = 2 with GCC (0.87 ± 0.02; now 0.85 ± 0.09, about
-15-20 ns per call, about the same under both rules); the threshold rule has its own weak spots (5.6). For the LA >= LB
-kernels the two rules are equal for GCC (within 2%) and the threshold rule is 1-4% faster for clang.
+(`results/zen5/previous_rule/`, 3 repeats), the all-kernel geometric means were 1.47 / 1.46 / 1.83 / 1.52 / 1.49 / 1.58
+(GCC; double then float, nprim = 1 / 2 / 10) and 1.50 / 1.51 / 1.84 / 1.53 / 1.53 / 1.70 (clang), vs 1.46 / 1.45 / 1.79 / 1.54 / 1.51 / 1.58 and
+1.51 / 1.54 / 1.83 / 1.54 / 1.57 / 1.71 now (-2% to +1% and 0% to +3%; for the LA >= LB kernels -2% to +1% and -1% to +2%).
+Its significant slowdowns were VRR P|P / S|D at nprim <= 2 with clang (0.87-0.94; now 1.19-1.22 /
+1.02-1.08) and HRR P|P same-center float nprim = 2 with GCC (0.87 ± 0.02; now 0.85 ± 0.07, about
+15 ns per call); the threshold rule has its own weak spots (5.6).
 
 ### 5.5 Precision of the timings
 
-Median relative standard deviation over the 3 repeats: 2.4% (GCC), 3.6% (clang). Of the 5256
-timings per compiler (146 kernels x 6 configurations x 6 variants), 7.8% (GCC) / 10.7% (clang) vary
-by more than 10% and 1.1% / 1.3% by more than 20%. These are almost always two agreeing repeats and
-one 2-3x slower one (e.g. round 2 VRR G|F double nprim = 10: 35.8, 34.9, 93.5 ms), i.e. an unlucky
-code / data layout in that run, not clock noise (each timing lasts 1 ms to 0.6 s). The group
-geometric means computed from the median of the 3 repeats instead of the mean differ by at most
-0.06 (GCC, VRR double nprim = 10, from two such outliers) and 0.03 (clang)
-(`results/zen5/summary_*_median.md`). In the per-kernel tables, a large standard deviation usually
+Median relative standard deviation over the 5 repeats: 3.0% (GCC), 4.4% (clang). Of the 5184
+timings per compiler (144 kernels x 6 configurations x 6 variants), 7.9% (GCC) / 10.4% (clang) vary
+by more than 10% and 1.1% / 0.7% by more than 20%. These are mostly repeats with one or two
+1.3-3x slower layouts (the largest for round 2 above 1 ms: GCC VRR G|G double nprim = 1: 23.6, 8.9, 8.7, 8.8, 9.3 ms; clang VRR F|H float nprim = 1: 4.5, 4.1, 4.1, 10.2, 4.1 ms), i.e. unlucky
+code / data layouts in those runs, not clock noise (section 5.10 tests this with longer timings). The group
+geometric means computed from the median of the 5 repeats instead of the mean differ by at most
+0.04 (GCC, VRR float nprim = 1) and 0.03 (clang, VRR float nprim = 10) (`results/zen5/summary_*_median.md`), and the
+earlier run with 3 repeats (`results/zen5/three_repeats/`) gave group means within 0.06 (GCC) / 0.07
+(clang) of these. In the per-kernel tables, a large standard deviation usually
 means one such repeat.
 
 ### 5.6 Kernels slower than the original
 
-Of the 876 kernel x precision x nprim cases, 90% (GCC) / 93% (clang) are at least as fast as the
+Of the 864 kernel x precision x nprim cases, 89% (GCC) / 91% (clang) are at least as fast as the
 original (point estimates). Significantly slower (speedup + 2 sd < 0.95):
 
 | compiler | kernel | precision | nprim | speedup ± sd | original, per call | LA >= LB |
 | --- | --- | --- | --- | --- | --- | --- |
-| gcc | VRR_F_F_SAMECENTER | double | 2 | 0.90 ± 0.01 | 5.02 µs | yes |
-| gcc | VRR_D_H_SAMECENTER | double | 2 | 0.82 ± 0.02 | 6.95 µs | no |
-| gcc | VRR_F_H_SAMECENTER | double | 2 | 0.86 ± 0.02 | 15.93 µs | no |
-| gcc | HRR_F_G_SAMECENTER | float | 1 | 0.86 ± 0.02 | 1.15 µs | no |
-| clang | VRR_I_S_SAMECENTER | float | 1 | 0.76 ± 0.07 | 0.21 µs | yes |
-| clang | VRR_F_H_SAMECENTER | double | 1 | 0.89 ± 0.02 | 8.43 µs | no |
-| clang | VRR_F_H_SAMECENTER | double | 2 | 0.90 ± 0.02 | 16.73 µs | no |
-| clang | HRR_P_P_SAMECENTER | double | 10 | 0.85 ± 0.05 | 1.88 µs | yes |
+| gcc | VRR_D_P_SAMECENTER | float | 10 | 0.76 ± 0.05 | 1.13 µs | yes |
+| gcc | VRR_D_H_SAMECENTER | double | 1 | 0.88 ± 0.03 | 3.63 µs | no |
+| gcc | VRR_D_H_SAMECENTER | double | 2 | 0.82 ± 0.03 | 6.94 µs | no |
+| gcc | VRR_G_F_SAMECENTER | double | 2 | 0.90 ± 0.02 | 8.93 µs | yes |
+| gcc | VRR_F_H_SAMECENTER | double | 2 | 0.84 ± 0.03 | 15.86 µs | no |
+| gcc | HRR_F_G_SAMECENTER | float | 1 | 0.85 ± 0.03 | 1.16 µs | no |
+| clang | VRR_D_D_SAMECENTER | float | 10 | 0.79 ± 0.07 | 1.78 µs | yes |
+| clang | VRR_F_F_SAMECENTER | double | 2 | 0.92 ± 0.01 | 5.34 µs | yes |
+| clang | HRR_P_P_SAMECENTER | double | 10 | 0.86 ± 0.04 | 1.84 µs | yes |
 
-All are same-center kernels with an unrolled + CSE body, where the statement order changes the
-speed by +-10-20% depending on kernel, compiler and nprim (section 2). The smallest kernels hardly
-change (LA + LB <= 2: about 1.05x on average).
+All are same-center kernels with an unrolled + CSE body. The variants of section 5.3 show three
+causes:
+
+* **Statement order** (GCC VRR G|F same-center double nprim = 2: 0.97 with the original order, 0.90
+  with the greedy order, which the rule picks for this body; with clang the same order makes it
+  1.13x faster). For unrolled same-center bodies the better order depends on kernel, compiler and
+  nprim by +-10-20%, in a way no simple rule captured.
+* **Loop structure of small kernels with GCC at nprim = 10** (VRR D|P and P|D same-center float:
+  0.76-0.78 already with only the operation-count changes (`ng_alg`) and 0.84-0.93 in round 1,
+  i.e. from the templated per-primitive loop that round 1 introduced, not from the recurrences;
+  clang, round 2: 1.02 and 0.94).
+* **Tiling** (clang VRR D|D same-center float nprim = 10: 0.86 untiled, 0.79 tiled).
+
+The clang VRR I|S same-center float nprim = 1 case, significantly slower in the earlier 3-repeat
+run (0.76 ± 0.07), is bimodal run-to-run noise (section 5.10) and is no longer flagged with 5
+repeats (0.80 ± 0.19). The smallest kernels hardly
+change (LA + LB <= 2: 1.04x (GCC) and 1.07x (clang) on average).
 
 ### 5.7 Accuracy
 
 Max |error| / max |reference| over all integrals and grid points of one 128-point batch, worst over
-all 146 kernels and nprim = 1, 2, 10 (the kernel in parentheses). GCC:
+all 144 kernels and nprim = 1, 2, 10 (the kernel in parentheses). GCC:
 
 | variant | double random | double physical | float random | float physical |
 | --- | --- | --- | --- | --- |
@@ -535,12 +563,103 @@ once per contracted shell pair):
 * **Single-batch timing** (an earlier run of this round: one 128-point batch timed many times, best
   of 15 rounds per layout, median over 5 layouts; `results/zen5/singlebatch/`) gave the same picture
   to within a few percent at nprim = 1 and 2, and somewhat larger speedups at nprim = 10 (GCC VRR
-  float 2.55 vs 2.37 now), because the 128,000-point inputs stream from memory, which adds the same
+  float 2.55 vs 2.36 now), because the 128,000-point inputs stream from memory, which adds the same
   time to every variant. That run used an earlier round 2 (greedy order everywhere, tiles for every
   VRR call with nprim >= 3).
-* **Round 1 on this machine:** 1.11-1.23x over all kernels (GCC), 1.14-1.21x (clang); different-center
-  VRR 1.42-1.67x. On the Apple M4 Pro (older single-layout harness) it had measured VRR 1.6-3.0x,
+* **Round 1 on this machine:** 1.10-1.23x over all kernels (GCC), 1.14-1.22x (clang); different-center
+  VRR 1.42-1.72x (GCC). On the Apple M4 Pro (older single-layout harness) it had measured VRR 1.6-3.0x,
   HRR 1.3-1.7x.
+
+### 5.10 Are the timings long enough?
+
+The timings of section 5 last 20 µs to 0.5 s each (128,000 grid points); about a third are shorter
+than 1 ms (mostly LA + LB <= 4 at nprim <= 2). To check whether longer timings would average out
+the spread, 24 kernels (the ones with the largest standard deviations, the significantly slower ones
+of 5.6, and HRR G|G as a stable reference) were timed again with the original, round 1 and round 2
+generators, 5 repeats each, with GCC and clang, under four conditions: 128,000 or 1,280,000 grid
+points per timing, and a different code / data layout for every repeat (as in section 4) or the same
+binary, offsets and inputs every time (`sweep.py --fixed-layout`; only the physical memory pages of
+the data still change from run to run). Spread = coefficient of variation (sd / mean) of the 5
+repeats, over the 432 kernel x precision x nprim x variant timings per condition:
+
+| compiler | points per timing | layout per repeat | median CV | CV > 10% | CV > 20% | median CV, timings < 1 ms | median CV, timings >= 1 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| gcc | 128,000 | different | 3.1% | 12% | 3% | 4.9% | 2.8% |
+| gcc | 1,280,000 | different | 3.8% | 16% | 3% | 8.1% | 2.3% |
+| gcc | 128,000 | same | 1.6% | 6% | 0% | 3.0% | 1.2% |
+| gcc | 1,280,000 | same | 1.3% | 4% | 0% | 3.4% | 0.9% |
+| clang | 128,000 | different | 4.5% | 16% | 3% | 5.5% | 4.1% |
+| clang | 1,280,000 | different | 4.4% | 19% | 7% | 8.5% | 3.2% |
+| clang | 128,000 | same | 3.6% | 13% | 2% | 6.8% | 2.6% |
+| clang | 1,280,000 | same | 2.2% | 7% | 1% | 3.6% | 1.9% |
+
+* **With a fixed layout the run-to-run noise is small** for timings of 1 ms or more (median 1.2%
+  GCC, 2.6% clang) and shrinks only a little with 10x more points (0.9%, 1.9%). Those timings are
+  long enough.
+* **Much of the spread comes from the layout change between repeats** (it halves the median CV for
+  GCC when removed), and 10x more points do not
+  remove it: the same layouts give the same slow repeats. E.g. round 2 VRR G|F double nprim = 10,
+  GCC, ms per 128,000 points for the 5 layouts: 34.9, **41.7**, 35.1, 34.6, **40.1** at 128,000 points
+  and 35.6, **43.5**, 35.6, 34.6, **40.8** at 1,280,000 points; with a fixed layout 34.8-35.7.
+  This variation is real (it is what code placement does to these kernels), so it belongs in the
+  error bars; more repeats with different layouts reduce its effect on the mean, longer timings do
+  not.
+* **10x more distinct grid points change what is measured.** At 1,280,000 points the inputs of most
+  kernels no longer fit in the 32 MB L3 cache of the CCD and stream from memory (in the host code the Boys
+  values of a sub-batch are computed right before the call and are in cache). This adds the same
+  time to every variant: round 2's speedups are on average 6% lower than at 128,000 points
+  (geometric mean of the ratio 0.94 for both compilers, 0.60-1.31 for individual kernels and
+  configurations), and short timings get noisier (median 4.9% -> 8.1% for GCC).
+* **For the short timings, more passes over the same points do not help either.** The 10 smallest
+  kernels of the set (timings of 0.03-13 ms, most below 1 ms) were timed with 1 and with 10 timed passes over the same
+  128,000 points (`sweep.py --passes`), i.e. 10x longer timings with the same inputs and cache
+  behavior:
+
+| compiler | timed passes over the 128,000 points | layout per repeat | median CV | CV > 10% | CV > 20% |
+| --- | --- | --- | --- | --- | --- |
+| gcc | 1 | different | 6.3% | 18% | 1% |
+| gcc | 1 | same | 4.1% | 12% | 2% |
+| gcc | 10 | different | 6.0% | 12% | 0% |
+| gcc | 10 | same | 3.0% | 6% | 0% |
+| clang | 1 | different | 6.4% | 25% | 6% |
+| clang | 1 | same | 6.5% | 28% | 4% |
+| clang | 10 | different | 6.2% | 26% | 4% |
+| clang | 10 | same | 3.6% | 13% | 1% |
+
+  With different layouts the spread stays at about 6%; only with a fixed layout does it drop (to
+  3-4%). The speedups do not change (geometric mean of the ratio 10 passes / 1 pass: 1.00 GCC,
+  1.01 clang). Some short timings are bimodal from run to run even with a fixed binary (clang VRR I|S
+  same-center float nprim = 1: about 160 or 250-280 µs per 128,000 points, for the original as well
+  as round 2), presumably from the physical placement of the data, which no timing length averages
+  out within one run.
+* **Reproducibility of the results.** The 5-repeat rerun at 128,000 points reproduces the main run:
+  geometric mean of the ratio of round 2 speedups 0.99 (GCC) and 1.00 (clang); the largest
+  differences for individual kernels come from single slow repeats (GCC VRR H|P float nprim = 1: 6.45 in the main run, 4.53 in the rerun;
+  clang VRR H|F float nprim = 10: 5.78 in the main run, 4.35 in the rerun). The significantly slower kernels of 5.6:
+
+| compiler | kernel | precision | nprim | main run (5 repeats) | rerun, 128,000 points (5 repeats) | rerun, 1,280,000 points (5 repeats) |
+| --- | --- | --- | --- | --- | --- | --- |
+| gcc | VRR_D_P_SAMECENTER | float | 10 | 0.76 ± 0.05 | not rerun | not rerun |
+| gcc | VRR_D_H_SAMECENTER | double | 1 | 0.88 ± 0.03 | 0.88 ± 0.03 | 1.02 ± 0.02 |
+| gcc | VRR_D_H_SAMECENTER | double | 2 | 0.82 ± 0.03 | 0.82 ± 0.04 | 0.97 ± 0.01 |
+| gcc | VRR_G_F_SAMECENTER | double | 2 | 0.90 ± 0.02 | not rerun | not rerun |
+| gcc | VRR_F_H_SAMECENTER | double | 2 | 0.84 ± 0.03 | 0.84 ± 0.02 | 0.86 ± 0.01 |
+| gcc | HRR_F_G_SAMECENTER | float | 1 | 0.85 ± 0.03 | 0.85 ± 0.02 | 0.85 ± 0.05 |
+| clang | VRR_D_D_SAMECENTER | float | 10 | 0.79 ± 0.07 | not rerun | not rerun |
+| clang | VRR_F_F_SAMECENTER | double | 2 | 0.92 ± 0.01 | 0.94 ± 0.04 | 1.06 ± 0.02 |
+| clang | HRR_P_P_SAMECENTER | double | 10 | 0.86 ± 0.04 | 0.86 ± 0.06 | 0.86 ± 0.02 |
+
+  Those that were in the rerun set reproduce at 128,000 points. (At 1,280,000 points some speedups
+  move because the inputs stream from memory, see above.) The one case of the earlier 3-repeat main
+  run that did not reproduce, clang VRR I|S same-center float nprim = 1 (0.76 ± 0.07 then), is the
+  bimodal case above: 0.85 ± 0.26 in the rerun, 1.08 ± 0.34 at 1,280,000 points, and 0.80 ± 0.19 in
+  the 5-repeat main run, so it is not flagged any more.
+
+Conclusion: the 128,000-point timings are long enough; the spread is between runs (code and data
+placement), so the way to tighter results is more repeats with different layouts (section 5 uses 5)
+and the median as a robust statistic (`summarize.py --median`), not longer timings or more grid
+points. The data are in
+`results/zen5/longtest/`.
 
 ## 6. Hardware-specific parameters: feasibility
 
@@ -589,12 +708,12 @@ separate objects and selected at run time (CPUID dispatch, or GCC/clang `target_
 ## 7. Results for every kernel
 
 Times are for 128,000 grid points (1000 calls of 128 points), in microseconds, mean ± sample
-standard deviation over 3 repeats; "×" columns are speedups over the original (± sd for round 1 and
+standard deviation over 5 repeats; "×" columns are speedups over the original (± sd for round 1 and
 round 2). The ablation columns are the `sweep.py` variants of section 4 (`ng_alg`, `ng_untiled`,
 `ng_greedy`). Errors are max |error| / max |reference| on one batch, random / physical inputs. Kernel
 names are those of the generated functions (`VRR_F_D` = VRR F|D; `_SAMECENTER` = same-center). The
 same data, with every variant's mean ± sd, is in `results/zen5/summary_{gcc,clang}.md`; the raw
-timings (every repeat) in `results/zen5/sweep_{gcc,clang}.tsv.gz`.
+timings (every repeat, including the S|S kernels) in `results/zen5/sweep_{gcc,clang}.tsv.gz`.
 
 ### 7.1 GCC 15.2.1
 
@@ -602,907 +721,895 @@ timings (every repeat) in `results/zen5/sweep_{gcc,clang}.tsv.gz`.
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 8.8 ± 0.8 | 9.1 ± 0.7 | 8.2 ± 0.2 | 0.96 ± 0.11 | **1.08** ± 0.10 | 0.95 | 1.01 | 1.06 | 0.0e+00 / 0.0e+00 | 0.0e+00 / 0.0e+00 |
-| VRR_P_S | 51.2 ± 5.1 | 49.3 ± 2.3 | 49.3 ± 3.3 | 1.04 ± 0.11 | **1.04** ± 0.12 | 1.05 | 1.00 | 0.99 | 1.2e-16 / 8.3e-17 | 1.2e-16 / 8.3e-17 |
-| VRR_S_P | 48.1 ± 5.0 | 46.7 ± 3.5 | 46.7 ± 3.7 | 1.03 ± 0.13 | **1.03** ± 0.14 | 1.03 | 0.95 | 0.99 | 9.6e-17 / 1.6e-16 | 9.6e-17 / 1.6e-16 |
-| VRR_D_S | 68.3 ± 6.9 | 64.6 ± 7.5 | 65.6 ± 9.4 | 1.06 ± 0.16 | **1.04** ± 0.18 | 1.03 | 1.03 | 0.98 | 1.1e-16 / 1.5e-16 | 9.6e-17 / 1.6e-16 |
-| VRR_P_P | 94.8 ± 2.8 | 75.0 ± 5.5 | 78.5 ± 7.8 | 1.26 ± 0.10 | **1.21** ± 0.13 | 1.21 | 1.18 | 1.12 | 1.1e-16 / 1.6e-16 | 1.1e-16 / 1.6e-16 |
-| VRR_S_D | 64.6 ± 9.2 | 67.1 ± 7.8 | 61.2 ± 7.7 | 0.96 ± 0.18 | **1.05** ± 0.20 | 1.07 | 1.03 | 0.97 | 1.9e-16 / 2.7e-16 | 1.9e-16 / 2.7e-16 |
-| VRR_D_P | 289.7 ± 3.7 | 214.3 ± 24.4 | 190.7 ± 8.8 | 1.35 ± 0.15 | **1.52** ± 0.07 | 1.50 | 1.50 | 1.56 | 1.1e-16 / 1.8e-16 | 1.1e-16 / 3.0e-16 |
-| VRR_F_S | 156.6 ± 8.7 | 158.9 ± 8.8 | 138.7 ± 7.8 | 0.99 ± 0.08 | **1.13** ± 0.09 | 1.13 | 1.13 | 1.12 | 1.1e-16 / 1.8e-16 | 1.0e-16 / 1.3e-16 |
-| VRR_P_D | 299.1 ± 26.6 | 218.0 ± 27.0 | 209.6 ± 9.1 | 1.37 ± 0.21 | **1.43** ± 0.14 | 1.41 | 1.44 | 1.42 | 1.4e-16 / 3.0e-16 | 1.1e-16 / 3.6e-16 |
-| VRR_S_F | 151.7 ± 1.9 | 157.7 ± 3.8 | 133.6 ± 1.2 | 0.96 ± 0.03 | **1.14** ± 0.02 | 1.13 | 1.14 | 1.14 | 1.0e-16 / 3.7e-16 | 1.2e-16 / 3.7e-16 |
-| VRR_D_D | 1280.3 ± 152.9 | 845.9 ± 14.4 | 491.2 ± 4.5 | 1.51 ± 0.18 | **2.61** ± 0.31 | 2.26 | 2.59 | 2.58 | 2.4e-16 / 3.1e-16 | 1.6e-16 / 2.5e-16 |
-| VRR_F_P | 974.1 ± 64.2 | 467.2 ± 3.2 | 367.2 ± 3.3 | 2.09 ± 0.14 | **2.65** ± 0.18 | 2.47 | 2.64 | 2.64 | 1.5e-16 / 2.0e-16 | 1.2e-16 / 1.9e-16 |
-| VRR_G_S | 345.4 ± 3.3 | 365.5 ± 3.5 | 282.8 ± 15.3 | 0.95 ± 0.01 | **1.22** ± 0.07 | 1.26 | 1.26 | 1.24 | 1.4e-16 / 1.7e-16 | 1.4e-16 / 1.4e-16 |
-| VRR_P_F | 874.8 ± 76.7 | 467.8 ± 3.7 | 423.4 ± 15.3 | 1.87 ± 0.16 | **2.07** ± 0.20 | 1.96 | 2.04 | 2.07 | 2.1e-16 / 3.2e-16 | 1.8e-16 / 4.9e-16 |
-| VRR_S_G | 348.6 ± 9.5 | 369.5 ± 13.1 | 285.6 ± 20.3 | 0.94 ± 0.04 | **1.22** ± 0.09 | 1.22 | 1.22 | 1.17 | 1.4e-16 / 4.1e-16 | 1.4e-16 / 4.3e-16 |
-| VRR_D_F | 3035.1 ± 159.9 | 2019.7 ± 12.3 | 1368.7 ± 31.4 | 1.50 ± 0.08 | **2.22** ± 0.13 | 1.76 | 2.15 | 2.22 | 1.9e-16 / 3.5e-16 | 2.9e-16 / 2.8e-16 |
-| VRR_F_D | 3283.9 ± 176.5 | 2061.6 ± 26.1 | 1073.4 ± 19.7 | 1.59 ± 0.09 | **3.06** ± 0.17 | 2.11 | 2.94 | 3.05 | 2.3e-16 / 2.7e-16 | 1.7e-16 / 2.9e-16 |
-| VRR_G_P | 2422.2 ± 76.7 | 1529.1 ± 679.5 | 687.1 ± 6.4 | 1.58 ± 0.71 | **3.53** ± 0.12 | 2.89 | 3.53 | 3.51 | 1.2e-16 / 3.1e-16 | 1.4e-16 / 1.9e-16 |
-| VRR_H_S | 747.3 ± 8.0 | 749.3 ± 5.3 | 518.6 ± 5.2 | 1.00 ± 0.01 | **1.44** ± 0.02 | 1.44 | 1.43 | 1.45 | 1.4e-16 / 2.4e-16 | 1.4e-16 / 2.4e-16 |
-| VRR_P_G | 2048.3 ± 37.8 | 1188.3 ± 44.3 | 1038.9 ± 22.8 | 1.72 ± 0.07 | **1.97** ± 0.06 | 1.96 | 1.96 | 1.97 | 4.0e-16 / 3.5e-16 | 1.7e-16 / 4.7e-16 |
-| VRR_S_H | 761.4 ± 10.4 | 745.8 ± 10.4 | 520.7 ± 5.4 | 1.02 ± 0.02 | **1.46** ± 0.03 | 1.48 | 1.47 | 1.49 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 5.4e-16 |
-| VRR_D_G | 6236.0 ± 92.9 | 4067.8 ± 15.3 | 3023.8 ± 21.7 | 1.53 ± 0.02 | **2.06** ± 0.03 | 1.75 | 2.06 | 2.05 | 1.4e-16 / 5.1e-16 | 1.4e-16 / 5.3e-16 |
-| VRR_F_F | 8099.3 ± 343.5 | 5895.7 ± 217.5 | 2876.0 ± 20.7 | 1.37 ± 0.08 | **2.82** ± 0.12 | 2.07 | 2.81 | 2.80 | 1.5e-16 / 2.7e-16 | 1.3e-16 / 4.5e-16 |
-| VRR_G_D | 7179.2 ± 269.4 | 4043.3 ± 22.2 | 2114.5 ± 18.3 | 1.78 ± 0.07 | **3.40** ± 0.13 | 2.28 | 3.36 | 3.42 | 1.2e-16 / 3.1e-16 | 1.5e-16 / 2.9e-16 |
-| VRR_H_P | 5411.9 ± 138.0 | 2377.9 ± 26.7 | 1205.9 ± 44.9 | 2.28 ± 0.06 | **4.49** ± 0.20 | 2.84 | 4.39 | 4.48 | 1.6e-16 / 3.3e-16 | 1.7e-16 / 3.7e-16 |
-| VRR_I_S | 1480.4 ± 19.9 | 1401.4 ± 9.8 | 817.6 ± 4.0 | 1.06 ± 0.02 | **1.81** ± 0.03 | 1.66 | 1.81 | 1.81 | 1.8e-16 / 2.1e-16 | 1.6e-16 / 4.0e-16 |
-| VRR_P_H | 3976.3 ± 123.8 | 2493.3 ± 19.2 | 1729.4 ± 76.4 | 1.59 ± 0.05 | **2.30** ± 0.12 | 1.84 | 2.28 | 2.29 | 2.3e-16 / 3.3e-16 | 1.8e-16 / 5.2e-16 |
-| VRR_S_I | 1480.6 ± 38.5 | 1388.5 ± 20.1 | 822.0 ± 8.2 | 1.07 ± 0.03 | **1.80** ± 0.05 | 1.67 | 1.81 | 1.80 | 1.4e-16 / 5.4e-16 | 1.4e-16 / 5.4e-16 |
-| VRR_D_H | 13246.2 ± 212.1 | 6839.5 ± 52.1 | 5283.8 ± 79.8 | 1.94 ± 0.03 | **2.51** ± 0.06 | 2.00 | 2.50 | 2.51 | 2.6e-16 / 3.7e-16 | 2.6e-16 / 6.4e-16 |
-| VRR_F_G | 20424.6 ± 174.9 | 11876.7 ± 183.9 | 5335.8 ± 77.6 | 1.72 ± 0.03 | **3.83** ± 0.06 | 2.84 | 3.77 | 3.82 | 2.2e-16 / 4.0e-16 | 3.3e-16 / 6.9e-16 |
-| VRR_G_F | 23591.9 ± 73.2 | 11404.3 ± 668.3 | 4393.6 ± 22.9 | 2.07 ± 0.12 | **5.37** ± 0.03 | 3.35 | 5.23 | 5.40 | 3.1e-16 / 5.3e-16 | 3.4e-16 / 3.9e-16 |
-| VRR_H_D | 19258.2 ± 320.6 | 6770.3 ± 243.7 | 3278.3 ± 17.7 | 2.84 ± 0.11 | **5.87** ± 0.10 | 3.71 | 5.90 | 5.88 | 2.5e-16 / 3.9e-16 | 3.1e-16 / 3.0e-16 |
-| VRR_I_P | 12492.1 ± 110.0 | 4417.8 ± 20.1 | 2042.7 ± 63.1 | 2.83 ± 0.03 | **6.12** ± 0.20 | 3.69 | 6.19 | 6.11 | 2.0e-16 / 4.1e-16 | 1.7e-16 / 4.1e-16 |
-| VRR_J_S | 2749.6 ± 57.5 | 2601.1 ± 103.5 | 1324.9 ± 16.6 | 1.06 ± 0.05 | **2.08** ± 0.05 | 1.84 | 2.08 | 2.07 | 1.2e-16 / 2.4e-16 | 1.6e-16 / 2.4e-16 |
-| VRR_P_I | 6825.2 ± 126.0 | 4448.3 ± 24.4 | 2606.0 ± 61.9 | 1.53 ± 0.03 | **2.62** ± 0.08 | 1.85 | 2.62 | 2.63 | 1.5e-16 / 4.0e-16 | 1.5e-16 / 4.6e-16 |
-| VRR_S_J | 2813.7 ± 70.4 | 2635.4 ± 38.2 | 1316.9 ± 10.5 | 1.07 ± 0.03 | **2.14** ± 0.06 | 1.87 | 2.14 | 2.15 | 1.5e-16 / 5.0e-16 | 1.5e-16 / 5.0e-16 |
-| VRR_D_I | 26337.3 ± 367.9 | 11163.6 ± 249.0 | 6892.2 ± 100.8 | 2.36 ± 0.06 | **3.82** ± 0.08 | 2.64 | 3.76 | 3.23 | 1.9e-16 / 5.3e-16 | 1.9e-16 / 4.5e-16 |
-| VRR_F_H | 38758.2 ± 129.5 | 19286.0 ± 120.3 | 10590.4 ± 69.1 | 2.01 ± 0.01 | **3.66** ± 0.03 | 3.12 | 2.53 | 3.65 | 2.1e-16 / 4.5e-16 | 2.1e-16 / 1.0e-15 |
-| VRR_G_G | 47909.5 ± 104.6 | 28828.9 ± 406.4 | 8561.6 ± 247.2 | 1.66 ± 0.02 | **5.60** ± 0.16 | 4.00 | 5.94 | 5.36 | 1.9e-16 / 7.2e-16 | 2.8e-16 / 8.1e-16 |
-| VRR_H_F | 44170.9 ± 42.9 | 19838.8 ± 235.9 | 6509.5 ± 78.3 | 2.23 ± 0.03 | **6.79** ± 0.08 | 4.06 | 4.33 | 6.91 | 2.3e-16 / 4.1e-16 | 3.5e-16 / 4.1e-16 |
-| VRR_I_D | 42829.4 ± 9902.0 | 10869.2 ± 403.1 | 4580.7 ± 44.3 | 3.94 ± 0.92 | **9.35** ± 2.16 | 5.32 | 9.28 | 9.32 | 2.4e-16 / 6.2e-16 | 2.1e-16 / 4.6e-16 |
-| VRR_J_P | 21092.0 ± 261.7 | 7367.3 ± 60.5 | 3001.9 ± 34.8 | 2.86 ± 0.04 | **7.03** ± 0.12 | 4.41 | 7.04 | 6.97 | 1.7e-16 / 2.6e-16 | 2.0e-16 / 5.1e-16 |
-| VRR_K_S | 4925.5 ± 133.5 | 4551.0 ± 216.7 | 1931.8 ± 41.6 | 1.08 ± 0.06 | **2.55** ± 0.09 | 2.33 | 2.57 | 2.57 | 1.6e-16 / 3.6e-16 | 1.6e-16 / 3.6e-16 |
-| VRR_P_J | 14302.3 ± 325.2 | 7033.7 ± 17.8 | 3722.3 ± 47.9 | 2.03 ± 0.05 | **3.84** ± 0.10 | 2.75 | 3.84 | 3.83 | 2.0e-16 / 3.9e-16 | 1.5e-16 / 4.4e-16 |
-| VRR_S_K | 4920.6 ± 110.9 | 4383.7 ± 222.9 | 1918.4 ± 14.3 | 1.12 ± 0.06 | **2.56** ± 0.06 | 2.16 | 2.47 | 2.56 | 2.0e-16 / 4.6e-16 | 2.0e-16 / 4.6e-16 |
-| VRR_S_S_SAMECENTER | 8.7 ± 0.7 | 9.1 ± 1.5 | 8.3 ± 0.7 | 0.96 ± 0.18 | **1.06** ± 0.12 | 0.94 | 1.02 | 1.07 | 0.0e+00 / 0.0e+00 | 0.0e+00 / 0.0e+00 |
-| VRR_P_S_SAMECENTER | 44.8 ± 0.8 | 44.9 ± 1.0 | 45.5 ± 0.4 | 1.00 ± 0.03 | **0.99** ± 0.02 | 0.99 | 0.99 | 0.99 | 5.9e-17 / 6.9e-17 | 5.9e-17 / 6.9e-17 |
-| VRR_S_P_SAMECENTER | 44.7 ± 0.8 | 45.1 ± 0.8 | 45.4 ± 0.6 | 0.99 ± 0.03 | **0.98** ± 0.02 | 1.00 | 1.00 | 0.98 | 5.9e-17 / 6.9e-17 | 5.9e-17 / 6.9e-17 |
-| VRR_D_S_SAMECENTER | 65.8 ± 6.8 | 67.9 ± 1.8 | 67.5 ± 1.7 | 0.97 ± 0.10 | **0.97** ± 0.10 | 0.96 | 0.96 | 0.94 | 1.1e-16 / 9.5e-17 | 1.1e-16 / 9.5e-17 |
-| VRR_P_P_SAMECENTER | 65.1 ± 7.4 | 65.2 ± 6.8 | 62.4 ± 6.2 | 1.00 ± 0.15 | **1.04** ± 0.16 | 0.98 | 1.00 | 0.79 | 1.1e-16 / 9.5e-17 | 1.1e-16 / 9.5e-17 |
-| VRR_S_D_SAMECENTER | 66.3 ± 5.6 | 65.1 ± 6.8 | 65.0 ± 7.4 | 1.02 ± 0.14 | **1.02** ± 0.15 | 0.96 | 0.94 | 0.99 | 1.1e-16 / 9.5e-17 | 1.1e-16 / 9.5e-17 |
-| VRR_D_P_SAMECENTER | 114.8 ± 14.2 | 102.7 ± 9.5 | 101.4 ± 9.2 | 1.12 ± 0.17 | **1.13** ± 0.17 | 1.12 | 1.13 | 1.04 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
-| VRR_F_S_SAMECENTER | 95.3 ± 2.5 | 79.4 ± 11.6 | 75.9 ± 9.9 | 1.20 ± 0.18 | **1.25** ± 0.17 | 1.18 | 1.20 | 1.01 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
-| VRR_P_D_SAMECENTER | 102.7 ± 15.0 | 98.6 ± 12.3 | 99.6 ± 9.8 | 1.04 ± 0.20 | **1.03** ± 0.18 | 1.01 | 1.02 | 0.82 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
-| VRR_S_F_SAMECENTER | 93.2 ± 5.9 | 82.3 ± 5.8 | 73.4 ± 11.0 | 1.13 ± 0.11 | **1.27** ± 0.21 | 1.23 | 1.22 | 1.03 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
-| VRR_D_D_SAMECENTER | 215.0 ± 16.6 | 208.5 ± 6.2 | 205.8 ± 13.4 | 1.03 ± 0.09 | **1.04** ± 0.11 | 1.06 | 1.05 | 1.01 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
-| VRR_F_P_SAMECENTER | 174.8 ± 13.5 | 172.3 ± 16.1 | 170.0 ± 15.3 | 1.01 ± 0.12 | **1.03** ± 0.12 | 1.01 | 1.01 | 0.96 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
-| VRR_G_S_SAMECENTER | 109.0 ± 16.1 | 109.4 ± 10.7 | 104.2 ± 1.7 | 1.00 ± 0.18 | **1.05** ± 0.16 | 1.02 | 1.05 | 0.67 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
-| VRR_P_F_SAMECENTER | 165.3 ± 4.1 | 158.3 ± 6.1 | 167.2 ± 2.5 | 1.04 ± 0.05 | **0.99** ± 0.03 | 1.03 | 1.05 | 0.98 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
-| VRR_S_G_SAMECENTER | 105.9 ± 11.5 | 113.9 ± 14.2 | 103.0 ± 0.3 | 0.93 ± 0.15 | **1.03** ± 0.11 | 0.98 | 0.99 | 0.67 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
-| VRR_D_F_SAMECENTER | 980.2 ± 13.5 | 967.3 ± 8.7 | 945.3 ± 22.9 | 1.01 ± 0.02 | **1.04** ± 0.03 | 1.01 | 1.04 | 1.03 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
-| VRR_F_D_SAMECENTER | 959.2 ± 25.5 | 981.2 ± 21.1 | 950.8 ± 25.8 | 0.98 ± 0.03 | **1.01** ± 0.04 | 1.03 | 1.03 | 1.01 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
-| VRR_G_P_SAMECENTER | 371.5 ± 8.2 | 386.1 ± 15.8 | 377.6 ± 11.9 | 0.96 ± 0.04 | **0.98** ± 0.04 | 0.97 | 0.98 | 0.97 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
-| VRR_H_S_SAMECENTER | 208.6 ± 46.5 | 201.4 ± 22.5 | 189.6 ± 31.4 | 1.04 ± 0.26 | **1.10** ± 0.31 | 1.02 | 1.04 | 0.85 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
-| VRR_P_G_SAMECENTER | 386.1 ± 2.3 | 384.7 ± 17.0 | 386.6 ± 24.7 | 1.00 ± 0.04 | **1.00** ± 0.06 | 1.03 | 1.00 | 1.02 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
-| VRR_S_H_SAMECENTER | 200.4 ± 35.8 | 180.1 ± 34.6 | 175.0 ± 21.0 | 1.11 ± 0.29 | **1.15** ± 0.25 | 1.15 | 1.15 | 0.84 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
-| VRR_D_G_SAMECENTER | 2205.3 ± 132.4 | 2128.4 ± 25.9 | 2200.8 ± 49.3 | 1.04 ± 0.06 | **1.00** ± 0.06 | 1.04 | 1.00 | 0.99 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| VRR_F_F_SAMECENTER | 2532.5 ± 21.4 | 2582.1 ± 105.8 | 2704.7 ± 5.8 | 0.98 ± 0.04 | **0.94** ± 0.01 | 1.01 | 0.94 | 0.94 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| VRR_G_D_SAMECENTER | 2127.0 ± 18.1 | 2087.7 ± 28.8 | 2177.8 ± 37.3 | 1.02 ± 0.02 | **0.98** ± 0.02 | 0.99 | 0.96 | 0.97 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| VRR_H_P_SAMECENTER | 1154.1 ± 7.5 | 1145.8 ± 31.1 | 1102.4 ± 5.9 | 1.01 ± 0.03 | **1.05** ± 0.01 | 1.03 | 1.03 | 1.05 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| VRR_I_S_SAMECENTER | 358.6 ± 24.0 | 336.9 ± 5.4 | 330.7 ± 3.9 | 1.06 ± 0.07 | **1.08** ± 0.07 | 1.07 | 1.08 | 1.08 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| VRR_P_H_SAMECENTER | 1167.1 ± 28.7 | 1207.5 ± 148.9 | 1134.5 ± 4.7 | 0.97 ± 0.12 | **1.03** ± 0.03 | 1.01 | 1.04 | 1.04 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| VRR_S_I_SAMECENTER | 360.9 ± 22.1 | 358.9 ± 19.6 | 335.7 ± 3.8 | 1.01 ± 0.08 | **1.07** ± 0.07 | 0.94 | 1.08 | 1.07 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| VRR_D_H_SAMECENTER | 3789.9 ± 410.4 | 3687.6 ± 41.9 | 4094.7 ± 52.1 | 1.03 ± 0.11 | **0.93** ± 0.10 | 1.04 | 0.93 | 0.92 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
-| VRR_F_G_SAMECENTER | 4659.3 ± 25.2 | 4846.1 ± 551.8 | 4890.0 ± 108.4 | 0.96 ± 0.11 | **0.95** ± 0.02 | 0.96 | 0.95 | 0.95 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
-| VRR_G_F_SAMECENTER | 4527.0 ± 79.1 | 4788.4 ± 400.9 | 4861.3 ± 15.9 | 0.95 ± 0.08 | **0.93** ± 0.02 | 0.93 | 0.93 | 0.93 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
-| VRR_H_D_SAMECENTER | 3614.2 ± 62.5 | 3913.3 ± 496.3 | 3789.0 ± 88.0 | 0.92 ± 0.12 | **0.95** ± 0.03 | 1.02 | 0.96 | 0.95 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
-| VRR_I_P_SAMECENTER | 2043.2 ± 10.5 | 2036.2 ± 31.4 | 1829.7 ± 69.6 | 1.00 ± 0.02 | **1.12** ± 0.04 | 0.95 | 1.13 | 1.11 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
-| VRR_J_S_SAMECENTER | 887.8 ± 96.5 | 911.1 ± 78.7 | 667.6 ± 63.1 | 0.97 ± 0.14 | **1.33** ± 0.19 | 1.00 | 1.24 | 1.32 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
-| VRR_P_I_SAMECENTER | 2207.0 ± 310.3 | 2077.0 ± 106.4 | 2049.7 ± 19.1 | 1.06 ± 0.16 | **1.08** ± 0.15 | 1.05 | 1.08 | 1.07 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
-| VRR_S_J_SAMECENTER | 885.0 ± 123.7 | 907.8 ± 74.1 | 664.4 ± 67.4 | 0.97 ± 0.16 | **1.33** ± 0.23 | 0.99 | 1.20 | 1.25 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
-| VRR_D_I_SAMECENTER | 5962.1 ± 13.8 | 5752.7 ± 33.1 | 6059.5 ± 76.3 | 1.04 ± 0.01 | **0.98** ± 0.01 | 1.01 | 0.96 | 0.98 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
-| VRR_F_H_SAMECENTER | 8002.7 ± 182.3 | 8220.3 ± 529.0 | 8818.6 ± 255.8 | 0.97 ± 0.07 | **0.91** ± 0.03 | 0.99 | 0.89 | 0.90 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
-| VRR_G_G_SAMECENTER | 8422.3 ± 191.5 | 8647.8 ± 112.1 | 8348.6 ± 97.3 | 0.97 ± 0.03 | **1.01** ± 0.03 | 0.98 | 1.01 | 1.01 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
-| VRR_H_F_SAMECENTER | 7935.2 ± 215.1 | 7940.1 ± 221.5 | 7601.5 ± 255.4 | 1.00 ± 0.04 | **1.04** ± 0.05 | 1.00 | 1.04 | 1.04 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
-| VRR_I_D_SAMECENTER | 6039.2 ± 135.4 | 6332.5 ± 499.2 | 5657.1 ± 132.2 | 0.95 ± 0.08 | **1.07** ± 0.03 | 1.00 | 1.07 | 1.06 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
-| VRR_J_P_SAMECENTER | 3534.7 ± 75.5 | 3635.8 ± 53.2 | 3247.6 ± 54.6 | 0.97 ± 0.03 | **1.09** ± 0.03 | 0.94 | 1.10 | 1.10 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
-| VRR_K_S_SAMECENTER | 1399.1 ± 10.7 | 1396.0 ± 46.6 | 911.8 ± 12.0 | 1.00 ± 0.03 | **1.53** ± 0.02 | 1.27 | 1.51 | 1.53 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 3.3e-16 |
-| VRR_P_J_SAMECENTER | 3671.6 ± 252.6 | 3539.9 ± 121.1 | 3262.1 ± 33.3 | 1.04 ± 0.08 | **1.13** ± 0.08 | 1.06 | 1.12 | 1.12 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
-| VRR_S_K_SAMECENTER | 1381.5 ± 6.3 | 1379.6 ± 21.7 | 920.0 ± 19.7 | 1.00 ± 0.02 | **1.50** ± 0.03 | 1.30 | 1.50 | 1.50 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 3.3e-16 |
-| HRR_P_P | 128.7 ± 8.6 | 118.6 ± 10.5 | 121.5 ± 6.7 | 1.08 ± 0.12 | **1.06** ± 0.09 | 1.06 | 1.09 | 1.08 | 1.1e-16 / 1.1e-16 | 1.1e-16 / 1.1e-16 |
-| HRR_D_P | 286.5 ± 16.5 | 295.3 ± 18.2 | 248.3 ± 2.9 | 0.97 ± 0.08 | **1.15** ± 0.07 | 1.03 | 1.03 | 1.17 | 1.4e-16 / 3.0e-16 | 1.2e-16 / 3.0e-16 |
-| HRR_P_D | 277.2 ± 1.9 | 272.2 ± 3.4 | 249.4 ± 0.8 | 1.02 ± 0.01 | **1.11** ± 0.01 | 1.05 | 1.05 | 1.12 | 1.0e-16 / 6.8e-16 | 1.8e-16 / 5.5e-16 |
-| HRR_D_D | 1187.6 ± 6.2 | 898.6 ± 12.5 | 649.2 ± 16.6 | 1.32 ± 0.02 | **1.83** ± 0.05 | 1.47 | 1.38 | 1.83 | 2.0e-16 / 5.1e-16 | 2.0e-16 / 2.5e-16 |
-| HRR_F_P | 720.9 ± 24.4 | 692.2 ± 7.4 | 509.8 ± 15.1 | 1.04 ± 0.04 | **1.41** ± 0.06 | 1.17 | 1.18 | 1.46 | 1.2e-16 / 1.8e-16 | 2.0e-16 / 1.6e-16 |
-| HRR_P_F | 720.3 ± 29.7 | 704.6 ± 9.1 | 526.0 ± 8.9 | 1.02 ± 0.04 | **1.37** ± 0.06 | 1.17 | 1.16 | 1.44 | 2.1e-16 / 1.3e-15 | 2.1e-16 / 6.1e-16 |
-| HRR_D_F | 2286.4 ± 110.6 | 2353.9 ± 40.3 | 1629.7 ± 82.4 | 0.97 ± 0.05 | **1.40** ± 0.10 | 1.10 | 1.09 | 1.40 | 2.1e-16 / 4.0e-15 | 1.9e-16 / 2.1e-15 |
-| HRR_F_D | 2297.7 ± 122.6 | 2306.7 ± 42.0 | 1623.7 ± 66.2 | 1.00 ± 0.06 | **1.42** ± 0.10 | 1.14 | 1.12 | 1.40 | 1.7e-16 / 3.0e-16 | 1.7e-16 / 2.9e-16 |
-| HRR_G_P | 1569.2 ± 56.0 | 1543.9 ± 5.3 | 1054.6 ± 58.1 | 1.02 ± 0.04 | **1.49** ± 0.10 | 1.28 | 1.27 | 1.51 | 1.6e-16 / 2.1e-16 | 1.4e-16 / 1.9e-16 |
-| HRR_P_G | 1596.6 ± 30.2 | 1599.3 ± 37.7 | 1026.8 ± 11.0 | 1.00 ± 0.03 | **1.56** ± 0.03 | 1.23 | 1.26 | 1.56 | 2.4e-16 / 1.2e-15 | 1.7e-16 / 6.3e-16 |
-| HRR_D_G | 4671.6 ± 14.4 | 4847.7 ± 82.3 | 3472.0 ± 51.4 | 0.96 ± 0.02 | **1.35** ± 0.02 | 1.06 | 1.24 | 1.35 | 1.7e-16 / 4.2e-15 | 2.4e-16 / 2.0e-15 |
-| HRR_F_F | 5720.0 ± 194.2 | 6043.9 ± 19.8 | 4131.8 ± 72.1 | 0.95 ± 0.03 | **1.38** ± 0.05 | 0.97 | 1.17 | 1.40 | 1.3e-16 / 4.7e-16 | 1.3e-16 / 4.5e-16 |
-| HRR_G_D | 4524.7 ± 56.3 | 4720.4 ± 98.5 | 3343.7 ± 71.1 | 0.96 ± 0.02 | **1.35** ± 0.03 | 1.08 | 1.26 | 1.35 | 1.5e-16 / 3.7e-16 | 1.5e-16 / 3.1e-16 |
-| HRR_H_P | 2935.7 ± 70.0 | 2970.0 ± 14.4 | 1923.5 ± 60.3 | 0.99 ± 0.02 | **1.53** ± 0.06 | 1.25 | 1.31 | 1.52 | 2.0e-16 / 3.3e-16 | 1.7e-16 / 3.3e-16 |
-| HRR_P_H | 3233.3 ± 72.2 | 3260.4 ± 139.3 | 1954.3 ± 110.1 | 0.99 ± 0.05 | **1.65** ± 0.10 | 1.31 | 1.32 | 1.67 | 1.8e-16 / 1.2e-15 | 1.7e-16 / 9.3e-16 |
-| HRR_D_H | 8441.5 ± 183.3 | 8632.0 ± 125.9 | 5328.0 ± 201.1 | 0.98 ± 0.03 | **1.58** ± 0.07 | 1.09 | 1.26 | 1.57 | 1.7e-16 / 4.4e-15 | 1.9e-16 / 3.9e-15 |
-| HRR_F_G | 14190.7 ± 159.8 | 11893.8 ± 296.1 | 6983.2 ± 96.6 | 1.19 ± 0.03 | **2.03** ± 0.04 | 1.28 | 1.53 | 2.04 | 2.3e-16 / 1.3e-14 | 2.4e-16 / 1.1e-14 |
-| HRR_G_F | 14866.8 ± 159.3 | 11309.6 ± 231.2 | 6977.2 ± 100.5 | 1.31 ± 0.03 | **2.13** ± 0.04 | 1.38 | 1.65 | 2.12 | 4.4e-16 / 5.8e-16 | 2.7e-16 / 4.4e-16 |
-| HRR_H_D | 8131.1 ± 99.9 | 8406.4 ± 122.3 | 5164.6 ± 150.1 | 0.97 ± 0.02 | **1.57** ± 0.05 | 1.05 | 1.23 | 1.56 | 2.5e-16 / 4.0e-16 | 2.5e-16 / 2.7e-16 |
-| HRR_I_P | 4914.0 ± 74.5 | 5284.2 ± 146.6 | 3274.2 ± 161.4 | 0.93 ± 0.03 | **1.50** ± 0.08 | 1.19 | 1.50 | 1.49 | 2.9e-16 / 3.2e-16 | 1.7e-16 / 4.0e-16 |
-| HRR_P_I | 5453.2 ± 70.2 | 5692.4 ± 334.7 | 2933.7 ± 146.6 | 0.96 ± 0.06 | **1.86** ± 0.10 | 1.16 | 1.42 | 1.87 | 1.5e-16 / 1.2e-15 | 2.0e-16 / 1.2e-15 |
-| HRR_D_I | 17907.6 ± 90.7 | 14903.7 ± 73.7 | 8013.1 ± 129.6 | 1.20 ± 0.01 | **2.23** ± 0.04 | 1.40 | 1.62 | 2.23 | 2.1e-16 / 3.9e-15 | 1.9e-16 / 4.1e-15 |
-| HRR_F_H | 22539.8 ± 488.2 | 17964.3 ± 50.7 | 11434.2 ± 96.8 | 1.25 ± 0.03 | **1.97** ± 0.05 | 1.40 | 1.63 | 1.96 | 3.0e-16 / 1.6e-14 | 3.2e-16 / 2.2e-14 |
-| HRR_G_G | 24865.4 ± 326.9 | 22105.0 ± 659.4 | 14418.9 ± 442.8 | 1.12 ± 0.04 | **1.72** ± 0.06 | 1.36 | 1.61 | 1.76 | 1.9e-16 / 9.4e-16 | 2.8e-16 / 9.6e-16 |
-| HRR_H_F | 23072.7 ± 484.7 | 18931.0 ± 620.0 | 13445.2 ± 1943.6 | 1.22 ± 0.05 | **1.72** ± 0.25 | 1.41 | 1.66 | 1.90 | 1.6e-16 / 5.7e-16 | 2.3e-16 / 6.0e-16 |
-| HRR_I_D | 18203.7 ± 224.3 | 14170.9 ± 50.0 | 8454.8 ± 376.8 | 1.28 ± 0.02 | **2.15** ± 0.10 | 1.44 | 1.68 | 2.14 | 2.1e-16 / 4.5e-16 | 2.3e-16 / 4.6e-16 |
-| HRR_J_P | 7881.1 ± 366.7 | 7897.6 ± 196.0 | 4809.9 ± 187.8 | 1.00 ± 0.05 | **1.64** ± 0.10 | 1.18 | 1.41 | 1.63 | 2.8e-16 / 3.1e-16 | 2.0e-16 / 3.1e-16 |
-| HRR_P_J | 8424.9 ± 149.8 | 8901.8 ± 86.8 | 4492.8 ± 66.2 | 0.95 ± 0.02 | **1.88** ± 0.04 | 1.21 | 1.45 | 1.88 | 2.1e-16 / 7.8e-16 | 2.0e-16 / 1.1e-15 |
-| HRR_P_P_SAMECENTER | 95.7 ± 1.7 | 100.3 ± 5.7 | 100.5 ± 1.1 | 0.95 ± 0.06 | **0.95** ± 0.02 | 0.93 | 0.95 | 0.90 | 1.1e-16 / 9.5e-17 | 1.1e-16 / 8.2e-17 |
-| HRR_D_P_SAMECENTER | 188.9 ± 4.0 | 162.3 ± 5.2 | 158.2 ± 6.5 | 1.16 ± 0.04 | **1.19** ± 0.06 | 1.14 | 1.15 | 1.15 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
-| HRR_P_D_SAMECENTER | 197.1 ± 16.4 | 160.4 ± 3.7 | 153.3 ± 3.4 | 1.23 ± 0.11 | **1.29** ± 0.11 | 1.22 | 1.23 | 1.29 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
-| HRR_D_D_SAMECENTER | 376.9 ± 6.2 | 400.7 ± 45.9 | 330.4 ± 1.9 | 0.94 ± 0.11 | **1.14** ± 0.02 | 0.99 | 1.00 | 1.13 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
-| HRR_F_P_SAMECENTER | 290.9 ± 0.6 | 293.8 ± 4.2 | 270.4 ± 2.1 | 0.99 ± 0.01 | **1.08** ± 0.01 | 0.95 | 0.99 | 1.06 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
-| HRR_P_F_SAMECENTER | 305.6 ± 22.6 | 302.8 ± 10.8 | 275.3 ± 3.2 | 1.01 ± 0.08 | **1.11** ± 0.08 | 0.99 | 1.03 | 1.11 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
-| HRR_D_F_SAMECENTER | 1158.1 ± 51.3 | 1123.3 ± 18.2 | 1247.6 ± 34.3 | 1.03 ± 0.05 | **0.93** ± 0.05 | 0.99 | 0.99 | 0.93 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
-| HRR_F_D_SAMECENTER | 1188.5 ± 50.4 | 1131.1 ± 4.4 | 1159.0 ± 74.8 | 1.05 ± 0.04 | **1.03** ± 0.08 | 1.05 | 1.04 | 1.01 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
-| HRR_G_P_SAMECENTER | 711.7 ± 64.2 | 687.1 ± 16.6 | 577.7 ± 14.0 | 1.04 ± 0.10 | **1.23** ± 0.12 | 1.05 | 1.05 | 1.23 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
-| HRR_P_G_SAMECENTER | 693.3 ± 29.1 | 691.1 ± 22.7 | 579.4 ± 3.0 | 1.00 ± 0.05 | **1.20** ± 0.05 | 1.02 | 1.03 | 1.20 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
-| HRR_D_G_SAMECENTER | 2428.1 ± 73.8 | 2395.5 ± 50.2 | 2384.7 ± 26.0 | 1.01 ± 0.04 | **1.02** ± 0.03 | 1.05 | 1.05 | 1.02 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| HRR_F_F_SAMECENTER | 2812.5 ± 35.4 | 2748.0 ± 36.1 | 2783.6 ± 23.7 | 1.02 ± 0.02 | **1.01** ± 0.02 | 1.06 | 1.03 | 1.02 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| HRR_G_D_SAMECENTER | 2340.1 ± 6.9 | 2301.7 ± 16.5 | 2347.5 ± 22.8 | 1.02 ± 0.01 | **1.00** ± 0.01 | 1.01 | 1.01 | 1.02 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| HRR_H_P_SAMECENTER | 1456.2 ± 4.5 | 1463.4 ± 118.0 | 1406.7 ± 60.7 | 1.00 ± 0.08 | **1.04** ± 0.04 | 1.02 | 1.08 | 1.03 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| HRR_P_H_SAMECENTER | 1514.0 ± 80.5 | 1450.8 ± 11.1 | 1423.0 ± 55.0 | 1.04 ± 0.06 | **1.06** ± 0.07 | 1.10 | 1.09 | 1.07 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
-| HRR_D_H_SAMECENTER | 4412.3 ± 85.9 | 4334.3 ± 80.6 | 4100.3 ± 73.7 | 1.02 ± 0.03 | **1.08** ± 0.03 | 1.04 | 1.07 | 1.08 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
-| HRR_F_G_SAMECENTER | 5380.2 ± 150.6 | 5327.7 ± 111.7 | 4933.6 ± 38.6 | 1.01 ± 0.04 | **1.09** ± 0.03 | 1.03 | 1.03 | 1.09 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
-| HRR_G_F_SAMECENTER | 5304.7 ± 144.0 | 5211.1 ± 61.5 | 4970.0 ± 90.6 | 1.02 ± 0.03 | **1.07** ± 0.03 | 1.03 | 1.04 | 1.07 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
-| HRR_H_D_SAMECENTER | 4445.0 ± 76.5 | 4383.6 ± 133.9 | 4039.9 ± 130.2 | 1.01 ± 0.04 | **1.10** ± 0.04 | 1.03 | 1.07 | 1.11 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
-| HRR_I_P_SAMECENTER | 2747.0 ± 106.2 | 2722.1 ± 57.5 | 2370.4 ± 51.7 | 1.01 ± 0.04 | **1.16** ± 0.05 | 1.03 | 1.08 | 1.16 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
-| HRR_P_I_SAMECENTER | 2884.1 ± 279.1 | 2762.1 ± 76.1 | 2300.4 ± 91.5 | 1.04 ± 0.11 | **1.25** ± 0.13 | 1.06 | 1.13 | 1.26 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
-| HRR_D_I_SAMECENTER | 6771.6 ± 66.1 | 6718.2 ± 195.6 | 6160.3 ± 157.2 | 1.01 ± 0.03 | **1.10** ± 0.03 | 1.03 | 1.08 | 1.11 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
-| HRR_F_H_SAMECENTER | 7297.8 ± 278.5 | 9266.0 ± 158.4 | 8196.7 ± 704.5 | 0.79 ± 0.03 | **0.89** ± 0.08 | 0.90 | 0.94 | 0.89 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
-| HRR_G_G_SAMECENTER | 8111.2 ± 390.8 | 9500.5 ± 218.3 | 9320.0 ± 852.4 | 0.85 ± 0.05 | **0.87** ± 0.09 | 0.96 | 0.99 | 0.87 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
-| HRR_H_F_SAMECENTER | 7674.3 ± 86.2 | 8199.4 ± 134.2 | 7796.7 ± 66.5 | 0.94 ± 0.02 | **0.98** ± 0.01 | 0.97 | 1.01 | 0.99 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
-| HRR_I_D_SAMECENTER | 6741.7 ± 46.8 | 6625.7 ± 193.1 | 6052.8 ± 74.4 | 1.02 ± 0.03 | **1.11** ± 0.02 | 1.05 | 1.09 | 1.11 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
-| HRR_J_P_SAMECENTER | 4225.2 ± 27.0 | 4286.1 ± 267.7 | 3545.2 ± 34.8 | 0.99 ± 0.06 | **1.19** ± 0.01 | 1.10 | 1.16 | 1.19 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
-| HRR_P_J_SAMECENTER | 4382.7 ± 131.4 | 4273.9 ± 256.2 | 3710.7 ± 150.9 | 1.03 ± 0.07 | **1.18** ± 0.06 | 1.09 | 1.20 | 1.18 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
+| VRR_P_S | 50.8 ± 4.9 | 48.7 ± 4.1 | 49.0 ± 4.2 | 1.04 ± 0.13 | **1.04** ± 0.13 | 1.04 | 1.05 | 1.00 | 1.2e-16 / 8.3e-17 | 1.2e-16 / 8.3e-17 |
+| VRR_S_P | 52.4 ± 4.3 | 50.2 ± 3.3 | 50.7 ± 3.5 | 1.04 ± 0.11 | **1.03** ± 0.11 | 1.05 | 1.05 | 0.90 | 9.6e-17 / 1.6e-16 | 9.6e-17 / 1.6e-16 |
+| VRR_D_S | 66.7 ± 7.2 | 62.8 ± 6.6 | 66.1 ± 13.9 | 1.06 ± 0.16 | **1.01** ± 0.24 | 1.08 | 1.08 | 0.86 | 1.1e-16 / 1.5e-16 | 9.6e-17 / 1.6e-16 |
+| VRR_P_P | 92.5 ± 9.1 | 74.9 ± 8.4 | 74.3 ± 7.6 | 1.23 ± 0.18 | **1.25** ± 0.18 | 1.22 | 1.21 | 1.15 | 1.1e-16 / 1.6e-16 | 1.1e-16 / 1.6e-16 |
+| VRR_S_D | 65.3 ± 6.8 | 66.9 ± 6.6 | 62.5 ± 7.3 | 0.98 ± 0.14 | **1.04** ± 0.16 | 1.01 | 0.95 | 0.96 | 1.9e-16 / 2.7e-16 | 1.9e-16 / 2.7e-16 |
+| VRR_D_P | 298.4 ± 12.7 | 210.3 ± 10.0 | 196.8 ± 6.0 | 1.42 ± 0.09 | **1.52** ± 0.08 | 1.52 | 1.55 | 1.50 | 1.1e-16 / 1.8e-16 | 1.1e-16 / 3.0e-16 |
+| VRR_F_S | 151.8 ± 1.8 | 154.8 ± 2.7 | 134.8 ± 1.4 | 0.98 ± 0.02 | **1.13** ± 0.02 | 1.13 | 1.11 | 1.13 | 1.1e-16 / 1.8e-16 | 1.0e-16 / 1.3e-16 |
+| VRR_P_D | 294.1 ± 39.3 | 205.3 ± 9.8 | 204.6 ± 10.7 | 1.43 ± 0.20 | **1.44** ± 0.21 | 1.44 | 1.44 | 1.43 | 1.4e-16 / 3.0e-16 | 1.1e-16 / 3.6e-16 |
+| VRR_S_F | 151.0 ± 1.4 | 159.0 ± 6.0 | 135.8 ± 3.3 | 0.95 ± 0.04 | **1.11** ± 0.03 | 1.11 | 1.12 | 1.10 | 1.0e-16 / 3.7e-16 | 1.2e-16 / 3.7e-16 |
+| VRR_D_D | 1215.3 ± 60.3 | 827.5 ± 19.1 | 497.4 ± 3.7 | 1.47 ± 0.08 | **2.44** ± 0.12 | 2.18 | 2.41 | 2.46 | 2.4e-16 / 3.1e-16 | 1.6e-16 / 2.5e-16 |
+| VRR_F_P | 976.8 ± 74.5 | 471.9 ± 7.2 | 375.0 ± 11.0 | 2.07 ± 0.16 | **2.61** ± 0.21 | 2.47 | 2.60 | 2.63 | 1.5e-16 / 2.0e-16 | 1.2e-16 / 1.9e-16 |
+| VRR_G_S | 345.8 ± 3.1 | 364.0 ± 3.8 | 276.0 ± 1.6 | 0.95 ± 0.01 | **1.25** ± 0.01 | 1.25 | 1.26 | 1.24 | 1.4e-16 / 1.7e-16 | 1.4e-16 / 1.4e-16 |
+| VRR_P_F | 852.7 ± 65.6 | 473.5 ± 5.4 | 419.3 ± 16.0 | 1.80 ± 0.14 | **2.03** ± 0.17 | 1.90 | 2.01 | 2.02 | 2.1e-16 / 3.2e-16 | 1.8e-16 / 4.9e-16 |
+| VRR_S_G | 343.1 ± 4.1 | 363.3 ± 1.9 | 274.4 ± 1.3 | 0.94 ± 0.01 | **1.25** ± 0.02 | 1.25 | 1.25 | 1.24 | 1.4e-16 / 4.1e-16 | 1.4e-16 / 4.3e-16 |
+| VRR_D_F | 2979.4 ± 99.5 | 2033.8 ± 16.0 | 1371.8 ± 27.4 | 1.46 ± 0.05 | **2.17** ± 0.08 | 1.72 | 2.13 | 2.19 | 1.9e-16 / 3.5e-16 | 2.9e-16 / 2.8e-16 |
+| VRR_F_D | 3215.3 ± 89.5 | 2040.5 ± 24.4 | 1084.4 ± 36.3 | 1.58 ± 0.05 | **2.96** ± 0.13 | 2.07 | 2.89 | 2.99 | 2.3e-16 / 2.7e-16 | 1.7e-16 / 2.9e-16 |
+| VRR_G_P | 2414.0 ± 105.4 | 1134.3 ± 9.2 | 704.2 ± 25.4 | 2.13 ± 0.09 | **3.43** ± 0.19 | 2.90 | 3.41 | 3.44 | 1.2e-16 / 3.1e-16 | 1.4e-16 / 1.9e-16 |
+| VRR_H_S | 740.8 ± 10.5 | 756.5 ± 12.9 | 529.3 ± 17.7 | 0.98 ± 0.02 | **1.40** ± 0.05 | 1.40 | 1.39 | 1.37 | 1.4e-16 / 2.4e-16 | 1.4e-16 / 2.4e-16 |
+| VRR_P_G | 2021.5 ± 79.1 | 1170.7 ± 8.7 | 1047.3 ± 27.5 | 1.73 ± 0.07 | **1.93** ± 0.09 | 1.96 | 1.94 | 1.94 | 4.0e-16 / 3.5e-16 | 1.7e-16 / 4.7e-16 |
+| VRR_S_H | 770.2 ± 17.4 | 744.5 ± 2.9 | 521.6 ± 1.2 | 1.03 ± 0.02 | **1.48** ± 0.03 | 1.48 | 1.47 | 1.50 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 5.4e-16 |
+| VRR_D_G | 6132.3 ± 162.1 | 4177.5 ± 53.7 | 3007.9 ± 25.8 | 1.47 ± 0.04 | **2.04** ± 0.06 | 1.73 | 2.04 | 2.03 | 1.4e-16 / 5.1e-16 | 1.4e-16 / 5.3e-16 |
+| VRR_F_F | 8398.9 ± 866.2 | 5720.6 ± 87.3 | 2902.9 ± 35.7 | 1.47 ± 0.15 | **2.89** ± 0.30 | 2.11 | 2.87 | 2.91 | 1.5e-16 / 2.7e-16 | 1.3e-16 / 4.5e-16 |
+| VRR_G_D | 7211.2 ± 200.1 | 4139.1 ± 66.1 | 2129.0 ± 40.4 | 1.74 ± 0.06 | **3.39** ± 0.11 | 2.24 | 3.34 | 3.38 | 1.2e-16 / 3.1e-16 | 1.5e-16 / 2.9e-16 |
+| VRR_H_P | 5372.3 ± 169.2 | 2397.3 ± 45.4 | 1194.5 ± 33.1 | 2.24 ± 0.08 | **4.50** ± 0.19 | 2.81 | 4.20 | 4.32 | 1.6e-16 / 3.3e-16 | 1.7e-16 / 3.7e-16 |
+| VRR_I_S | 1503.4 ± 80.2 | 1402.5 ± 25.0 | 825.1 ± 13.0 | 1.07 ± 0.06 | **1.82** ± 0.10 | 1.67 | 1.81 | 1.82 | 1.8e-16 / 2.1e-16 | 1.6e-16 / 4.0e-16 |
+| VRR_P_H | 3972.5 ± 104.8 | 2481.9 ± 49.0 | 1714.2 ± 95.0 | 1.60 ± 0.05 | **2.32** ± 0.14 | 1.82 | 2.26 | 2.32 | 2.3e-16 / 3.3e-16 | 1.8e-16 / 5.2e-16 |
+| VRR_S_I | 1482.4 ± 51.7 | 2130.3 ± 1647.3 | 826.2 ± 10.9 | 0.70 ± 0.54 | **1.79** ± 0.07 | 1.66 | 1.79 | 1.79 | 1.4e-16 / 5.4e-16 | 1.4e-16 / 5.4e-16 |
+| VRR_D_H | 13109.3 ± 49.2 | 6789.8 ± 161.8 | 5266.6 ± 70.7 | 1.93 ± 0.05 | **2.49** ± 0.03 | 2.00 | 2.42 | 2.47 | 2.6e-16 / 3.7e-16 | 2.6e-16 / 6.4e-16 |
+| VRR_F_G | 20412.1 ± 170.0 | 11707.0 ± 89.1 | 5268.8 ± 31.3 | 1.74 ± 0.02 | **3.87** ± 0.04 | 2.93 | 3.85 | 3.87 | 2.2e-16 / 4.0e-16 | 3.3e-16 / 6.9e-16 |
+| VRR_G_F | 24889.3 ± 2943.8 | 11617.7 ± 659.5 | 4409.2 ± 21.7 | 2.14 ± 0.28 | **5.64** ± 0.67 | 3.62 | 5.63 | 4.56 | 3.1e-16 / 5.3e-16 | 3.4e-16 / 3.9e-16 |
+| VRR_H_D | 19167.2 ± 117.4 | 6890.9 ± 149.8 | 3257.0 ± 27.0 | 2.78 ± 0.06 | **5.89** ± 0.06 | 3.59 | 5.83 | 5.89 | 2.5e-16 / 3.9e-16 | 3.1e-16 / 3.0e-16 |
+| VRR_I_P | 12427.7 ± 26.3 | 4460.8 ± 43.7 | 2029.4 ± 82.6 | 2.79 ± 0.03 | **6.12** ± 0.25 | 3.75 | 5.71 | 6.11 | 2.0e-16 / 4.1e-16 | 1.7e-16 / 4.1e-16 |
+| VRR_J_S | 2780.3 ± 45.0 | 2605.6 ± 60.8 | 1327.1 ± 20.7 | 1.07 ± 0.03 | **2.10** ± 0.05 | 1.84 | 2.08 | 2.06 | 1.2e-16 / 2.4e-16 | 1.6e-16 / 2.4e-16 |
+| VRR_P_I | 6817.0 ± 117.3 | 4462.8 ± 87.8 | 2586.5 ± 65.8 | 1.53 ± 0.04 | **2.64** ± 0.08 | 1.88 | 2.61 | 2.63 | 1.5e-16 / 4.0e-16 | 1.5e-16 / 4.6e-16 |
+| VRR_S_J | 2797.5 ± 60.5 | 2638.0 ± 87.9 | 1325.2 ± 22.4 | 1.06 ± 0.04 | **2.11** ± 0.06 | 1.86 | 2.12 | 2.10 | 1.5e-16 / 5.0e-16 | 1.5e-16 / 5.0e-16 |
+| VRR_D_I | 26424.3 ± 511.3 | 10868.2 ± 117.5 | 7015.8 ± 112.5 | 2.43 ± 0.05 | **3.77** ± 0.09 | 2.69 | 3.69 | 3.76 | 1.9e-16 / 5.3e-16 | 1.9e-16 / 4.5e-16 |
+| VRR_F_H | 38767.3 ± 69.7 | 19454.3 ± 346.1 | 11311.8 ± 1341.1 | 1.99 ± 0.04 | **3.43** ± 0.41 | 2.65 | 3.75 | 3.61 | 2.1e-16 / 4.5e-16 | 2.1e-16 / 1.0e-15 |
+| VRR_G_G | 47993.6 ± 408.3 | 33260.6 ± 9864.8 | 11874.3 ± 6577.7 | 1.44 ± 0.43 | **4.04** ± 2.24 | 3.99 | 5.70 | 5.31 | 1.9e-16 / 7.2e-16 | 2.8e-16 / 8.1e-16 |
+| VRR_H_F | 44278.2 ± 21.0 | 19875.9 ± 344.8 | 6478.4 ± 121.0 | 2.23 ± 0.04 | **6.83** ± 0.13 | 4.07 | 6.68 | 6.86 | 2.3e-16 / 4.1e-16 | 3.5e-16 / 4.1e-16 |
+| VRR_I_D | 37158.3 ± 106.1 | 10714.7 ± 223.2 | 4600.0 ± 74.3 | 3.47 ± 0.07 | **8.08** ± 0.13 | 4.52 | 7.76 | 8.02 | 2.4e-16 / 6.2e-16 | 2.1e-16 / 4.6e-16 |
+| VRR_J_P | 20976.2 ± 109.8 | 7333.1 ± 54.6 | 3007.6 ± 42.0 | 2.86 ± 0.03 | **6.97** ± 0.10 | 4.20 | 6.85 | 6.90 | 1.7e-16 / 2.6e-16 | 2.0e-16 / 5.1e-16 |
+| VRR_K_S | 4923.0 ± 122.1 | 4528.7 ± 132.6 | 1935.1 ± 63.9 | 1.09 ± 0.04 | **2.54** ± 0.11 | 2.33 | 2.54 | 2.50 | 1.6e-16 / 3.6e-16 | 1.6e-16 / 3.6e-16 |
+| VRR_P_J | 14063.1 ± 99.3 | 7233.2 ± 340.4 | 3758.9 ± 108.6 | 1.94 ± 0.09 | **3.74** ± 0.11 | 2.71 | 3.59 | 3.71 | 2.0e-16 / 3.9e-16 | 1.5e-16 / 4.4e-16 |
+| VRR_S_K | 4869.4 ± 149.6 | 4277.5 ± 117.5 | 1922.0 ± 18.7 | 1.14 ± 0.05 | **2.53** ± 0.08 | 2.25 | 2.49 | 2.46 | 2.0e-16 / 4.6e-16 | 2.0e-16 / 4.6e-16 |
+| VRR_P_S_SAMECENTER | 42.1 ± 4.7 | 43.4 ± 3.9 | 42.2 ± 4.3 | 0.97 ± 0.14 | **1.00** ± 0.15 | 0.97 | 0.95 | 1.01 | 5.9e-17 / 6.9e-17 | 5.9e-17 / 6.9e-17 |
+| VRR_S_P_SAMECENTER | 43.9 ± 2.6 | 46.8 ± 3.4 | 45.8 ± 0.7 | 0.94 ± 0.09 | **0.96** ± 0.06 | 0.97 | 0.97 | 0.97 | 5.9e-17 / 6.9e-17 | 5.9e-17 / 6.9e-17 |
+| VRR_D_S_SAMECENTER | 61.6 ± 6.3 | 61.5 ± 6.3 | 63.1 ± 6.9 | 1.00 ± 0.14 | **0.98** ± 0.15 | 1.02 | 0.86 | 0.93 | 1.1e-16 / 9.5e-17 | 1.1e-16 / 9.5e-17 |
+| VRR_P_P_SAMECENTER | 75.8 ± 3.6 | 74.1 ± 9.2 | 74.7 ± 3.6 | 1.02 ± 0.14 | **1.02** ± 0.07 | 1.04 | 0.98 | 0.82 | 1.1e-16 / 9.5e-17 | 1.1e-16 / 9.5e-17 |
+| VRR_S_D_SAMECENTER | 64.4 ± 7.2 | 63.3 ± 6.8 | 63.1 ± 7.2 | 1.02 ± 0.16 | **1.02** ± 0.16 | 1.01 | 1.02 | 0.99 | 1.1e-16 / 9.5e-17 | 1.1e-16 / 9.5e-17 |
+| VRR_D_P_SAMECENTER | 108.1 ± 6.4 | 103.4 ± 12.8 | 104.8 ± 12.6 | 1.05 ± 0.14 | **1.03** ± 0.14 | 1.04 | 0.99 | 0.92 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
+| VRR_F_S_SAMECENTER | 94.2 ± 6.3 | 83.5 ± 11.7 | 82.3 ± 14.3 | 1.13 ± 0.18 | **1.15** ± 0.21 | 1.18 | 1.11 | 0.87 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
+| VRR_P_D_SAMECENTER | 104.4 ± 10.0 | 105.6 ± 10.3 | 104.0 ± 10.4 | 0.99 ± 0.14 | **1.00** ± 0.14 | 0.99 | 0.97 | 0.64 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
+| VRR_S_F_SAMECENTER | 89.9 ± 4.9 | 80.3 ± 9.7 | 68.5 ± 1.9 | 1.12 ± 0.15 | **1.31** ± 0.08 | 1.26 | 1.26 | 0.99 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
+| VRR_D_D_SAMECENTER | 210.0 ± 6.3 | 204.3 ± 3.6 | 202.8 ± 6.5 | 1.03 ± 0.04 | **1.04** ± 0.05 | 1.02 | 1.00 | 0.96 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
+| VRR_F_P_SAMECENTER | 168.9 ± 6.6 | 178.1 ± 12.3 | 164.1 ± 5.8 | 0.95 ± 0.08 | **1.03** ± 0.05 | 1.03 | 0.98 | 0.95 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
+| VRR_G_S_SAMECENTER | 112.2 ± 22.6 | 108.2 ± 11.5 | 108.5 ± 11.5 | 1.04 ± 0.24 | **1.03** ± 0.24 | 1.02 | 1.03 | 0.66 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
+| VRR_P_F_SAMECENTER | 171.9 ± 7.0 | 166.6 ± 7.6 | 175.0 ± 10.3 | 1.03 ± 0.06 | **0.98** ± 0.07 | 1.03 | 1.03 | 0.94 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
+| VRR_S_G_SAMECENTER | 109.0 ± 4.7 | 109.6 ± 5.6 | 109.0 ± 11.0 | 1.00 ± 0.07 | **1.00** ± 0.11 | 1.02 | 0.97 | 0.61 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
+| VRR_D_F_SAMECENTER | 966.9 ± 7.4 | 956.2 ± 15.3 | 941.6 ± 18.7 | 1.01 ± 0.02 | **1.03** ± 0.02 | 1.01 | 1.02 | 1.03 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
+| VRR_F_D_SAMECENTER | 954.4 ± 28.9 | 946.5 ± 9.4 | 940.1 ± 28.1 | 1.01 ± 0.03 | **1.02** ± 0.04 | 1.02 | 1.04 | 1.01 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
+| VRR_G_P_SAMECENTER | 370.9 ± 7.8 | 375.0 ± 5.0 | 393.1 ± 26.5 | 0.99 ± 0.02 | **0.94** ± 0.07 | 0.96 | 0.94 | 0.94 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
+| VRR_H_S_SAMECENTER | 208.9 ± 32.8 | 195.1 ± 31.9 | 184.7 ± 24.9 | 1.07 ± 0.24 | **1.13** ± 0.23 | 1.07 | 1.06 | 0.85 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
+| VRR_P_G_SAMECENTER | 381.2 ± 12.9 | 369.3 ± 6.3 | 373.4 ± 20.8 | 1.03 ± 0.04 | **1.02** ± 0.07 | 1.02 | 1.01 | 1.00 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
+| VRR_S_H_SAMECENTER | 210.2 ± 34.5 | 186.3 ± 21.7 | 185.5 ± 18.4 | 1.13 ± 0.23 | **1.13** ± 0.22 | 1.15 | 1.14 | 0.83 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
+| VRR_D_G_SAMECENTER | 2144.0 ± 35.6 | 2136.7 ± 30.2 | 2205.8 ± 30.8 | 1.00 ± 0.02 | **0.97** ± 0.02 | 0.99 | 0.98 | 0.97 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| VRR_F_F_SAMECENTER | 2564.3 ± 82.1 | 2555.3 ± 56.2 | 2705.1 ± 54.6 | 1.00 ± 0.04 | **0.95** ± 0.04 | 1.01 | 0.95 | 0.94 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| VRR_G_D_SAMECENTER | 2132.0 ± 15.4 | 2122.5 ± 26.3 | 2198.4 ± 20.2 | 1.00 ± 0.01 | **0.97** ± 0.01 | 1.01 | 0.96 | 0.97 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| VRR_H_P_SAMECENTER | 1176.3 ± 65.3 | 1138.2 ± 25.0 | 1111.6 ± 19.8 | 1.03 ± 0.06 | **1.06** ± 0.06 | 1.06 | 1.04 | 1.04 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| VRR_I_S_SAMECENTER | 345.8 ± 5.4 | 341.7 ± 7.6 | 333.9 ± 3.6 | 1.01 ± 0.03 | **1.04** ± 0.02 | 1.02 | 1.01 | 1.03 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| VRR_P_H_SAMECENTER | 1141.6 ± 9.2 | 1129.5 ± 17.0 | 1128.0 ± 17.4 | 1.01 ± 0.02 | **1.01** ± 0.02 | 1.02 | 1.01 | 1.00 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| VRR_S_I_SAMECENTER | 354.8 ± 24.4 | 354.5 ± 24.8 | 346.2 ± 30.1 | 1.00 ± 0.10 | **1.02** ± 0.11 | 1.03 | 1.00 | 1.01 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| VRR_D_H_SAMECENTER | 3632.2 ± 74.3 | 3643.4 ± 44.0 | 4115.6 ± 102.8 | 1.00 ± 0.02 | **0.88** ± 0.03 | 1.00 | 0.89 | 0.87 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
+| VRR_F_G_SAMECENTER | 4720.8 ± 134.5 | 4556.4 ± 97.9 | 4921.9 ± 186.4 | 1.04 ± 0.04 | **0.96** ± 0.05 | 1.02 | 0.96 | 0.93 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
+| VRR_G_F_SAMECENTER | 4486.6 ± 89.8 | 4662.0 ± 286.4 | 4840.2 ± 92.8 | 0.96 ± 0.06 | **0.93** ± 0.03 | 0.96 | 0.93 | 0.93 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
+| VRR_H_D_SAMECENTER | 3741.8 ± 152.6 | 3768.9 ± 338.7 | 3839.7 ± 100.3 | 0.99 ± 0.10 | **0.97** ± 0.05 | 1.03 | 0.98 | 0.96 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
+| VRR_I_P_SAMECENTER | 2040.1 ± 25.5 | 2056.9 ± 37.8 | 1875.7 ± 88.2 | 0.99 ± 0.02 | **1.09** ± 0.05 | 1.02 | 1.11 | 1.07 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
+| VRR_J_S_SAMECENTER | 870.3 ± 88.4 | 901.2 ± 81.2 | 657.8 ± 52.1 | 0.97 ± 0.13 | **1.32** ± 0.17 | 0.97 | 1.24 | 1.29 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
+| VRR_P_I_SAMECENTER | 2036.5 ± 18.0 | 2135.1 ± 277.8 | 2043.6 ± 26.7 | 0.95 ± 0.12 | **1.00** ± 0.02 | 0.99 | 1.00 | 0.97 | 1.8e-16 / 1.6e-16 | 1.5e-16 / 1.6e-16 |
+| VRR_S_J_SAMECENTER | 851.5 ± 62.7 | 901.4 ± 67.3 | 655.9 ± 66.0 | 0.94 ± 0.10 | **1.30** ± 0.16 | 0.95 | 1.24 | 1.30 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
+| VRR_D_I_SAMECENTER | 6060.2 ± 262.0 | 5971.7 ± 173.5 | 6093.9 ± 65.6 | 1.01 ± 0.05 | **0.99** ± 0.04 | 1.01 | 1.00 | 0.98 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
+| VRR_F_H_SAMECENTER | 7906.4 ± 231.3 | 7897.5 ± 88.3 | 8749.6 ± 48.0 | 1.00 ± 0.03 | **0.90** ± 0.03 | 1.02 | 0.90 | 0.90 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
+| VRR_G_G_SAMECENTER | 8452.7 ± 203.6 | 8608.0 ± 263.6 | 8423.1 ± 185.1 | 0.98 ± 0.04 | **1.00** ± 0.03 | 1.00 | 1.00 | 0.99 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
+| VRR_H_F_SAMECENTER | 7940.2 ± 426.4 | 7916.8 ± 157.8 | 7468.7 ± 119.9 | 1.00 ± 0.06 | **1.06** ± 0.06 | 1.00 | 1.06 | 1.04 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
+| VRR_I_D_SAMECENTER | 6061.4 ± 134.6 | 6027.2 ± 115.7 | 5723.0 ± 122.4 | 1.01 ± 0.03 | **1.06** ± 0.03 | 0.98 | 1.05 | 1.04 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
+| VRR_J_P_SAMECENTER | 3552.1 ± 109.2 | 3630.5 ± 90.7 | 3238.1 ± 114.2 | 0.98 ± 0.04 | **1.10** ± 0.05 | 0.97 | 1.10 | 1.08 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
+| VRR_K_S_SAMECENTER | 1393.7 ± 4.1 | 1396.6 ± 14.5 | 933.2 ± 45.1 | 1.00 ± 0.01 | **1.49** ± 0.07 | 1.30 | 1.44 | 1.45 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 3.3e-16 |
+| VRR_P_J_SAMECENTER | 3477.9 ± 59.3 | 3476.4 ± 67.7 | 3255.7 ± 61.5 | 1.00 ± 0.03 | **1.07** ± 0.03 | 1.00 | 1.06 | 1.03 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 4.3e-16 |
+| VRR_S_K_SAMECENTER | 1378.2 ± 9.4 | 1372.2 ± 9.4 | 942.4 ± 35.8 | 1.00 ± 0.01 | **1.46** ± 0.06 | 1.29 | 1.41 | 1.44 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 3.3e-16 |
+| HRR_P_P | 126.1 ± 6.7 | 116.3 ± 7.6 | 116.7 ± 3.8 | 1.08 ± 0.09 | **1.08** ± 0.07 | 1.13 | 1.11 | 1.09 | 1.1e-16 / 1.1e-16 | 1.1e-16 / 1.1e-16 |
+| HRR_D_P | 273.3 ± 4.1 | 290.7 ± 3.6 | 244.9 ± 1.3 | 0.94 ± 0.02 | **1.12** ± 0.02 | 1.00 | 1.00 | 1.12 | 1.4e-16 / 3.0e-16 | 1.2e-16 / 3.0e-16 |
+| HRR_P_D | 281.9 ± 1.9 | 276.3 ± 3.2 | 246.6 ± 1.6 | 1.02 ± 0.01 | **1.14** ± 0.01 | 1.07 | 1.06 | 1.14 | 1.0e-16 / 6.8e-16 | 1.8e-16 / 5.5e-16 |
+| HRR_D_D | 1200.8 ± 40.8 | 904.6 ± 18.0 | 650.8 ± 34.7 | 1.33 ± 0.05 | **1.85** ± 0.12 | 1.49 | 1.43 | 1.87 | 2.0e-16 / 5.1e-16 | 2.0e-16 / 2.5e-16 |
+| HRR_F_P | 710.8 ± 22.2 | 685.3 ± 3.5 | 496.5 ± 11.2 | 1.04 ± 0.03 | **1.43** ± 0.06 | 1.15 | 1.13 | 1.47 | 1.2e-16 / 1.8e-16 | 2.0e-16 / 1.6e-16 |
+| HRR_P_F | 727.8 ± 42.8 | 706.4 ± 2.9 | 516.4 ± 22.5 | 1.03 ± 0.06 | **1.41** ± 0.10 | 1.18 | 1.17 | 1.46 | 2.1e-16 / 1.3e-15 | 2.1e-16 / 6.1e-16 |
+| HRR_D_F | 2224.0 ± 43.7 | 2325.5 ± 8.3 | 1660.3 ± 60.7 | 0.96 ± 0.02 | **1.34** ± 0.06 | 1.07 | 1.07 | 1.34 | 2.1e-16 / 4.0e-15 | 1.9e-16 / 2.1e-15 |
+| HRR_F_D | 2271.6 ± 50.3 | 2275.6 ± 20.3 | 1601.7 ± 71.4 | 1.00 ± 0.02 | **1.42** ± 0.07 | 1.13 | 1.10 | 1.40 | 1.7e-16 / 3.0e-16 | 1.7e-16 / 2.9e-16 |
+| HRR_G_P | 1556.1 ± 72.7 | 1544.8 ± 45.4 | 1012.5 ± 46.5 | 1.01 ± 0.06 | **1.54** ± 0.10 | 1.28 | 1.27 | 1.51 | 1.6e-16 / 2.1e-16 | 1.4e-16 / 1.9e-16 |
+| HRR_P_G | 1561.9 ± 30.7 | 1583.2 ± 6.8 | 1085.9 ± 72.0 | 0.99 ± 0.02 | **1.44** ± 0.10 | 1.23 | 1.24 | 1.41 | 2.4e-16 / 1.2e-15 | 1.7e-16 / 6.3e-16 |
+| HRR_D_G | 4618.4 ± 46.9 | 4860.9 ± 58.4 | 3535.5 ± 64.7 | 0.95 ± 0.01 | **1.31** ± 0.03 | 1.01 | 1.23 | 1.29 | 1.7e-16 / 4.2e-15 | 2.4e-16 / 2.0e-15 |
+| HRR_F_F | 5682.0 ± 105.5 | 6028.5 ± 81.3 | 4163.0 ± 112.1 | 0.94 ± 0.02 | **1.36** ± 0.04 | 0.96 | 1.16 | 1.36 | 1.3e-16 / 4.7e-16 | 1.3e-16 / 4.5e-16 |
+| HRR_G_D | 4536.1 ± 51.2 | 4683.2 ± 169.8 | 3392.2 ± 25.6 | 0.97 ± 0.04 | **1.34** ± 0.02 | 1.09 | 1.26 | 1.32 | 1.5e-16 / 3.7e-16 | 1.5e-16 / 3.1e-16 |
+| HRR_H_P | 2858.6 ± 68.3 | 2963.6 ± 48.6 | 1979.0 ± 51.7 | 0.96 ± 0.03 | **1.44** ± 0.05 | 1.23 | 1.24 | 1.42 | 2.0e-16 / 3.3e-16 | 1.7e-16 / 3.3e-16 |
+| HRR_P_H | 3087.4 ± 28.9 | 3120.5 ± 61.7 | 1980.3 ± 103.5 | 0.99 ± 0.02 | **1.56** ± 0.08 | 1.24 | 1.28 | 1.55 | 1.8e-16 / 1.2e-15 | 1.7e-16 / 9.3e-16 |
+| HRR_D_H | 8203.2 ± 99.0 | 8508.8 ± 140.0 | 5219.5 ± 199.7 | 0.96 ± 0.02 | **1.57** ± 0.06 | 1.07 | 1.22 | 1.56 | 1.7e-16 / 4.4e-15 | 1.9e-16 / 3.9e-15 |
+| HRR_F_G | 14402.3 ± 291.5 | 11987.0 ± 271.2 | 7184.8 ± 223.2 | 1.20 ± 0.04 | **2.00** ± 0.07 | 1.29 | 1.53 | 1.93 | 2.3e-16 / 1.3e-14 | 2.4e-16 / 1.1e-14 |
+| HRR_G_F | 15002.8 ± 213.2 | 11292.6 ± 209.7 | 6684.9 ± 238.8 | 1.33 ± 0.03 | **2.24** ± 0.09 | 1.38 | 1.66 | 2.19 | 4.4e-16 / 5.8e-16 | 2.7e-16 / 4.4e-16 |
+| HRR_H_D | 8265.0 ± 61.5 | 8598.2 ± 233.0 | 5246.1 ± 168.2 | 0.96 ± 0.03 | **1.58** ± 0.05 | 1.04 | 1.23 | 1.53 | 2.5e-16 / 4.0e-16 | 2.5e-16 / 2.7e-16 |
+| HRR_I_P | 4901.6 ± 31.1 | 5278.7 ± 259.1 | 3291.2 ± 168.8 | 0.93 ± 0.05 | **1.49** ± 0.08 | 1.20 | 1.45 | 1.44 | 2.9e-16 / 3.2e-16 | 1.7e-16 / 4.0e-16 |
+| HRR_P_I | 5420.4 ± 52.4 | 5493.7 ± 25.5 | 2879.6 ± 86.8 | 0.99 ± 0.01 | **1.88** ± 0.06 | 1.20 | 1.44 | 1.87 | 1.5e-16 / 1.2e-15 | 2.0e-16 / 1.2e-15 |
+| HRR_D_I | 18034.1 ± 209.1 | 15270.3 ± 241.0 | 8139.0 ± 173.6 | 1.18 ± 0.02 | **2.22** ± 0.05 | 1.38 | 1.61 | 2.20 | 2.1e-16 / 3.9e-15 | 1.9e-16 / 4.1e-15 |
+| HRR_F_H | 22548.7 ± 693.7 | 18486.3 ± 444.0 | 11701.3 ± 299.1 | 1.22 ± 0.05 | **1.93** ± 0.08 | 1.38 | 1.60 | 1.93 | 3.0e-16 / 1.6e-14 | 3.2e-16 / 2.2e-14 |
+| HRR_G_G | 24861.4 ± 274.5 | 21360.2 ± 559.3 | 14308.2 ± 129.7 | 1.16 ± 0.03 | **1.74** ± 0.02 | 1.34 | 1.60 | 1.70 | 1.9e-16 / 9.4e-16 | 2.8e-16 / 9.6e-16 |
+| HRR_H_F | 22887.0 ± 342.3 | 18881.4 ± 171.6 | 13546.6 ± 2723.3 | 1.21 ± 0.02 | **1.69** ± 0.34 | 1.40 | 1.64 | 1.86 | 1.6e-16 / 5.7e-16 | 2.3e-16 / 6.0e-16 |
+| HRR_I_D | 18362.7 ± 281.3 | 14049.0 ± 248.3 | 8576.4 ± 225.5 | 1.31 ± 0.03 | **2.14** ± 0.07 | 1.46 | 1.70 | 2.17 | 2.1e-16 / 4.5e-16 | 2.3e-16 / 4.6e-16 |
+| HRR_J_P | 7959.1 ± 153.7 | 7826.6 ± 76.0 | 4873.9 ± 193.0 | 1.02 ± 0.02 | **1.63** ± 0.07 | 1.19 | 1.40 | 1.63 | 2.8e-16 / 3.1e-16 | 2.0e-16 / 3.1e-16 |
+| HRR_P_J | 8341.1 ± 79.7 | 8875.8 ± 134.3 | 4476.7 ± 86.0 | 0.94 ± 0.02 | **1.86** ± 0.04 | 1.20 | 1.43 | 1.84 | 2.1e-16 / 7.8e-16 | 2.0e-16 / 1.1e-15 |
+| HRR_P_P_SAMECENTER | 101.2 ± 5.5 | 103.5 ± 2.9 | 105.4 ± 4.2 | 0.98 ± 0.06 | **0.96** ± 0.06 | 0.97 | 0.97 | 0.90 | 1.1e-16 / 9.5e-17 | 1.1e-16 / 8.2e-17 |
+| HRR_D_P_SAMECENTER | 189.2 ± 5.1 | 164.4 ± 7.1 | 155.7 ± 6.6 | 1.15 ± 0.06 | **1.21** ± 0.06 | 1.11 | 1.13 | 1.20 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
+| HRR_P_D_SAMECENTER | 190.6 ± 5.8 | 165.6 ± 5.0 | 164.6 ± 4.1 | 1.15 ± 0.05 | **1.16** ± 0.05 | 1.14 | 1.14 | 1.17 | 1.4e-16 / 1.2e-16 | 1.4e-16 / 1.2e-16 |
+| HRR_D_D_SAMECENTER | 380.9 ± 9.2 | 377.7 ± 5.2 | 348.9 ± 31.5 | 1.01 ± 0.03 | **1.09** ± 0.10 | 1.00 | 0.97 | 1.03 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
+| HRR_F_P_SAMECENTER | 295.7 ± 2.8 | 292.6 ± 3.4 | 270.1 ± 3.7 | 1.01 ± 0.02 | **1.09** ± 0.02 | 1.00 | 0.90 | 1.06 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
+| HRR_P_F_SAMECENTER | 300.8 ± 15.2 | 293.3 ± 3.1 | 266.2 ± 3.0 | 1.03 ± 0.05 | **1.13** ± 0.06 | 0.98 | 0.99 | 1.08 | 2.1e-16 / 1.6e-16 | 2.1e-16 / 1.6e-16 |
+| HRR_D_F_SAMECENTER | 1133.3 ± 13.7 | 1120.6 ± 19.8 | 1175.8 ± 61.4 | 1.01 ± 0.02 | **0.96** ± 0.05 | 1.01 | 0.99 | 0.96 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
+| HRR_F_D_SAMECENTER | 1145.7 ± 23.4 | 1113.4 ± 18.5 | 1171.5 ± 58.2 | 1.03 ± 0.03 | **0.98** ± 0.05 | 1.01 | 1.02 | 0.99 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
+| HRR_G_P_SAMECENTER | 682.5 ± 25.3 | 693.7 ± 11.0 | 612.4 ± 69.6 | 0.98 ± 0.04 | **1.11** ± 0.13 | 1.01 | 0.98 | 1.10 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
+| HRR_P_G_SAMECENTER | 693.6 ± 16.8 | 684.3 ± 13.9 | 586.9 ± 16.6 | 1.01 ± 0.03 | **1.18** ± 0.04 | 1.03 | 1.01 | 1.15 | 1.8e-16 / 1.1e-16 | 1.8e-16 / 1.1e-16 |
+| HRR_D_G_SAMECENTER | 2409.7 ± 12.6 | 2340.6 ± 22.1 | 2356.4 ± 49.9 | 1.03 ± 0.01 | **1.02** ± 0.02 | 1.06 | 1.03 | 0.99 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| HRR_F_F_SAMECENTER | 2850.8 ± 18.6 | 2776.7 ± 75.5 | 2780.1 ± 85.5 | 1.03 ± 0.03 | **1.03** ± 0.03 | 1.07 | 1.04 | 1.02 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| HRR_G_D_SAMECENTER | 2330.5 ± 16.7 | 2297.8 ± 25.3 | 2414.1 ± 119.9 | 1.01 ± 0.01 | **0.97** ± 0.05 | 1.01 | 1.01 | 0.97 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| HRR_H_P_SAMECENTER | 1445.6 ± 6.0 | 1400.5 ± 12.9 | 1395.3 ± 59.4 | 1.03 ± 0.01 | **1.04** ± 0.04 | 1.01 | 1.05 | 1.03 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| HRR_P_H_SAMECENTER | 1476.0 ± 13.0 | 1507.3 ± 151.4 | 1466.2 ± 77.4 | 0.98 ± 0.10 | **1.01** ± 0.05 | 1.03 | 1.04 | 0.98 | 2.6e-16 / 1.7e-16 | 2.2e-16 / 1.7e-16 |
+| HRR_D_H_SAMECENTER | 4414.8 ± 88.7 | 4361.2 ± 112.4 | 4129.7 ± 78.1 | 1.01 ± 0.03 | **1.07** ± 0.03 | 1.03 | 1.05 | 1.05 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
+| HRR_F_G_SAMECENTER | 5368.5 ± 61.2 | 5232.1 ± 110.9 | 5095.4 ± 220.6 | 1.03 ± 0.02 | **1.05** ± 0.05 | 1.03 | 1.03 | 1.04 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
+| HRR_G_F_SAMECENTER | 5290.4 ± 86.2 | 5140.9 ± 117.2 | 5070.5 ± 154.2 | 1.03 ± 0.03 | **1.04** ± 0.04 | 1.01 | 1.03 | 1.03 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
+| HRR_H_D_SAMECENTER | 4450.1 ± 54.3 | 4266.5 ± 101.3 | 4073.9 ± 132.1 | 1.04 ± 0.03 | **1.09** ± 0.04 | 1.04 | 1.04 | 1.07 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
+| HRR_I_P_SAMECENTER | 2721.3 ± 83.9 | 2660.3 ± 68.7 | 2320.3 ± 58.2 | 1.02 ± 0.04 | **1.17** ± 0.05 | 1.04 | 1.09 | 1.13 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
+| HRR_P_I_SAMECENTER | 2773.6 ± 79.1 | 2699.5 ± 46.1 | 2378.6 ± 77.0 | 1.03 ± 0.03 | **1.17** ± 0.05 | 1.02 | 1.06 | 1.13 | 2.5e-16 / 2.1e-16 | 1.5e-16 / 2.1e-16 |
+| HRR_D_I_SAMECENTER | 6818.2 ± 102.9 | 6741.2 ± 187.1 | 6145.5 ± 198.8 | 1.01 ± 0.03 | **1.11** ± 0.04 | 1.03 | 1.08 | 1.10 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
+| HRR_F_H_SAMECENTER | 7487.6 ± 217.3 | 8807.3 ± 424.1 | 7841.5 ± 140.0 | 0.85 ± 0.05 | **0.95** ± 0.03 | 0.92 | 0.96 | 0.94 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
+| HRR_G_G_SAMECENTER | 8386.8 ± 453.4 | 9118.9 ± 465.7 | 8655.7 ± 553.9 | 0.92 ± 0.07 | **0.97** ± 0.08 | 0.98 | 1.02 | 0.96 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
+| HRR_H_F_SAMECENTER | 7503.6 ± 159.1 | 8440.2 ± 266.4 | 8191.3 ± 542.8 | 0.89 ± 0.03 | **0.92** ± 0.06 | 0.95 | 0.99 | 0.90 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
+| HRR_I_D_SAMECENTER | 6731.4 ± 44.0 | 6612.6 ± 208.1 | 6153.9 ± 89.7 | 1.02 ± 0.03 | **1.09** ± 0.02 | 1.04 | 1.10 | 1.08 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
+| HRR_J_P_SAMECENTER | 4215.5 ± 48.5 | 4271.1 ± 160.0 | 3577.6 ± 118.8 | 0.99 ± 0.04 | **1.18** ± 0.04 | 1.08 | 1.15 | 1.14 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
+| HRR_P_J_SAMECENTER | 4324.0 ± 10.7 | 4210.7 ± 183.4 | 3755.3 ± 108.9 | 1.03 ± 0.04 | **1.15** ± 0.03 | 1.08 | 1.18 | 1.13 | 2.0e-16 / 2.7e-16 | 1.4e-16 / 2.6e-16 |
 
 #### GCC 15.2.1, double, nprim = 2
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 19.7 ± 0.3 | 19.4 ± 0.1 | 19.1 ± 0.4 | 1.01 ± 0.02 | **1.03** ± 0.03 | 1.02 | 1.02 | 1.02 | 6.1e-17 / 7.4e-17 | 6.1e-17 / 7.4e-17 |
-| VRR_P_S | 112.0 ± 0.7 | 103.5 ± 0.7 | 103.6 ± 1.0 | 1.08 ± 0.01 | **1.08** ± 0.01 | 1.07 | 1.08 | 1.01 | 1.3e-16 / 9.2e-17 | 1.3e-16 / 9.2e-17 |
-| VRR_S_P | 99.8 ± 9.0 | 93.3 ± 6.9 | 94.4 ± 7.8 | 1.07 ± 0.13 | **1.06** ± 0.13 | 1.06 | 1.07 | 1.00 | 1.3e-16 / 1.9e-16 | 1.3e-16 / 1.9e-16 |
-| VRR_D_S | 151.3 ± 1.5 | 150.1 ± 5.9 | 145.9 ± 2.0 | 1.01 ± 0.04 | **1.04** ± 0.02 | 1.04 | 1.04 | 0.92 | 2.9e-16 / 1.3e-16 | 2.9e-16 / 1.5e-16 |
-| VRR_P_P | 208.7 ± 6.3 | 169.4 ± 2.7 | 174.1 ± 0.9 | 1.23 ± 0.04 | **1.20** ± 0.04 | 1.20 | 1.21 | 1.04 | 1.3e-16 / 2.3e-16 | 1.7e-16 / 2.5e-16 |
-| VRR_S_D | 143.9 ± 17.2 | 138.8 ± 17.1 | 138.8 ± 16.0 | 1.04 ± 0.18 | **1.04** ± 0.17 | 1.05 | 1.05 | 0.93 | 1.8e-16 / 2.0e-16 | 1.8e-16 / 2.0e-16 |
-| VRR_D_P | 610.7 ± 10.0 | 437.4 ± 30.0 | 411.4 ± 24.9 | 1.40 ± 0.10 | **1.48** ± 0.09 | 1.49 | 1.48 | 1.35 | 1.2e-16 / 2.9e-16 | 1.9e-16 / 3.0e-16 |
-| VRR_F_S | 330.1 ± 16.0 | 334.0 ± 15.6 | 292.8 ± 18.2 | 0.99 ± 0.07 | **1.13** ± 0.09 | 1.12 | 1.13 | 1.13 | 2.6e-16 / 1.6e-16 | 2.6e-16 / 1.6e-16 |
-| VRR_P_D | 597.0 ± 7.1 | 431.1 ± 17.9 | 438.4 ± 13.7 | 1.38 ± 0.06 | **1.36** ± 0.05 | 1.39 | 1.36 | 1.28 | 2.1e-16 / 3.0e-16 | 1.2e-16 / 2.6e-16 |
-| VRR_S_F | 313.6 ± 3.4 | 317.9 ± 4.2 | 273.4 ± 1.6 | 0.99 ± 0.02 | **1.15** ± 0.01 | 1.14 | 1.15 | 1.16 | 1.5e-16 / 2.8e-16 | 1.5e-16 / 2.8e-16 |
-| VRR_D_D | 2629.1 ± 163.4 | 1779.0 ± 32.7 | 1155.7 ± 19.0 | 1.48 ± 0.10 | **2.28** ± 0.15 | 1.95 | 2.21 | 2.27 | 1.6e-16 / 3.2e-16 | 1.6e-16 / 3.8e-16 |
-| VRR_F_P | 2068.1 ± 155.5 | 1003.6 ± 17.9 | 783.0 ± 12.9 | 2.06 ± 0.16 | **2.64** ± 0.20 | 2.45 | 2.61 | 2.64 | 1.2e-16 / 3.0e-16 | 1.2e-16 / 3.1e-16 |
-| VRR_G_S | 703.9 ± 4.7 | 730.6 ± 1.8 | 557.5 ± 3.1 | 0.96 ± 0.01 | **1.26** ± 0.01 | 1.28 | 1.26 | 1.23 | 1.3e-16 / 2.0e-16 | 1.8e-16 / 2.4e-16 |
-| VRR_P_F | 1728.9 ± 81.6 | 1061.9 ± 13.7 | 909.1 ± 43.0 | 1.63 ± 0.08 | **1.90** ± 0.13 | 1.64 | 1.89 | 1.92 | 1.7e-16 / 2.7e-16 | 1.5e-16 / 2.9e-16 |
-| VRR_S_G | 719.1 ± 29.3 | 749.5 ± 21.7 | 567.5 ± 23.0 | 0.96 ± 0.05 | **1.27** ± 0.07 | 1.26 | 1.25 | 1.22 | 1.7e-16 / 2.8e-16 | 2.4e-16 / 3.1e-16 |
-| VRR_D_F | 6033.5 ± 181.0 | 4016.8 ± 20.5 | 2834.3 ± 78.9 | 1.50 ± 0.05 | **2.13** ± 0.09 | 1.80 | 2.07 | 2.12 | 1.5e-16 / 4.0e-16 | 1.3e-16 / 7.5e-16 |
-| VRR_F_D | 6380.3 ± 53.5 | 4011.0 ± 94.1 | 2469.0 ± 98.9 | 1.59 ± 0.04 | **2.58** ± 0.11 | 2.05 | 2.60 | 2.61 | 1.9e-16 / 4.0e-16 | 2.8e-16 / 5.8e-16 |
-| VRR_G_P | 5096.7 ± 99.0 | 2727.6 ± 594.0 | 1489.8 ± 13.6 | 1.87 ± 0.41 | **3.42** ± 0.07 | 2.88 | 3.42 | 3.44 | 2.3e-16 / 2.8e-16 | 2.0e-16 / 4.0e-16 |
-| VRR_H_S | 1529.6 ± 32.3 | 1549.5 ± 13.4 | 1062.0 ± 1.6 | 0.99 ± 0.02 | **1.44** ± 0.03 | 1.43 | 1.44 | 1.44 | 2.6e-16 / 2.9e-16 | 1.6e-16 / 3.6e-16 |
-| VRR_P_G | 3993.4 ± 187.4 | 2514.7 ± 49.6 | 2031.1 ± 34.9 | 1.59 ± 0.08 | **1.97** ± 0.10 | 1.80 | 1.96 | 1.96 | 1.5e-16 / 2.9e-16 | 1.1e-16 / 3.8e-16 |
-| VRR_S_H | 1520.8 ± 6.2 | 1513.1 ± 7.4 | 1062.3 ± 6.2 | 1.01 ± 0.01 | **1.43** ± 0.01 | 1.44 | 1.43 | 1.44 | 1.5e-16 / 4.0e-16 | 1.5e-16 / 3.9e-16 |
-| VRR_D_G | 11920.1 ± 261.0 | 7893.2 ± 30.4 | 5900.2 ± 41.6 | 1.51 ± 0.03 | **2.02** ± 0.05 | 1.76 | 1.99 | 2.01 | 1.8e-16 / 5.0e-16 | 1.7e-16 / 8.3e-16 |
-| VRR_F_F | 17387.4 ± 227.4 | 10915.3 ± 81.8 | 5628.9 ± 89.1 | 1.59 ± 0.02 | **3.09** ± 0.06 | 2.39 | 3.08 | 3.10 | 2.1e-16 / 5.4e-16 | 1.4e-16 / 1.0e-15 |
-| VRR_G_D | 15615.3 ± 1288.4 | 7851.9 ± 32.6 | 4286.0 ± 18.7 | 1.99 ± 0.16 | **3.64** ± 0.30 | 2.66 | 3.60 | 3.53 | 1.9e-16 / 4.0e-16 | 1.6e-16 / 7.8e-16 |
-| VRR_H_P | 10069.6 ± 177.5 | 4793.8 ± 153.4 | 3384.5 ± 1336.8 | 2.10 ± 0.08 | **2.98** ± 1.18 | 2.68 | 3.79 | 3.88 | 1.9e-16 / 3.8e-16 | 1.6e-16 / 4.4e-16 |
-| VRR_I_S | 3114.2 ± 144.7 | 2948.9 ± 81.5 | 1714.4 ± 26.9 | 1.06 ± 0.06 | **1.82** ± 0.09 | 1.68 | 1.82 | 1.82 | 2.2e-16 / 2.3e-16 | 1.7e-16 / 3.6e-16 |
-| VRR_P_H | 7732.1 ± 435.9 | 5144.6 ± 75.4 | 3508.3 ± 157.1 | 1.50 ± 0.09 | **2.20** ± 0.16 | 1.79 | 2.20 | 2.20 | 2.0e-16 / 3.8e-16 | 1.6e-16 / 3.1e-16 |
-| VRR_S_I | 3100.2 ± 123.6 | 2973.0 ± 61.5 | 1691.7 ± 2.4 | 1.04 ± 0.05 | **1.83** ± 0.07 | 1.70 | 1.82 | 1.83 | 1.7e-16 / 3.8e-16 | 1.7e-16 / 3.8e-16 |
-| VRR_D_H | 26828.1 ± 92.0 | 12792.0 ± 13.6 | 10212.2 ± 157.8 | 2.10 ± 0.01 | **2.63** ± 0.04 | 2.15 | 2.61 | 2.62 | 1.5e-16 / 5.7e-16 | 1.5e-16 / 5.5e-16 |
-| VRR_F_G | 39234.7 ± 133.8 | 22819.3 ± 233.9 | 10339.1 ± 158.7 | 1.72 ± 0.02 | **3.79** ± 0.06 | 2.89 | 3.80 | 3.81 | 2.1e-16 / 6.7e-16 | 3.5e-16 / 1.2e-15 |
-| VRR_G_F | 47292.1 ± 168.3 | 22301.6 ± 937.2 | 8717.5 ± 274.4 | 2.12 ± 0.09 | **5.42** ± 0.17 | 3.65 | 5.50 | 5.30 | 2.2e-16 / 1.1e-15 | 3.6e-16 / 1.5e-15 |
-| VRR_H_D | 40075.2 ± 135.9 | 12776.7 ± 179.2 | 6621.0 ± 118.9 | 3.14 ± 0.05 | **6.05** ± 0.11 | 4.13 | 5.93 | 5.76 | 1.3e-16 / 8.9e-16 | 2.3e-16 / 8.4e-16 |
-| VRR_I_P | 24884.9 ± 740.9 | 8595.2 ± 35.9 | 4263.4 ± 83.2 | 2.90 ± 0.09 | **5.84** ± 0.21 | 3.94 | 5.81 | 5.78 | 1.6e-16 / 5.3e-16 | 1.3e-16 / 4.4e-16 |
-| VRR_J_S | 5509.7 ± 157.0 | 5456.1 ± 42.0 | 2695.2 ± 20.7 | 1.01 ± 0.03 | **2.04** ± 0.06 | 1.73 | 2.04 | 2.03 | 1.6e-16 / 4.8e-16 | 1.6e-16 / 2.9e-16 |
-| VRR_P_I | 12957.8 ± 200.7 | 8590.7 ± 46.7 | 5368.8 ± 175.4 | 1.51 ± 0.02 | **2.41** ± 0.09 | 1.94 | 2.43 | 2.42 | 2.2e-16 / 5.7e-16 | 1.5e-16 / 4.2e-16 |
-| VRR_S_J | 5533.6 ± 79.2 | 5551.3 ± 113.1 | 2709.0 ± 27.6 | 1.00 ± 0.02 | **2.04** ± 0.04 | 1.75 | 2.04 | 2.03 | 1.5e-16 / 5.5e-16 | 1.6e-16 / 3.9e-16 |
-| VRR_D_I | 49787.5 ± 302.7 | 19881.1 ± 138.5 | 14572.7 ± 403.4 | 2.50 ± 0.02 | **3.42** ± 0.10 | 2.69 | 3.37 | 3.14 | 2.1e-16 / 5.2e-16 | 2.1e-16 / 4.6e-16 |
-| VRR_F_H | 76645.0 ± 106.5 | 36239.5 ± 26.0 | 21043.2 ± 279.4 | 2.11 ± 0.00 | **3.64** ± 0.05 | 3.05 | 3.02 | 3.62 | 4.1e-16 / 6.4e-16 | 2.1e-16 / 1.2e-15 |
-| VRR_G_G | 100091.8 ± 15796.5 | 55399.1 ± 88.4 | 17799.5 ± 178.8 | 1.81 ± 0.29 | **5.62** ± 0.89 | 4.06 | 5.87 | 5.55 | 2.1e-16 / 9.0e-16 | 1.6e-16 / 2.3e-15 |
-| VRR_H_F | 87843.6 ± 484.0 | 36630.9 ± 173.8 | 13006.8 ± 205.6 | 2.40 ± 0.02 | **6.75** ± 0.11 | 4.13 | 5.27 | 6.75 | 3.1e-16 / 1.4e-15 | 2.5e-16 / 2.0e-15 |
-| VRR_I_D | 80656.3 ± 9531.2 | 20261.6 ± 108.8 | 9358.2 ± 198.5 | 3.98 ± 0.47 | **8.62** ± 1.03 | 4.84 | 8.53 | 8.60 | 2.2e-16 / 1.1e-15 | 2.9e-16 / 1.0e-15 |
-| VRR_J_P | 41452.8 ± 361.7 | 14170.2 ± 663.4 | 6661.8 ± 814.0 | 2.93 ± 0.14 | **6.22** ± 0.76 | 4.01 | 5.88 | 6.00 | 2.3e-16 / 6.6e-16 | 1.6e-16 / 7.2e-16 |
-| VRR_K_S | 8961.7 ± 267.7 | 9261.5 ± 671.4 | 4366.6 ± 236.7 | 0.97 ± 0.08 | **2.05** ± 0.13 | 1.77 | 2.16 | 2.15 | 1.9e-16 / 3.9e-16 | 1.9e-16 / 3.3e-16 |
-| VRR_P_J | 27197.7 ± 150.2 | 13628.6 ± 69.4 | 7718.1 ± 282.7 | 2.00 ± 0.01 | **3.52** ± 0.13 | 2.73 | 2.97 | 3.51 | 2.7e-16 / 5.9e-16 | 2.3e-16 / 4.1e-16 |
-| VRR_S_K | 8961.5 ± 322.0 | 8900.3 ± 24.0 | 4126.8 ± 36.6 | 1.01 ± 0.04 | **2.17** ± 0.08 | 1.87 | 2.07 | 2.18 | 1.8e-16 / 4.4e-16 | 3.2e-16 / 3.6e-16 |
-| VRR_S_S_SAMECENTER | 20.1 ± 0.1 | 20.1 ± 0.7 | 20.1 ± 0.3 | 1.00 ± 0.04 | **1.00** ± 0.02 | 1.00 | 0.97 | 0.99 | 6.1e-17 / 7.4e-17 | 6.1e-17 / 7.4e-17 |
-| VRR_P_S_SAMECENTER | 85.1 ± 10.5 | 84.2 ± 9.8 | 86.4 ± 7.9 | 1.01 ± 0.17 | **0.99** ± 0.15 | 1.00 | 1.01 | 0.99 | 6.2e-17 / 7.1e-17 | 6.2e-17 / 7.1e-17 |
-| VRR_S_P_SAMECENTER | 91.7 ± 1.2 | 90.6 ± 1.5 | 92.5 ± 2.3 | 1.01 ± 0.02 | **0.99** ± 0.03 | 1.01 | 1.01 | 1.00 | 6.2e-17 / 7.1e-17 | 6.2e-17 / 7.1e-17 |
-| VRR_D_S_SAMECENTER | 142.9 ± 2.2 | 149.2 ± 13.4 | 145.5 ± 0.8 | 0.96 ± 0.09 | **0.98** ± 0.02 | 1.00 | 1.00 | 0.94 | 1.3e-16 / 1.5e-16 | 1.3e-16 / 1.5e-16 |
-| VRR_P_P_SAMECENTER | 151.9 ± 13.7 | 152.5 ± 13.5 | 147.1 ± 14.5 | 1.00 ± 0.13 | **1.03** ± 0.14 | 1.00 | 1.00 | 0.90 | 1.3e-16 / 1.5e-16 | 1.3e-16 / 1.5e-16 |
-| VRR_S_D_SAMECENTER | 137.4 ± 12.6 | 136.0 ± 15.3 | 137.5 ± 14.9 | 1.01 ± 0.15 | **1.00** ± 0.14 | 0.99 | 1.00 | 0.95 | 1.3e-16 / 1.5e-16 | 1.3e-16 / 1.5e-16 |
-| VRR_D_P_SAMECENTER | 311.6 ± 18.3 | 317.0 ± 37.2 | 327.5 ± 16.6 | 0.98 ± 0.13 | **0.95** ± 0.07 | 0.96 | 0.94 | 0.90 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
-| VRR_F_S_SAMECENTER | 209.9 ± 16.4 | 203.4 ± 21.0 | 187.8 ± 24.4 | 1.03 ± 0.13 | **1.12** ± 0.17 | 1.08 | 1.08 | 1.04 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
-| VRR_P_D_SAMECENTER | 262.5 ± 7.2 | 275.3 ± 4.0 | 292.0 ± 8.9 | 0.95 ± 0.03 | **0.90** ± 0.04 | 0.93 | 0.94 | 0.80 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
-| VRR_S_F_SAMECENTER | 205.7 ± 13.4 | 195.7 ± 16.1 | 184.4 ± 19.5 | 1.05 ± 0.11 | **1.12** ± 0.14 | 1.08 | 1.08 | 1.03 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
-| VRR_D_D_SAMECENTER | 709.7 ± 64.6 | 696.4 ± 52.4 | 705.0 ± 62.2 | 1.02 ± 0.12 | **1.01** ± 0.13 | 1.02 | 1.01 | 0.94 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
-| VRR_F_P_SAMECENTER | 566.1 ± 70.5 | 551.0 ± 75.6 | 532.2 ± 62.8 | 1.03 ± 0.19 | **1.06** ± 0.18 | 1.06 | 1.05 | 0.94 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
-| VRR_G_S_SAMECENTER | 284.2 ± 22.9 | 277.5 ± 13.6 | 249.8 ± 12.5 | 1.02 ± 0.10 | **1.14** ± 0.11 | 1.04 | 1.04 | 0.82 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
-| VRR_P_F_SAMECENTER | 528.8 ± 59.4 | 526.0 ± 35.6 | 504.0 ± 37.5 | 1.01 ± 0.13 | **1.05** ± 0.14 | 1.06 | 1.06 | 0.95 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
-| VRR_S_G_SAMECENTER | 269.4 ± 29.9 | 263.5 ± 22.5 | 244.0 ± 9.5 | 1.02 ± 0.14 | **1.10** ± 0.13 | 1.04 | 1.04 | 0.81 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
-| VRR_D_F_SAMECENTER | 1882.6 ± 15.5 | 1949.7 ± 56.8 | 1987.4 ± 51.4 | 0.97 ± 0.03 | **0.95** ± 0.03 | 0.97 | 0.95 | 0.96 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
-| VRR_F_D_SAMECENTER | 1892.7 ± 42.4 | 1949.7 ± 44.5 | 1978.1 ± 63.9 | 0.97 ± 0.03 | **0.96** ± 0.04 | 0.99 | 0.98 | 0.96 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
-| VRR_G_P_SAMECENTER | 985.6 ± 31.5 | 999.0 ± 23.3 | 1050.0 ± 63.5 | 0.99 ± 0.04 | **0.94** ± 0.06 | 1.00 | 0.95 | 0.94 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
-| VRR_H_S_SAMECENTER | 456.1 ± 48.4 | 442.5 ± 40.0 | 439.1 ± 36.0 | 1.03 ± 0.14 | **1.04** ± 0.14 | 1.02 | 1.01 | 0.87 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
-| VRR_P_G_SAMECENTER | 1022.3 ± 65.5 | 1046.7 ± 70.2 | 1082.7 ± 53.8 | 0.98 ± 0.09 | **0.94** ± 0.08 | 1.01 | 0.95 | 0.95 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
-| VRR_S_H_SAMECENTER | 457.1 ± 47.8 | 444.8 ± 37.8 | 433.4 ± 33.8 | 1.03 ± 0.14 | **1.05** ± 0.14 | 1.02 | 1.02 | 0.88 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
-| VRR_D_G_SAMECENTER | 4237.5 ± 10.6 | 4190.2 ± 17.5 | 4500.8 ± 58.5 | 1.01 ± 0.00 | **0.94** ± 0.01 | 0.99 | 0.94 | 0.94 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| VRR_F_F_SAMECENTER | 5018.4 ± 19.0 | 5067.3 ± 118.2 | 5584.0 ± 83.4 | 0.99 ± 0.02 | **0.90** ± 0.01 | 0.99 | 0.89 | 0.90 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| VRR_G_D_SAMECENTER | 4210.8 ± 56.1 | 4273.0 ± 30.3 | 4429.9 ± 73.8 | 0.99 ± 0.01 | **0.95** ± 0.02 | 0.98 | 0.94 | 0.95 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| VRR_H_P_SAMECENTER | 2261.7 ± 30.2 | 2310.0 ± 31.4 | 2245.9 ± 37.4 | 0.98 ± 0.02 | **1.01** ± 0.02 | 0.99 | 1.02 | 1.01 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| VRR_I_S_SAMECENTER | 807.3 ± 35.5 | 809.6 ± 31.6 | 750.3 ± 8.4 | 1.00 ± 0.06 | **1.08** ± 0.05 | 1.01 | 1.06 | 1.07 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| VRR_P_H_SAMECENTER | 2276.2 ± 34.3 | 2290.9 ± 24.5 | 2371.2 ± 77.7 | 0.99 ± 0.02 | **0.96** ± 0.03 | 0.98 | 0.97 | 0.95 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| VRR_S_I_SAMECENTER | 784.9 ± 30.9 | 810.3 ± 32.8 | 746.8 ± 10.3 | 0.97 ± 0.05 | **1.05** ± 0.04 | 1.01 | 1.06 | 1.05 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| VRR_D_H_SAMECENTER | 6950.2 ± 62.2 | 7084.1 ± 136.0 | 8505.3 ± 150.9 | 0.98 ± 0.02 | **0.82** ± 0.02 | 0.96 | 0.82 | 0.82 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| VRR_F_G_SAMECENTER | 8999.9 ± 349.6 | 9082.9 ± 279.6 | 9780.6 ± 212.4 | 0.99 ± 0.05 | **0.92** ± 0.04 | 0.97 | 0.92 | 0.92 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| VRR_G_F_SAMECENTER | 8862.0 ± 248.8 | 9270.4 ± 61.6 | 9890.1 ± 193.4 | 0.96 ± 0.03 | **0.90** ± 0.03 | 0.96 | 0.89 | 0.90 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| VRR_H_D_SAMECENTER | 6940.0 ± 190.8 | 7059.6 ± 227.7 | 7755.9 ± 265.1 | 0.98 ± 0.04 | **0.89** ± 0.04 | 0.95 | 0.90 | 0.90 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| VRR_I_P_SAMECENTER | 3955.5 ± 93.2 | 4033.1 ± 77.1 | 3715.0 ± 100.2 | 0.98 ± 0.03 | **1.06** ± 0.04 | 0.98 | 1.07 | 1.06 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| VRR_J_S_SAMECENTER | 1745.3 ± 122.9 | 1733.5 ± 112.5 | 1451.4 ± 129.9 | 1.01 ± 0.10 | **1.20** ± 0.14 | 0.99 | 1.18 | 1.23 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| VRR_P_I_SAMECENTER | 3952.9 ± 103.8 | 3994.2 ± 55.2 | 4121.8 ± 49.5 | 0.99 ± 0.03 | **0.96** ± 0.03 | 1.00 | 0.97 | 0.96 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| VRR_S_J_SAMECENTER | 1771.8 ± 108.8 | 1817.4 ± 114.6 | 1450.4 ± 72.0 | 0.97 ± 0.09 | **1.22** ± 0.10 | 1.00 | 1.15 | 1.18 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| VRR_D_I_SAMECENTER | 11785.0 ± 221.8 | 12248.3 ± 949.5 | 12534.5 ± 73.7 | 0.96 ± 0.08 | **0.94** ± 0.02 | 0.96 | 0.90 | 0.93 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
-| VRR_F_H_SAMECENTER | 15926.3 ± 276.4 | 15986.2 ± 130.9 | 18560.9 ± 270.4 | 1.00 ± 0.02 | **0.86** ± 0.02 | 1.01 | 0.85 | 0.86 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
-| VRR_G_G_SAMECENTER | 16659.2 ± 512.8 | 17024.3 ± 308.2 | 17482.0 ± 82.8 | 0.98 ± 0.03 | **0.95** ± 0.03 | 0.99 | 0.96 | 0.95 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
-| VRR_H_F_SAMECENTER | 15419.5 ± 460.8 | 15456.1 ± 273.8 | 15805.9 ± 285.7 | 1.00 ± 0.03 | **0.98** ± 0.03 | 0.97 | 0.99 | 0.98 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
-| VRR_I_D_SAMECENTER | 11937.4 ± 229.3 | 12163.0 ± 332.9 | 11581.4 ± 115.2 | 0.98 ± 0.03 | **1.03** ± 0.02 | 0.97 | 1.05 | 1.02 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
-| VRR_J_P_SAMECENTER | 6939.8 ± 126.8 | 6908.7 ± 99.0 | 6466.0 ± 101.7 | 1.00 ± 0.02 | **1.07** ± 0.03 | 0.96 | 1.07 | 1.08 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
-| VRR_K_S_SAMECENTER | 3034.6 ± 66.1 | 3026.0 ± 25.5 | 2140.4 ± 82.6 | 1.00 ± 0.02 | **1.42** ± 0.06 | 1.22 | 1.41 | 1.42 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
-| VRR_P_J_SAMECENTER | 6825.5 ± 37.5 | 6730.2 ± 22.7 | 6457.4 ± 124.9 | 1.01 ± 0.01 | **1.06** ± 0.02 | 1.00 | 1.05 | 1.05 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
-| VRR_S_K_SAMECENTER | 3007.2 ± 0.7 | 3006.5 ± 15.2 | 2140.9 ± 43.8 | 1.00 ± 0.01 | **1.40** ± 0.03 | 1.18 | 1.40 | 1.42 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
-| HRR_P_P | 224.1 ± 5.5 | 203.2 ± 4.6 | 207.1 ± 10.1 | 1.10 ± 0.04 | **1.08** ± 0.06 | 1.09 | 1.13 | 1.08 | 2.1e-16 / 2.5e-16 | 2.9e-16 / 2.5e-16 |
-| HRR_D_P | 468.9 ± 3.6 | 460.6 ± 7.6 | 412.1 ± 5.3 | 1.02 ± 0.02 | **1.14** ± 0.02 | 1.07 | 1.06 | 1.15 | 2.3e-16 / 2.7e-16 | 2.3e-16 / 2.3e-16 |
-| HRR_P_D | 477.1 ± 9.9 | 453.1 ± 12.2 | 416.1 ± 15.3 | 1.05 ± 0.04 | **1.15** ± 0.05 | 1.07 | 1.10 | 1.15 | 2.0e-16 / 6.2e-16 | 1.9e-16 / 6.2e-16 |
-| HRR_D_D | 1901.3 ± 65.8 | 1506.2 ± 17.4 | 1005.3 ± 33.2 | 1.26 ± 0.05 | **1.89** ± 0.09 | 1.49 | 1.39 | 1.91 | 1.6e-16 / 6.2e-16 | 1.6e-16 / 6.0e-16 |
-| HRR_F_P | 1255.9 ± 26.9 | 1133.3 ± 7.3 | 816.0 ± 10.8 | 1.11 ± 0.02 | **1.54** ± 0.04 | 1.31 | 1.31 | 1.59 | 1.6e-16 / 3.9e-16 | 1.5e-16 / 4.4e-16 |
-| HRR_P_F | 1255.0 ± 48.0 | 1140.8 ± 19.0 | 826.2 ± 11.3 | 1.10 ± 0.05 | **1.52** ± 0.06 | 1.31 | 1.31 | 1.55 | 2.3e-16 / 4.8e-16 | 2.5e-16 / 5.3e-16 |
-| HRR_D_F | 3475.4 ± 29.5 | 3610.9 ± 6.7 | 2301.1 ± 66.5 | 0.96 ± 0.01 | **1.51** ± 0.05 | 1.14 | 1.16 | 1.51 | 3.0e-16 / 1.1e-15 | 1.7e-16 / 1.0e-15 |
-| HRR_F_D | 3488.9 ± 39.8 | 3543.5 ± 199.1 | 2327.9 ± 80.7 | 0.98 ± 0.06 | **1.50** ± 0.05 | 1.12 | 1.19 | 1.50 | 1.7e-16 / 7.6e-16 | 1.7e-16 / 6.3e-16 |
-| HRR_G_P | 2600.2 ± 54.0 | 2650.6 ± 67.1 | 1655.9 ± 31.9 | 0.98 ± 0.03 | **1.57** ± 0.04 | 1.26 | 1.34 | 1.57 | 2.3e-16 / 6.1e-16 | 2.3e-16 / 4.4e-16 |
-| HRR_P_G | 2571.3 ± 48.3 | 2639.5 ± 16.5 | 1639.9 ± 9.3 | 0.97 ± 0.02 | **1.57** ± 0.03 | 1.26 | 1.31 | 1.57 | 2.2e-16 / 6.8e-16 | 2.2e-16 / 5.8e-16 |
-| HRR_D_G | 6885.4 ± 57.3 | 7110.6 ± 77.4 | 4601.8 ± 20.6 | 0.97 ± 0.01 | **1.50** ± 0.01 | 1.11 | 1.33 | 1.50 | 2.3e-16 / 1.2e-15 | 2.8e-16 / 9.7e-16 |
-| HRR_F_F | 8162.5 ± 90.5 | 8465.9 ± 212.2 | 5257.8 ± 83.5 | 0.96 ± 0.03 | **1.55** ± 0.03 | 1.02 | 1.27 | 1.56 | 1.6e-16 / 1.2e-15 | 1.5e-16 / 1.7e-15 |
-| HRR_G_D | 6820.7 ± 84.0 | 6938.6 ± 74.0 | 4398.6 ± 49.1 | 0.98 ± 0.02 | **1.55** ± 0.03 | 1.14 | 1.36 | 1.55 | 1.6e-16 / 1.1e-15 | 1.6e-16 / 1.1e-15 |
-| HRR_H_P | 4941.8 ± 108.2 | 4887.3 ± 68.2 | 3118.7 ± 243.3 | 1.01 ± 0.03 | **1.58** ± 0.13 | 1.31 | 1.42 | 1.66 | 1.6e-16 / 5.9e-16 | 1.6e-16 / 6.5e-16 |
-| HRR_P_H | 5212.1 ± 158.0 | 5375.4 ± 267.2 | 3014.3 ± 144.4 | 0.97 ± 0.06 | **1.73** ± 0.10 | 1.33 | 1.43 | 1.75 | 4.1e-16 / 5.0e-16 | 2.5e-16 / 5.6e-16 |
-| HRR_D_H | 12044.1 ± 122.7 | 12599.9 ± 196.1 | 7415.5 ± 170.4 | 0.96 ± 0.02 | **1.62** ± 0.04 | 1.13 | 1.32 | 1.60 | 2.1e-16 / 1.2e-15 | 2.1e-16 / 1.5e-15 |
-| HRR_F_G | 18498.2 ± 452.2 | 16473.8 ± 400.0 | 9466.5 ± 204.9 | 1.12 ± 0.04 | **1.95** ± 0.06 | 1.26 | 1.55 | 1.81 | 2.5e-16 / 4.4e-15 | 2.5e-16 / 2.9e-15 |
-| HRR_G_F | 19520.3 ± 573.6 | 15688.2 ± 96.3 | 8870.3 ± 139.9 | 1.24 ± 0.04 | **2.20** ± 0.07 | 1.40 | 1.73 | 2.19 | 2.9e-16 / 2.0e-15 | 2.9e-16 / 1.6e-15 |
-| HRR_H_D | 11921.9 ± 134.9 | 12254.3 ± 148.5 | 7726.3 ± 255.1 | 0.97 ± 0.02 | **1.54** ± 0.05 | 1.10 | 1.30 | 1.55 | 2.0e-16 / 1.3e-15 | 1.9e-16 / 1.1e-15 |
-| HRR_I_P | 8322.0 ± 90.3 | 8499.7 ± 70.9 | 4858.9 ± 178.1 | 0.98 ± 0.01 | **1.71** ± 0.07 | 1.33 | 1.59 | 1.70 | 2.5e-16 / 7.2e-16 | 1.3e-16 / 6.3e-16 |
-| HRR_P_I | 8734.4 ± 168.6 | 9024.3 ± 22.9 | 4704.7 ± 180.7 | 0.97 ± 0.02 | **1.86** ± 0.08 | 1.29 | 1.52 | 1.88 | 2.3e-16 / 7.5e-16 | 1.9e-16 / 4.9e-16 |
-| HRR_D_I | 24383.5 ± 190.5 | 21243.9 ± 388.2 | 11829.0 ± 142.3 | 1.15 ± 0.02 | **2.06** ± 0.03 | 1.39 | 1.66 | 2.05 | 3.1e-16 / 9.4e-16 | 3.3e-16 / 6.7e-16 |
-| HRR_F_H | 30200.9 ± 1232.4 | 25286.2 ± 9.0 | 17916.5 ± 3637.1 | 1.19 ± 0.05 | **1.69** ± 0.35 | 1.38 | 1.68 | 1.91 | 3.5e-16 / 2.5e-15 | 3.1e-16 / 1.9e-15 |
-| HRR_G_G | 33207.3 ± 1088.0 | 31728.7 ± 1723.8 | 18700.9 ± 276.2 | 1.05 ± 0.07 | **1.78** ± 0.06 | 1.35 | 1.69 | 1.66 | 1.7e-16 / 2.3e-15 | 1.7e-16 / 2.4e-15 |
-| HRR_H_F | 30465.5 ± 402.2 | 26911.0 ± 669.9 | 18782.1 ± 4748.1 | 1.13 ± 0.03 | **1.62** ± 0.41 | 1.37 | 1.66 | 1.90 | 2.0e-16 / 2.2e-15 | 2.3e-16 / 2.5e-15 |
-| HRR_I_D | 24550.3 ± 134.2 | 20336.9 ± 347.2 | 11922.0 ± 465.0 | 1.21 ± 0.02 | **2.06** ± 0.08 | 1.43 | 1.70 | 1.91 | 2.1e-16 / 1.1e-15 | 2.1e-16 / 9.2e-16 |
-| HRR_J_P | 13384.2 ± 357.2 | 13377.7 ± 87.5 | 7902.2 ± 147.4 | 1.00 ± 0.03 | **1.69** ± 0.06 | 1.31 | 1.57 | 1.70 | 2.4e-16 / 5.1e-16 | 2.4e-16 / 5.2e-16 |
-| HRR_P_J | 13717.7 ± 64.8 | 14517.1 ± 97.7 | 7323.6 ± 66.4 | 0.94 ± 0.01 | **1.87** ± 0.02 | 1.29 | 1.57 | 1.87 | 2.5e-16 / 6.2e-16 | 3.3e-16 / 5.1e-16 |
-| HRR_P_P_SAMECENTER | 172.4 ± 10.8 | 171.5 ± 13.0 | 176.5 ± 7.8 | 1.01 ± 0.10 | **0.98** ± 0.07 | 0.96 | 0.98 | 0.96 | 1.3e-16 / 1.5e-16 | 1.3e-16 / 1.5e-16 |
-| HRR_D_P_SAMECENTER | 317.3 ± 15.6 | 289.9 ± 15.8 | 253.3 ± 11.0 | 1.09 ± 0.08 | **1.25** ± 0.08 | 1.09 | 1.10 | 1.23 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
-| HRR_P_D_SAMECENTER | 315.8 ± 13.1 | 296.4 ± 11.6 | 256.3 ± 9.1 | 1.07 ± 0.06 | **1.23** ± 0.07 | 1.09 | 1.07 | 1.23 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
-| HRR_D_D_SAMECENTER | 564.4 ± 9.8 | 613.7 ± 38.8 | 507.2 ± 11.5 | 0.92 ± 0.06 | **1.11** ± 0.03 | 0.95 | 0.96 | 1.10 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
-| HRR_F_P_SAMECENTER | 507.6 ± 27.2 | 521.5 ± 54.1 | 423.5 ± 9.0 | 0.97 ± 0.11 | **1.20** ± 0.07 | 0.98 | 1.00 | 1.17 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
-| HRR_P_F_SAMECENTER | 494.0 ± 20.1 | 523.4 ± 4.1 | 452.0 ± 24.2 | 0.94 ± 0.04 | **1.09** ± 0.07 | 0.95 | 0.97 | 1.15 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
-| HRR_D_F_SAMECENTER | 1439.2 ± 43.4 | 1426.4 ± 37.7 | 1325.4 ± 15.7 | 1.01 ± 0.04 | **1.09** ± 0.04 | 0.98 | 0.99 | 1.07 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
-| HRR_F_D_SAMECENTER | 1450.7 ± 48.4 | 1416.5 ± 38.1 | 1315.3 ± 27.9 | 1.02 ± 0.04 | **1.10** ± 0.04 | 1.02 | 1.02 | 1.08 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
-| HRR_G_P_SAMECENTER | 1011.6 ± 99.2 | 1017.5 ± 78.1 | 833.7 ± 29.9 | 0.99 ± 0.12 | **1.21** ± 0.13 | 1.01 | 1.00 | 1.21 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
-| HRR_P_G_SAMECENTER | 993.8 ± 73.2 | 984.6 ± 44.3 | 842.9 ± 8.6 | 1.01 ± 0.09 | **1.18** ± 0.09 | 1.04 | 1.03 | 1.17 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
-| HRR_D_G_SAMECENTER | 2858.0 ± 83.0 | 2799.0 ± 77.0 | 2793.8 ± 51.2 | 1.02 ± 0.04 | **1.02** ± 0.04 | 1.01 | 1.04 | 1.03 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| HRR_F_F_SAMECENTER | 3234.5 ± 43.3 | 3181.8 ± 3.5 | 3205.9 ± 150.7 | 1.02 ± 0.01 | **1.01** ± 0.05 | 1.04 | 1.03 | 1.01 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| HRR_G_D_SAMECENTER | 2777.5 ± 39.6 | 2743.8 ± 34.9 | 2698.2 ± 26.7 | 1.01 ± 0.02 | **1.03** ± 0.02 | 0.99 | 1.02 | 1.04 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| HRR_H_P_SAMECENTER | 1913.6 ± 54.2 | 1883.2 ± 113.6 | 1774.0 ± 52.0 | 1.02 ± 0.07 | **1.08** ± 0.04 | 0.99 | 1.06 | 1.08 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| HRR_P_H_SAMECENTER | 1894.4 ± 21.5 | 1876.4 ± 8.9 | 1836.9 ± 85.0 | 1.01 ± 0.01 | **1.03** ± 0.05 | 1.02 | 1.04 | 1.04 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
-| HRR_D_H_SAMECENTER | 5507.3 ± 103.0 | 5239.2 ± 154.5 | 4861.6 ± 138.9 | 1.05 ± 0.04 | **1.13** ± 0.04 | 1.07 | 1.10 | 1.13 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| HRR_F_G_SAMECENTER | 6341.2 ± 212.7 | 6181.7 ± 213.0 | 5639.9 ± 36.7 | 1.03 ± 0.05 | **1.12** ± 0.04 | 1.03 | 1.05 | 1.12 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| HRR_G_F_SAMECENTER | 6244.3 ± 120.4 | 6191.1 ± 35.0 | 5675.1 ± 96.4 | 1.01 ± 0.02 | **1.10** ± 0.03 | 1.03 | 1.05 | 1.10 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| HRR_H_D_SAMECENTER | 5328.5 ± 114.5 | 5307.4 ± 171.0 | 4721.1 ± 138.8 | 1.00 ± 0.04 | **1.13** ± 0.04 | 1.03 | 1.07 | 1.12 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| HRR_I_P_SAMECENTER | 3587.4 ± 106.0 | 3664.9 ± 108.4 | 3031.6 ± 47.0 | 0.98 ± 0.04 | **1.18** ± 0.04 | 1.00 | 1.07 | 1.17 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| HRR_P_I_SAMECENTER | 3668.4 ± 178.6 | 3668.7 ± 110.4 | 3032.4 ± 131.6 | 1.00 ± 0.06 | **1.21** ± 0.08 | 1.01 | 1.06 | 1.22 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
-| HRR_D_I_SAMECENTER | 8459.2 ± 90.1 | 8393.2 ± 103.5 | 7308.1 ± 158.0 | 1.01 ± 0.02 | **1.16** ± 0.03 | 1.07 | 1.13 | 1.17 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
-| HRR_F_H_SAMECENTER | 9169.1 ± 262.7 | 11093.6 ± 20.2 | 9455.9 ± 684.0 | 0.83 ± 0.02 | **0.97** ± 0.08 | 0.96 | 1.00 | 0.97 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
-| HRR_G_G_SAMECENTER | 9635.9 ± 268.2 | 11165.7 ± 143.2 | 10397.6 ± 708.7 | 0.86 ± 0.03 | **0.93** ± 0.07 | 0.96 | 1.02 | 0.93 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
-| HRR_H_F_SAMECENTER | 9271.7 ± 138.1 | 10071.3 ± 176.7 | 8988.5 ± 87.3 | 0.92 ± 0.02 | **1.03** ± 0.02 | 1.01 | 1.06 | 1.03 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
-| HRR_I_D_SAMECENTER | 8409.1 ± 40.7 | 8359.4 ± 49.4 | 7281.0 ± 55.0 | 1.01 ± 0.01 | **1.15** ± 0.01 | 1.08 | 1.14 | 1.16 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
-| HRR_J_P_SAMECENTER | 5846.6 ± 36.0 | 5960.1 ± 9.8 | 4707.7 ± 95.2 | 0.98 ± 0.01 | **1.24** ± 0.03 | 1.12 | 1.19 | 1.23 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
-| HRR_P_J_SAMECENTER | 5921.7 ± 73.2 | 5915.0 ± 89.6 | 5075.5 ± 272.9 | 1.00 ± 0.02 | **1.17** ± 0.06 | 1.11 | 1.21 | 1.20 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
+| VRR_P_S | 104.1 ± 8.6 | 97.4 ± 7.0 | 99.3 ± 5.9 | 1.07 ± 0.12 | **1.05** ± 0.11 | 1.06 | 1.07 | 1.00 | 1.3e-16 / 9.2e-17 | 1.3e-16 / 9.2e-17 |
+| VRR_S_P | 111.3 ± 1.4 | 103.6 ± 1.2 | 104.2 ± 1.4 | 1.08 ± 0.02 | **1.07** ± 0.02 | 1.05 | 1.07 | 1.00 | 1.3e-16 / 1.9e-16 | 1.3e-16 / 1.9e-16 |
+| VRR_D_S | 140.1 ± 12.8 | 135.1 ± 11.8 | 133.7 ± 12.0 | 1.04 ± 0.13 | **1.05** ± 0.13 | 1.04 | 1.00 | 0.93 | 2.9e-16 / 1.3e-16 | 2.9e-16 / 1.5e-16 |
+| VRR_P_P | 206.9 ± 20.3 | 165.3 ± 13.3 | 166.6 ± 13.8 | 1.25 ± 0.16 | **1.24** ± 0.16 | 1.26 | 1.25 | 1.08 | 1.3e-16 / 2.3e-16 | 1.7e-16 / 2.5e-16 |
+| VRR_S_D | 140.9 ± 13.2 | 138.4 ± 12.7 | 134.8 ± 13.4 | 1.02 ± 0.13 | **1.05** ± 0.14 | 1.04 | 1.03 | 0.91 | 1.8e-16 / 2.0e-16 | 1.8e-16 / 2.0e-16 |
+| VRR_D_P | 612.5 ± 16.0 | 422.3 ± 19.1 | 403.9 ± 18.6 | 1.45 ± 0.08 | **1.52** ± 0.08 | 1.51 | 1.47 | 1.34 | 1.2e-16 / 2.9e-16 | 1.9e-16 / 3.0e-16 |
+| VRR_F_S | 317.6 ± 10.4 | 314.0 ± 3.7 | 273.5 ± 1.9 | 1.01 ± 0.04 | **1.16** ± 0.04 | 1.16 | 1.17 | 1.17 | 2.6e-16 / 1.6e-16 | 2.6e-16 / 1.6e-16 |
+| VRR_P_D | 574.3 ± 33.2 | 425.7 ± 18.2 | 428.9 ± 15.8 | 1.35 ± 0.10 | **1.34** ± 0.09 | 1.35 | 1.34 | 1.29 | 2.1e-16 / 3.0e-16 | 1.2e-16 / 2.6e-16 |
+| VRR_S_F | 310.4 ± 2.1 | 317.1 ± 2.5 | 273.0 ± 1.3 | 0.98 ± 0.01 | **1.14** ± 0.01 | 1.13 | 1.14 | 1.13 | 1.5e-16 / 2.8e-16 | 1.5e-16 / 2.8e-16 |
+| VRR_D_D | 2508.2 ± 113.7 | 1789.8 ± 41.1 | 1177.4 ± 44.5 | 1.40 ± 0.07 | **2.13** ± 0.13 | 1.86 | 2.08 | 2.13 | 1.6e-16 / 3.2e-16 | 1.6e-16 / 3.8e-16 |
+| VRR_F_P | 2058.8 ± 119.8 | 1005.0 ± 10.2 | 791.2 ± 19.2 | 2.05 ± 0.12 | **2.60** ± 0.16 | 2.43 | 2.56 | 2.59 | 1.2e-16 / 3.0e-16 | 1.2e-16 / 3.1e-16 |
+| VRR_G_S | 707.4 ± 14.0 | 739.1 ± 12.3 | 570.1 ± 9.1 | 0.96 ± 0.02 | **1.24** ± 0.03 | 1.27 | 1.24 | 1.22 | 1.3e-16 / 2.0e-16 | 1.8e-16 / 2.4e-16 |
+| VRR_P_F | 1736.8 ± 102.1 | 1039.3 ± 9.4 | 891.3 ± 36.5 | 1.67 ± 0.10 | **1.95** ± 0.14 | 1.67 | 1.92 | 1.95 | 1.7e-16 / 2.7e-16 | 1.5e-16 / 2.9e-16 |
+| VRR_S_G | 705.7 ± 11.2 | 738.6 ± 12.6 | 560.6 ± 5.4 | 0.96 ± 0.02 | **1.26** ± 0.02 | 1.27 | 1.27 | 1.25 | 1.7e-16 / 2.8e-16 | 2.4e-16 / 3.1e-16 |
+| VRR_D_F | 6022.6 ± 73.8 | 4041.2 ± 82.5 | 2889.8 ± 30.7 | 1.49 ± 0.04 | **2.08** ± 0.03 | 1.79 | 2.00 | 2.06 | 1.5e-16 / 4.0e-16 | 1.3e-16 / 7.5e-16 |
+| VRR_F_D | 6416.4 ± 176.0 | 4128.0 ± 212.2 | 2399.1 ± 90.7 | 1.55 ± 0.09 | **2.67** ± 0.12 | 2.08 | 2.64 | 2.68 | 1.9e-16 / 4.0e-16 | 2.8e-16 / 5.8e-16 |
+| VRR_G_P | 5115.8 ± 68.7 | 2370.0 ± 62.9 | 1480.2 ± 16.5 | 2.16 ± 0.06 | **3.46** ± 0.06 | 2.89 | 3.40 | 3.45 | 2.3e-16 / 2.8e-16 | 2.0e-16 / 4.0e-16 |
+| VRR_H_S | 1518.1 ± 14.7 | 1554.6 ± 15.7 | 1079.5 ± 29.8 | 0.98 ± 0.01 | **1.41** ± 0.04 | 1.41 | 1.40 | 1.37 | 2.6e-16 / 2.9e-16 | 1.6e-16 / 3.6e-16 |
+| VRR_P_G | 3983.3 ± 116.8 | 2475.5 ± 31.1 | 2001.9 ± 57.5 | 1.61 ± 0.05 | **1.99** ± 0.08 | 1.80 | 1.97 | 1.98 | 1.5e-16 / 2.9e-16 | 1.1e-16 / 3.8e-16 |
+| VRR_S_H | 1533.6 ± 48.1 | 1538.6 ± 25.3 | 1063.8 ± 10.6 | 1.00 ± 0.04 | **1.44** ± 0.05 | 1.45 | 1.44 | 1.43 | 1.5e-16 / 4.0e-16 | 1.5e-16 / 3.9e-16 |
+| VRR_D_G | 11966.1 ± 301.7 | 7928.6 ± 86.4 | 5972.2 ± 30.0 | 1.51 ± 0.04 | **2.00** ± 0.05 | 1.76 | 1.98 | 2.00 | 1.8e-16 / 5.0e-16 | 1.7e-16 / 8.3e-16 |
+| VRR_F_F | 17257.2 ± 1632.8 | 10927.3 ± 68.5 | 5630.0 ± 37.6 | 1.58 ± 0.15 | **3.07** ± 0.29 | 2.37 | 3.00 | 3.05 | 2.1e-16 / 5.4e-16 | 1.4e-16 / 1.0e-15 |
+| VRR_G_D | 15107.7 ± 915.8 | 7946.7 ± 282.2 | 4249.5 ± 53.0 | 1.90 ± 0.13 | **3.56** ± 0.22 | 2.50 | 3.46 | 3.54 | 1.9e-16 / 4.0e-16 | 1.6e-16 / 7.8e-16 |
+| VRR_H_P | 9930.3 ± 200.2 | 4663.6 ± 63.2 | 2572.0 ± 81.7 | 2.13 ± 0.05 | **3.86** ± 0.15 | 2.73 | 3.75 | 3.87 | 1.9e-16 / 3.8e-16 | 1.6e-16 / 4.4e-16 |
+| VRR_I_S | 3065.4 ± 68.6 | 2981.0 ± 54.1 | 1705.8 ± 19.8 | 1.03 ± 0.03 | **1.80** ± 0.05 | 1.64 | 1.79 | 1.80 | 2.2e-16 / 2.3e-16 | 1.7e-16 / 3.6e-16 |
+| VRR_P_H | 7357.3 ± 179.3 | 4860.7 ± 42.5 | 3508.1 ± 140.8 | 1.51 ± 0.04 | **2.10** ± 0.10 | 1.74 | 2.05 | 2.10 | 2.0e-16 / 3.8e-16 | 1.6e-16 / 3.1e-16 |
+| VRR_S_I | 3081.1 ± 64.8 | 3698.3 ± 1612.8 | 1713.8 ± 31.0 | 0.83 ± 0.36 | **1.80** ± 0.05 | 1.64 | 1.78 | 1.80 | 1.7e-16 / 3.8e-16 | 1.7e-16 / 3.8e-16 |
+| VRR_D_H | 27167.5 ± 490.9 | 13062.4 ± 421.3 | 10451.7 ± 759.2 | 2.08 ± 0.08 | **2.60** ± 0.19 | 2.18 | 2.66 | 2.68 | 1.5e-16 / 5.7e-16 | 1.5e-16 / 5.5e-16 |
+| VRR_F_G | 39308.8 ± 200.5 | 22802.0 ± 86.9 | 10538.0 ± 520.4 | 1.72 ± 0.01 | **3.73** ± 0.19 | 2.93 | 3.79 | 3.80 | 2.1e-16 / 6.7e-16 | 3.5e-16 / 1.2e-15 |
+| VRR_G_F | 48596.7 ± 2987.9 | 22694.1 ± 942.0 | 8620.5 ± 79.2 | 2.14 ± 0.16 | **5.64** ± 0.35 | 3.69 | 5.48 | 4.97 | 2.2e-16 / 1.1e-15 | 3.6e-16 / 1.5e-15 |
+| VRR_H_D | 40384.4 ± 498.1 | 13148.7 ± 473.5 | 6545.0 ± 85.3 | 3.07 ± 0.12 | **6.17** ± 0.11 | 4.10 | 6.10 | 6.08 | 1.3e-16 / 8.9e-16 | 2.3e-16 / 8.4e-16 |
+| VRR_I_P | 24484.3 ± 260.4 | 8602.7 ± 62.3 | 4294.9 ± 67.0 | 2.85 ± 0.04 | **5.70** ± 0.11 | 3.88 | 5.74 | 5.75 | 1.6e-16 / 5.3e-16 | 1.3e-16 / 4.4e-16 |
+| VRR_J_S | 5589.9 ± 96.6 | 5485.1 ± 68.4 | 2724.6 ± 42.3 | 1.02 ± 0.02 | **2.05** ± 0.05 | 1.74 | 2.03 | 2.05 | 1.6e-16 / 4.8e-16 | 1.6e-16 / 2.9e-16 |
+| VRR_P_I | 12823.7 ± 354.5 | 8537.2 ± 79.2 | 5291.2 ± 115.7 | 1.50 ± 0.04 | **2.42** ± 0.09 | 1.94 | 2.40 | 2.41 | 2.2e-16 / 5.7e-16 | 1.5e-16 / 4.2e-16 |
+| VRR_S_J | 5657.8 ± 105.9 | 5485.0 ± 45.5 | 2733.5 ± 36.6 | 1.03 ± 0.02 | **2.07** ± 0.05 | 1.80 | 2.09 | 2.09 | 1.5e-16 / 5.5e-16 | 1.6e-16 / 3.9e-16 |
+| VRR_D_I | 50161.2 ± 716.1 | 20586.3 ± 809.1 | 15210.8 ± 937.8 | 2.44 ± 0.10 | **3.30** ± 0.21 | 2.70 | 3.36 | 3.23 | 2.1e-16 / 5.2e-16 | 2.1e-16 / 4.6e-16 |
+| VRR_F_H | 76697.7 ± 131.2 | 36362.7 ± 205.2 | 21795.1 ± 1563.8 | 2.11 ± 0.01 | **3.52** ± 0.25 | 2.88 | 3.67 | 3.61 | 4.1e-16 / 6.4e-16 | 2.1e-16 / 1.2e-15 |
+| VRR_G_G | 90737.8 ± 592.8 | 60792.9 ± 12041.4 | 20476.6 ± 5712.2 | 1.49 ± 0.30 | **4.43** ± 1.24 | 3.77 | 5.12 | 5.03 | 2.1e-16 / 9.0e-16 | 1.6e-16 / 2.3e-15 |
+| VRR_H_F | 87923.1 ± 550.1 | 41787.8 ± 11078.9 | 13085.5 ± 254.3 | 2.10 ± 0.56 | **6.72** ± 0.14 | 4.13 | 6.61 | 6.71 | 3.1e-16 / 1.4e-15 | 2.5e-16 / 2.0e-15 |
+| VRR_I_D | 75844.5 ± 790.2 | 20562.2 ± 546.9 | 9316.8 ± 185.9 | 3.69 ± 0.11 | **8.14** ± 0.18 | 4.78 | 7.64 | 7.94 | 2.2e-16 / 1.1e-15 | 2.9e-16 / 1.0e-15 |
+| VRR_J_P | 41081.2 ± 119.8 | 14074.2 ± 235.8 | 6461.8 ± 476.1 | 2.92 ± 0.05 | **6.36** ± 0.47 | 4.21 | 6.44 | 6.45 | 2.3e-16 / 6.6e-16 | 1.6e-16 / 7.2e-16 |
+| VRR_K_S | 9007.0 ± 272.0 | 9042.2 ± 139.1 | 4285.9 ± 351.1 | 1.00 ± 0.03 | **2.10** ± 0.18 | 1.89 | 2.18 | 2.19 | 1.9e-16 / 3.9e-16 | 1.9e-16 / 3.3e-16 |
+| VRR_P_J | 27543.9 ± 535.8 | 13725.2 ± 55.5 | 8111.1 ± 771.6 | 2.01 ± 0.04 | **3.40** ± 0.33 | 2.74 | 3.54 | 3.43 | 2.7e-16 / 5.9e-16 | 2.3e-16 / 4.1e-16 |
+| VRR_S_K | 8953.9 ± 371.9 | 8952.9 ± 115.7 | 4118.4 ± 24.0 | 1.00 ± 0.04 | **2.17** ± 0.09 | 1.87 | 2.17 | 2.17 | 1.8e-16 / 4.4e-16 | 3.2e-16 / 3.6e-16 |
+| VRR_P_S_SAMECENTER | 87.7 ± 7.9 | 88.1 ± 7.5 | 89.9 ± 6.8 | 1.00 ± 0.12 | **0.98** ± 0.11 | 1.00 | 1.00 | 0.97 | 6.2e-17 / 7.1e-17 | 6.2e-17 / 7.1e-17 |
+| VRR_S_P_SAMECENTER | 88.4 ± 8.1 | 88.9 ± 5.9 | 88.8 ± 7.3 | 0.99 ± 0.11 | **1.00** ± 0.12 | 1.00 | 1.00 | 1.00 | 6.2e-17 / 7.1e-17 | 6.2e-17 / 7.1e-17 |
+| VRR_D_S_SAMECENTER | 134.8 ± 13.3 | 133.3 ± 12.2 | 133.7 ± 10.6 | 1.01 ± 0.14 | **1.01** ± 0.13 | 1.01 | 1.00 | 0.96 | 1.3e-16 / 1.5e-16 | 1.3e-16 / 1.5e-16 |
+| VRR_P_P_SAMECENTER | 155.6 ± 13.2 | 163.2 ± 22.0 | 153.5 ± 11.7 | 0.95 ± 0.15 | **1.01** ± 0.12 | 0.99 | 0.99 | 0.90 | 1.3e-16 / 1.5e-16 | 1.3e-16 / 1.5e-16 |
+| VRR_S_D_SAMECENTER | 138.0 ± 10.7 | 139.4 ± 11.0 | 138.1 ± 11.7 | 0.99 ± 0.11 | **1.00** ± 0.12 | 0.99 | 0.99 | 0.98 | 1.3e-16 / 1.5e-16 | 1.3e-16 / 1.5e-16 |
+| VRR_D_P_SAMECENTER | 263.0 ± 21.6 | 272.2 ± 28.0 | 307.3 ± 49.3 | 0.97 ± 0.13 | **0.86** ± 0.15 | 0.90 | 0.90 | 0.80 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
+| VRR_F_S_SAMECENTER | 215.9 ± 8.4 | 208.2 ± 11.0 | 201.6 ± 13.7 | 1.04 ± 0.07 | **1.07** ± 0.08 | 1.06 | 1.06 | 1.00 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
+| VRR_P_D_SAMECENTER | 255.6 ± 15.6 | 272.9 ± 14.8 | 291.9 ± 14.8 | 0.94 ± 0.08 | **0.88** ± 0.07 | 0.88 | 0.88 | 0.76 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
+| VRR_S_F_SAMECENTER | 197.8 ± 9.7 | 193.0 ± 12.3 | 180.5 ± 6.9 | 1.02 ± 0.08 | **1.10** ± 0.07 | 1.06 | 1.06 | 1.01 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
+| VRR_D_D_SAMECENTER | 664.7 ± 25.8 | 661.3 ± 27.9 | 684.1 ± 29.0 | 1.01 ± 0.06 | **0.97** ± 0.06 | 1.00 | 0.98 | 0.90 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
+| VRR_F_P_SAMECENTER | 525.1 ± 30.7 | 511.8 ± 15.7 | 511.4 ± 28.4 | 1.03 ± 0.07 | **1.03** ± 0.08 | 1.06 | 1.04 | 0.92 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
+| VRR_G_S_SAMECENTER | 275.9 ± 27.3 | 271.1 ± 16.6 | 259.0 ± 21.8 | 1.02 ± 0.12 | **1.07** ± 0.14 | 1.04 | 1.03 | 0.79 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
+| VRR_P_F_SAMECENTER | 573.1 ± 56.3 | 577.3 ± 69.4 | 550.0 ± 57.8 | 0.99 ± 0.15 | **1.04** ± 0.15 | 1.03 | 1.05 | 0.94 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
+| VRR_S_G_SAMECENTER | 281.0 ± 20.2 | 281.5 ± 28.6 | 264.5 ± 17.3 | 1.00 ± 0.12 | **1.06** ± 0.10 | 1.03 | 0.95 | 0.80 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
+| VRR_D_F_SAMECENTER | 1897.9 ± 27.4 | 1917.4 ± 21.8 | 1968.1 ± 58.5 | 0.99 ± 0.02 | **0.96** ± 0.03 | 0.98 | 0.96 | 0.96 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
+| VRR_F_D_SAMECENTER | 1882.5 ± 26.4 | 1906.7 ± 27.8 | 1954.4 ± 84.7 | 0.99 ± 0.02 | **0.96** ± 0.04 | 0.98 | 0.98 | 0.96 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
+| VRR_G_P_SAMECENTER | 1039.6 ± 31.3 | 1045.2 ± 40.9 | 1080.7 ± 52.9 | 0.99 ± 0.05 | **0.96** ± 0.06 | 1.01 | 0.98 | 0.96 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
+| VRR_H_S_SAMECENTER | 462.2 ± 56.2 | 452.3 ± 59.6 | 438.8 ± 30.1 | 1.02 ± 0.18 | **1.05** ± 0.15 | 1.02 | 1.00 | 0.88 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
+| VRR_P_G_SAMECENTER | 975.4 ± 37.8 | 998.9 ± 51.8 | 1049.0 ± 77.0 | 0.98 ± 0.06 | **0.93** ± 0.08 | 0.99 | 0.93 | 0.93 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
+| VRR_S_H_SAMECENTER | 457.9 ± 45.3 | 440.7 ± 33.0 | 425.6 ± 32.8 | 1.04 ± 0.13 | **1.08** ± 0.14 | 1.05 | 1.03 | 0.89 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
+| VRR_D_G_SAMECENTER | 4264.6 ± 44.6 | 4212.1 ± 55.8 | 4486.6 ± 28.8 | 1.01 ± 0.02 | **0.95** ± 0.01 | 0.99 | 0.94 | 0.95 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| VRR_F_F_SAMECENTER | 5083.6 ± 23.2 | 5105.6 ± 69.5 | 5564.3 ± 111.3 | 1.00 ± 0.01 | **0.91** ± 0.02 | 1.00 | 0.91 | 0.91 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| VRR_G_D_SAMECENTER | 4292.6 ± 64.3 | 4311.6 ± 41.6 | 4490.0 ± 44.3 | 1.00 ± 0.02 | **0.96** ± 0.02 | 1.01 | 0.95 | 0.96 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| VRR_H_P_SAMECENTER | 2286.6 ± 85.7 | 2301.6 ± 23.3 | 2238.5 ± 61.6 | 0.99 ± 0.04 | **1.02** ± 0.05 | 1.01 | 1.03 | 1.02 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| VRR_I_S_SAMECENTER | 810.3 ± 40.6 | 836.1 ± 31.2 | 761.0 ± 33.7 | 0.97 ± 0.06 | **1.06** ± 0.07 | 0.99 | 1.03 | 1.06 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| VRR_P_H_SAMECENTER | 2285.1 ± 45.0 | 2315.2 ± 40.3 | 2329.3 ± 40.0 | 0.99 ± 0.03 | **0.98** ± 0.03 | 0.99 | 0.97 | 0.98 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| VRR_S_I_SAMECENTER | 790.7 ± 20.9 | 796.9 ± 24.7 | 740.7 ± 35.3 | 0.99 ± 0.04 | **1.07** ± 0.06 | 1.02 | 1.06 | 1.06 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| VRR_D_H_SAMECENTER | 6940.2 ± 172.8 | 7091.2 ± 71.2 | 8480.4 ± 163.4 | 0.98 ± 0.03 | **0.82** ± 0.03 | 0.97 | 0.82 | 0.82 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| VRR_F_G_SAMECENTER | 9091.4 ± 132.2 | 9246.1 ± 294.4 | 9886.2 ± 298.1 | 0.98 ± 0.03 | **0.92** ± 0.03 | 0.96 | 0.92 | 0.92 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| VRR_G_F_SAMECENTER | 8926.7 ± 145.6 | 9208.9 ± 110.8 | 9885.3 ± 135.4 | 0.97 ± 0.02 | **0.90** ± 0.02 | 0.97 | 0.90 | 0.90 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| VRR_H_D_SAMECENTER | 6991.8 ± 206.7 | 7166.5 ± 145.4 | 7787.4 ± 162.6 | 0.98 ± 0.03 | **0.90** ± 0.03 | 0.95 | 0.90 | 0.90 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| VRR_I_P_SAMECENTER | 3987.7 ± 49.4 | 4041.4 ± 31.7 | 3757.0 ± 59.5 | 0.99 ± 0.01 | **1.06** ± 0.02 | 1.00 | 1.07 | 1.06 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| VRR_J_S_SAMECENTER | 1730.0 ± 126.8 | 1754.0 ± 80.6 | 1430.9 ± 60.3 | 0.99 ± 0.09 | **1.21** ± 0.10 | 0.96 | 1.16 | 1.21 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| VRR_P_I_SAMECENTER | 3920.5 ± 37.6 | 3945.5 ± 45.2 | 4079.7 ± 74.7 | 0.99 ± 0.01 | **0.96** ± 0.02 | 0.99 | 0.96 | 0.96 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| VRR_S_J_SAMECENTER | 1743.0 ± 160.4 | 1773.8 ± 90.8 | 1477.4 ± 145.0 | 0.98 ± 0.10 | **1.18** ± 0.16 | 0.99 | 1.19 | 1.21 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| VRR_D_I_SAMECENTER | 11810.6 ± 481.2 | 11899.8 ± 251.9 | 12305.2 ± 70.9 | 0.99 ± 0.05 | **0.96** ± 0.04 | 0.98 | 0.95 | 0.96 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
+| VRR_F_H_SAMECENTER | 15863.4 ± 416.3 | 15753.7 ± 240.5 | 18775.3 ± 379.6 | 1.01 ± 0.03 | **0.84** ± 0.03 | 1.00 | 0.85 | 0.85 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
+| VRR_G_G_SAMECENTER | 16558.5 ± 297.0 | 16730.9 ± 249.9 | 17537.3 ± 250.3 | 0.99 ± 0.02 | **0.94** ± 0.02 | 1.00 | 0.93 | 0.93 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
+| VRR_H_F_SAMECENTER | 15399.5 ± 233.7 | 15469.0 ± 207.9 | 15550.8 ± 179.5 | 1.00 ± 0.02 | **0.99** ± 0.02 | 0.97 | 0.99 | 0.99 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
+| VRR_I_D_SAMECENTER | 11670.3 ± 125.5 | 12075.4 ± 251.8 | 11375.3 ± 226.4 | 0.97 ± 0.02 | **1.03** ± 0.02 | 0.97 | 1.01 | 1.03 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
+| VRR_J_P_SAMECENTER | 7033.6 ± 112.3 | 7080.4 ± 133.6 | 6597.0 ± 393.0 | 0.99 ± 0.02 | **1.07** ± 0.07 | 0.98 | 1.09 | 1.07 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
+| VRR_K_S_SAMECENTER | 3005.0 ± 19.5 | 3034.9 ± 54.0 | 2110.3 ± 34.3 | 0.99 ± 0.02 | **1.42** ± 0.02 | 1.20 | 1.40 | 1.42 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
+| VRR_P_J_SAMECENTER | 6773.7 ± 147.5 | 6758.0 ± 96.9 | 6470.5 ± 81.2 | 1.00 ± 0.03 | **1.05** ± 0.03 | 1.00 | 1.04 | 1.05 | 1.8e-16 / 4.0e-16 | 1.6e-16 / 5.6e-16 |
+| VRR_S_K_SAMECENTER | 2995.4 ± 91.8 | 3028.1 ± 112.1 | 2121.7 ± 46.2 | 0.99 ± 0.05 | **1.41** ± 0.05 | 1.22 | 1.40 | 1.40 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
+| HRR_P_P | 225.6 ± 14.6 | 201.3 ± 11.3 | 207.9 ± 11.4 | 1.12 ± 0.10 | **1.08** ± 0.09 | 1.15 | 1.14 | 1.07 | 2.1e-16 / 2.5e-16 | 2.9e-16 / 2.5e-16 |
+| HRR_D_P | 469.9 ± 16.3 | 466.7 ± 9.4 | 409.7 ± 5.1 | 1.01 ± 0.04 | **1.15** ± 0.04 | 1.07 | 1.06 | 1.12 | 2.3e-16 / 2.7e-16 | 2.3e-16 / 2.3e-16 |
+| HRR_P_D | 475.4 ± 14.0 | 446.7 ± 3.3 | 424.7 ± 10.9 | 1.06 ± 0.03 | **1.12** ± 0.04 | 1.11 | 1.10 | 1.14 | 2.0e-16 / 6.2e-16 | 1.9e-16 / 6.2e-16 |
+| HRR_D_D | 1925.0 ± 27.6 | 1508.3 ± 31.8 | 1076.4 ± 73.6 | 1.28 ± 0.03 | **1.79** ± 0.13 | 1.48 | 1.43 | 1.79 | 1.6e-16 / 6.2e-16 | 1.6e-16 / 6.0e-16 |
+| HRR_F_P | 1255.8 ± 57.2 | 1115.6 ± 6.2 | 824.6 ± 15.0 | 1.13 ± 0.05 | **1.52** ± 0.07 | 1.31 | 1.29 | 1.52 | 1.6e-16 / 3.9e-16 | 1.5e-16 / 4.4e-16 |
+| HRR_P_F | 1206.9 ± 19.8 | 1128.9 ± 27.8 | 833.0 ± 28.4 | 1.07 ± 0.03 | **1.45** ± 0.05 | 1.28 | 1.26 | 1.45 | 2.3e-16 / 4.8e-16 | 2.5e-16 / 5.3e-16 |
+| HRR_D_F | 3508.1 ± 123.6 | 3607.0 ± 70.8 | 2355.7 ± 89.9 | 0.97 ± 0.04 | **1.49** ± 0.08 | 1.15 | 1.18 | 1.44 | 3.0e-16 / 1.1e-15 | 1.7e-16 / 1.0e-15 |
+| HRR_F_D | 3558.9 ± 82.2 | 3541.2 ± 49.5 | 2282.5 ± 81.7 | 1.00 ± 0.03 | **1.56** ± 0.07 | 1.17 | 1.20 | 1.55 | 1.7e-16 / 7.6e-16 | 1.7e-16 / 6.3e-16 |
+| HRR_G_P | 2586.2 ± 72.9 | 2635.6 ± 39.7 | 1621.1 ± 34.0 | 0.98 ± 0.03 | **1.60** ± 0.06 | 1.27 | 1.34 | 1.59 | 2.3e-16 / 6.1e-16 | 2.3e-16 / 4.4e-16 |
+| HRR_P_G | 2574.9 ± 61.6 | 2659.6 ± 30.3 | 1689.1 ± 75.9 | 0.97 ± 0.03 | **1.52** ± 0.08 | 1.25 | 1.31 | 1.52 | 2.2e-16 / 6.8e-16 | 2.2e-16 / 5.8e-16 |
+| HRR_D_G | 6855.5 ± 65.0 | 7078.6 ± 43.5 | 4549.5 ± 74.8 | 0.97 ± 0.01 | **1.51** ± 0.03 | 1.11 | 1.34 | 1.51 | 2.3e-16 / 1.2e-15 | 2.8e-16 / 9.7e-16 |
+| HRR_F_F | 8208.0 ± 95.4 | 8639.2 ± 232.7 | 5221.8 ± 185.0 | 0.95 ± 0.03 | **1.57** ± 0.06 | 1.02 | 1.27 | 1.57 | 1.6e-16 / 1.2e-15 | 1.5e-16 / 1.7e-15 |
+| HRR_G_D | 6797.3 ± 77.4 | 6893.0 ± 126.2 | 4567.7 ± 399.9 | 0.99 ± 0.02 | **1.49** ± 0.13 | 1.15 | 1.35 | 1.53 | 1.6e-16 / 1.1e-15 | 1.6e-16 / 1.1e-15 |
+| HRR_H_P | 4929.1 ± 79.2 | 4866.2 ± 78.7 | 3023.1 ± 59.7 | 1.01 ± 0.02 | **1.63** ± 0.04 | 1.31 | 1.40 | 1.63 | 1.6e-16 / 5.9e-16 | 1.6e-16 / 6.5e-16 |
+| HRR_P_H | 5029.8 ± 40.6 | 5076.0 ± 41.0 | 3025.7 ± 96.7 | 0.99 ± 0.01 | **1.66** ± 0.05 | 1.30 | 1.38 | 1.65 | 4.1e-16 / 5.0e-16 | 2.5e-16 / 5.6e-16 |
+| HRR_D_H | 12160.2 ± 339.6 | 12651.3 ± 479.4 | 7357.0 ± 171.1 | 0.96 ± 0.05 | **1.65** ± 0.06 | 1.13 | 1.33 | 1.66 | 2.1e-16 / 1.2e-15 | 2.1e-16 / 1.5e-15 |
+| HRR_F_G | 18777.3 ± 862.2 | 16418.7 ± 302.2 | 9641.4 ± 192.5 | 1.14 ± 0.06 | **1.95** ± 0.10 | 1.30 | 1.57 | 1.84 | 2.5e-16 / 4.4e-15 | 2.5e-16 / 2.9e-15 |
+| HRR_G_F | 19454.7 ± 385.0 | 15848.5 ± 252.2 | 8752.0 ± 122.8 | 1.23 ± 0.03 | **2.22** ± 0.05 | 1.37 | 1.70 | 2.20 | 2.9e-16 / 2.0e-15 | 2.9e-16 / 1.6e-15 |
+| HRR_H_D | 12006.5 ± 74.9 | 12319.8 ± 256.0 | 7465.6 ± 197.5 | 0.97 ± 0.02 | **1.61** ± 0.04 | 1.09 | 1.31 | 1.59 | 2.0e-16 / 1.3e-15 | 1.9e-16 / 1.1e-15 |
+| HRR_I_P | 8379.7 ± 75.2 | 8594.0 ± 124.7 | 4847.5 ± 203.0 | 0.98 ± 0.02 | **1.73** ± 0.07 | 1.33 | 1.47 | 1.72 | 2.5e-16 / 7.2e-16 | 1.3e-16 / 6.3e-16 |
+| HRR_P_I | 8960.2 ± 139.2 | 9093.3 ± 116.8 | 4663.4 ± 152.0 | 0.99 ± 0.02 | **1.92** ± 0.07 | 1.32 | 1.53 | 1.94 | 2.3e-16 / 7.5e-16 | 1.9e-16 / 4.9e-16 |
+| HRR_D_I | 24377.7 ± 225.8 | 21437.2 ± 258.7 | 12409.7 ± 800.7 | 1.14 ± 0.02 | **1.96** ± 0.13 | 1.38 | 1.65 | 2.02 | 3.1e-16 / 9.4e-16 | 3.3e-16 / 6.7e-16 |
+| HRR_F_H | 29290.0 ± 602.9 | 25541.1 ± 416.2 | 17007.3 ± 2172.0 | 1.15 ± 0.03 | **1.72** ± 0.22 | 1.34 | 1.63 | 1.84 | 3.5e-16 / 2.5e-15 | 3.1e-16 / 1.9e-15 |
+| HRR_G_G | 32534.8 ± 229.5 | 29654.3 ± 1076.6 | 18740.5 ± 366.0 | 1.10 ± 0.04 | **1.74** ± 0.04 | 1.30 | 1.64 | 1.73 | 1.7e-16 / 2.3e-15 | 1.7e-16 / 2.4e-15 |
+| HRR_H_F | 30520.9 ± 614.7 | 26466.2 ± 608.1 | 17037.0 ± 1418.0 | 1.15 ± 0.04 | **1.79** ± 0.15 | 1.37 | 1.63 | 1.87 | 2.0e-16 / 2.2e-15 | 2.3e-16 / 2.5e-15 |
+| HRR_I_D | 24700.0 ± 248.7 | 20351.0 ± 273.1 | 12224.1 ± 257.6 | 1.21 ± 0.02 | **2.02** ± 0.05 | 1.44 | 1.66 | 2.04 | 2.1e-16 / 1.1e-15 | 2.1e-16 / 9.2e-16 |
+| HRR_J_P | 13396.0 ± 107.7 | 13440.9 ± 198.9 | 7847.9 ± 131.0 | 1.00 ± 0.02 | **1.71** ± 0.03 | 1.28 | 1.55 | 1.70 | 2.4e-16 / 5.1e-16 | 2.4e-16 / 5.2e-16 |
+| HRR_P_J | 13878.7 ± 137.0 | 14757.7 ± 453.4 | 7416.2 ± 105.7 | 0.94 ± 0.03 | **1.87** ± 0.03 | 1.29 | 1.57 | 1.78 | 2.5e-16 / 6.2e-16 | 3.3e-16 / 5.1e-16 |
+| HRR_P_P_SAMECENTER | 178.2 ± 10.7 | 177.6 ± 8.1 | 179.6 ± 8.4 | 1.00 ± 0.08 | **0.99** ± 0.08 | 0.97 | 0.98 | 0.97 | 1.3e-16 / 1.5e-16 | 1.3e-16 / 1.5e-16 |
+| HRR_D_P_SAMECENTER | 318.2 ± 16.1 | 293.7 ± 16.6 | 262.5 ± 13.5 | 1.08 ± 0.08 | **1.21** ± 0.09 | 1.10 | 1.08 | 1.20 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
+| HRR_P_D_SAMECENTER | 310.2 ± 9.2 | 290.7 ± 12.4 | 263.4 ± 8.4 | 1.07 ± 0.06 | **1.18** ± 0.05 | 1.07 | 1.06 | 1.21 | 1.2e-16 / 2.0e-16 | 1.2e-16 / 2.0e-16 |
+| HRR_D_D_SAMECENTER | 568.1 ± 9.3 | 585.7 ± 13.6 | 504.3 ± 14.5 | 0.97 ± 0.03 | **1.13** ± 0.04 | 0.98 | 0.97 | 1.12 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
+| HRR_F_P_SAMECENTER | 497.5 ± 22.1 | 496.9 ± 24.3 | 422.7 ± 12.1 | 1.00 ± 0.07 | **1.18** ± 0.06 | 1.00 | 1.00 | 1.17 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
+| HRR_P_F_SAMECENTER | 487.0 ± 19.0 | 494.0 ± 17.4 | 425.2 ± 10.1 | 0.99 ± 0.05 | **1.15** ± 0.05 | 0.99 | 0.96 | 1.13 | 1.6e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
+| HRR_D_F_SAMECENTER | 1415.8 ± 29.5 | 1394.9 ± 32.7 | 1355.7 ± 42.6 | 1.01 ± 0.03 | **1.04** ± 0.04 | 1.01 | 0.99 | 1.03 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
+| HRR_F_D_SAMECENTER | 1423.3 ± 41.0 | 1402.0 ± 25.8 | 1345.9 ± 49.3 | 1.02 ± 0.03 | **1.06** ± 0.05 | 1.02 | 1.03 | 1.06 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
+| HRR_G_P_SAMECENTER | 993.3 ± 67.3 | 1000.2 ± 52.4 | 905.8 ± 73.4 | 0.99 ± 0.09 | **1.10** ± 0.12 | 0.99 | 0.98 | 1.08 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
+| HRR_P_G_SAMECENTER | 967.0 ± 34.2 | 977.4 ± 37.0 | 865.7 ± 89.4 | 0.99 ± 0.05 | **1.12** ± 0.12 | 1.00 | 0.99 | 1.08 | 1.4e-16 / 2.5e-16 | 1.4e-16 / 2.5e-16 |
+| HRR_D_G_SAMECENTER | 2894.9 ± 69.4 | 2849.4 ± 88.4 | 2846.9 ± 139.0 | 1.02 ± 0.04 | **1.02** ± 0.06 | 1.03 | 1.04 | 1.00 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| HRR_F_F_SAMECENTER | 3282.0 ± 44.4 | 3252.5 ± 98.2 | 3209.5 ± 157.2 | 1.01 ± 0.03 | **1.02** ± 0.05 | 1.03 | 1.02 | 1.01 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| HRR_G_D_SAMECENTER | 2805.5 ± 55.9 | 2769.8 ± 50.3 | 2725.7 ± 134.2 | 1.01 ± 0.03 | **1.03** ± 0.05 | 0.99 | 1.02 | 1.03 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| HRR_H_P_SAMECENTER | 1894.0 ± 34.6 | 1868.8 ± 23.0 | 1754.9 ± 29.3 | 1.01 ± 0.02 | **1.08** ± 0.03 | 0.99 | 1.03 | 1.08 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| HRR_P_H_SAMECENTER | 1922.3 ± 28.2 | 1891.7 ± 28.3 | 1789.2 ± 85.7 | 1.02 ± 0.02 | **1.07** ± 0.05 | 1.00 | 1.03 | 1.07 | 1.3e-16 / 3.1e-16 | 1.6e-16 / 3.5e-16 |
+| HRR_D_H_SAMECENTER | 5357.6 ± 137.4 | 5258.3 ± 65.1 | 4841.5 ± 87.4 | 1.02 ± 0.03 | **1.11** ± 0.03 | 1.03 | 1.08 | 1.11 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| HRR_F_G_SAMECENTER | 6337.1 ± 83.2 | 6160.6 ± 156.7 | 5884.7 ± 250.7 | 1.03 ± 0.03 | **1.08** ± 0.05 | 1.03 | 1.05 | 1.06 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| HRR_G_F_SAMECENTER | 6179.6 ± 50.2 | 6139.4 ± 76.1 | 5769.8 ± 139.8 | 1.01 ± 0.01 | **1.07** ± 0.03 | 1.02 | 1.02 | 1.05 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| HRR_H_D_SAMECENTER | 5345.5 ± 108.0 | 5191.9 ± 125.8 | 4795.3 ± 118.2 | 1.03 ± 0.03 | **1.11** ± 0.04 | 1.04 | 1.06 | 1.11 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| HRR_I_P_SAMECENTER | 3673.5 ± 120.2 | 3621.4 ± 93.1 | 3020.6 ± 73.1 | 1.01 ± 0.04 | **1.22** ± 0.05 | 1.02 | 1.08 | 1.21 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| HRR_P_I_SAMECENTER | 3637.5 ± 105.7 | 3596.9 ± 87.1 | 3047.4 ± 59.7 | 1.01 ± 0.04 | **1.19** ± 0.04 | 1.02 | 1.09 | 1.21 | 2.1e-16 / 3.3e-16 | 2.1e-16 / 2.6e-16 |
+| HRR_D_I_SAMECENTER | 8361.1 ± 56.0 | 8333.6 ± 34.3 | 7224.1 ± 98.2 | 1.00 ± 0.01 | **1.16** ± 0.02 | 1.07 | 1.11 | 1.15 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
+| HRR_F_H_SAMECENTER | 9103.7 ± 287.2 | 10503.2 ± 490.4 | 8943.5 ± 120.8 | 0.87 ± 0.05 | **1.02** ± 0.03 | 0.96 | 0.99 | 1.01 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
+| HRR_G_G_SAMECENTER | 9860.4 ± 420.0 | 11102.4 ± 534.3 | 9808.8 ± 529.0 | 0.89 ± 0.06 | **1.01** ± 0.07 | 0.96 | 1.01 | 0.99 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
+| HRR_H_F_SAMECENTER | 9298.8 ± 358.2 | 10320.9 ± 185.4 | 9434.0 ± 530.1 | 0.90 ± 0.04 | **0.99** ± 0.07 | 1.00 | 1.01 | 0.98 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
+| HRR_I_D_SAMECENTER | 8358.2 ± 100.9 | 8290.4 ± 99.9 | 7379.4 ± 207.2 | 1.01 ± 0.02 | **1.13** ± 0.03 | 1.05 | 1.12 | 1.13 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
+| HRR_J_P_SAMECENTER | 5995.3 ± 377.8 | 6123.0 ± 362.3 | 4738.8 ± 199.1 | 0.98 ± 0.08 | **1.27** ± 0.10 | 1.12 | 1.21 | 1.26 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
+| HRR_P_J_SAMECENTER | 5931.9 ± 70.8 | 5883.5 ± 69.4 | 4920.6 ± 160.1 | 1.01 ± 0.02 | **1.21** ± 0.04 | 1.12 | 1.22 | 1.21 | 1.8e-16 / 4.0e-16 | 3.1e-16 / 6.9e-16 |
 
 #### GCC 15.2.1, double, nprim = 10
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 110.4 ± 9.9 | 111.9 ± 12.1 | 106.4 ± 2.4 | 0.99 ± 0.14 | **1.04** ± 0.10 | 0.96 | 1.06 | 1.06 | 1.7e-16 / 1.7e-16 | 1.7e-16 / 1.7e-16 |
-| VRR_P_S | 1045.1 ± 93.9 | 1036.4 ± 6.0 | 1027.9 ± 10.1 | 1.01 ± 0.09 | **1.02** ± 0.09 | 1.01 | 1.01 | 1.05 | 2.5e-16 / 2.9e-16 | 2.5e-16 / 2.9e-16 |
-| VRR_S_P | 1017.4 ± 34.8 | 1093.7 ± 70.3 | 1087.2 ± 37.2 | 0.93 ± 0.07 | **0.94** ± 0.05 | 0.97 | 0.97 | 1.03 | 2.7e-16 / 2.5e-16 | 2.7e-16 / 2.5e-16 |
-| VRR_D_S | 1683.5 ± 195.3 | 2046.5 ± 162.2 | 1731.8 ± 180.8 | 0.82 ± 0.12 | **0.97** ± 0.15 | 1.00 | 1.02 | 1.12 | 2.2e-16 / 3.7e-16 | 2.2e-16 / 3.7e-16 |
-| VRR_P_P | 2330.2 ± 37.0 | 1782.7 ± 171.1 | 2237.6 ± 282.2 | 1.31 ± 0.13 | **1.04** ± 0.13 | 1.09 | 1.12 | 1.25 | 4.1e-16 / 3.0e-16 | 2.7e-16 / 4.5e-16 |
-| VRR_S_D | 1763.1 ± 188.1 | 1530.0 ± 114.2 | 1571.8 ± 136.7 | 1.15 ± 0.15 | **1.12** ± 0.15 | 1.16 | 1.14 | 1.09 | 3.8e-16 / 2.2e-16 | 3.8e-16 / 2.2e-16 |
-| VRR_D_P | 3776.2 ± 236.6 | 3439.1 ± 390.2 | 3215.3 ± 272.4 | 1.10 ± 0.14 | **1.17** ± 0.12 | 1.13 | 1.13 | 1.13 | 2.1e-16 / 3.4e-16 | 2.1e-16 / 4.1e-16 |
-| VRR_F_S | 2693.2 ± 258.5 | 2741.1 ± 456.2 | 2509.9 ± 406.1 | 0.98 ± 0.19 | **1.07** ± 0.20 | 1.25 | 1.18 | 1.24 | 2.7e-16 / 2.5e-16 | 2.7e-16 / 2.2e-16 |
-| VRR_P_D | 3628.8 ± 194.4 | 3266.0 ± 369.1 | 3297.6 ± 138.0 | 1.11 ± 0.14 | **1.10** ± 0.07 | 1.07 | 1.06 | 1.20 | 1.9e-16 / 3.0e-16 | 2.4e-16 / 2.9e-16 |
-| VRR_S_F | 2543.4 ± 279.3 | 2498.3 ± 299.7 | 2455.0 ± 260.9 | 1.02 ± 0.17 | **1.04** ± 0.16 | 1.09 | 1.07 | 1.21 | 2.6e-16 / 3.0e-16 | 3.4e-16 / 3.0e-16 |
-| VRR_D_D | 15285.4 ± 409.8 | 12047.7 ± 523.9 | 6458.5 ± 47.7 | 1.27 ± 0.06 | **2.37** ± 0.07 | 1.57 | 1.86 | 2.37 | 2.7e-16 / 3.8e-16 | 3.8e-16 / 3.8e-16 |
-| VRR_F_P | 12333.3 ± 862.5 | 6964.5 ± 152.2 | 4958.1 ± 149.1 | 1.77 ± 0.13 | **2.49** ± 0.19 | 2.34 | 2.49 | 2.37 | 2.7e-16 / 3.6e-16 | 2.0e-16 / 2.8e-16 |
-| VRR_G_S | 4664.7 ± 548.6 | 4130.0 ± 122.5 | 3987.9 ± 1008.0 | 1.13 ± 0.14 | **1.17** ± 0.33 | 1.23 | 1.30 | 1.36 | 2.4e-16 / 2.4e-16 | 2.5e-16 / 3.5e-16 |
-| VRR_P_F | 10825.8 ± 275.7 | 7567.8 ± 142.1 | 5452.2 ± 234.2 | 1.43 ± 0.05 | **1.99** ± 0.10 | 1.49 | 1.89 | 1.96 | 3.4e-16 / 3.2e-16 | 2.7e-16 / 3.2e-16 |
-| VRR_S_G | 4985.2 ± 690.4 | 4806.1 ± 200.0 | 3601.2 ± 297.9 | 1.04 ± 0.15 | **1.38** ± 0.22 | 1.51 | 1.50 | 1.52 | 3.8e-16 / 3.2e-16 | 2.9e-16 / 3.1e-16 |
-| VRR_D_F | 38071.9 ± 1034.6 | 25085.8 ± 429.5 | 14292.6 ± 267.1 | 1.52 ± 0.05 | **2.66** ± 0.09 | 1.55 | 1.78 | 2.68 | 2.8e-16 / 4.7e-16 | 4.2e-16 / 3.8e-16 |
-| VRR_F_D | 37689.7 ± 1174.4 | 27218.8 ± 1104.4 | 12686.6 ± 243.7 | 1.38 ± 0.07 | **2.97** ± 0.11 | 1.78 | 1.86 | 3.06 | 2.9e-16 / 3.9e-16 | 4.8e-16 / 5.1e-16 |
-| VRR_G_P | 33039.8 ± 2519.6 | 18493.6 ± 818.2 | 9605.0 ± 284.3 | 1.79 ± 0.16 | **3.44** ± 0.28 | 2.29 | 2.81 | 3.52 | 2.7e-16 / 4.6e-16 | 2.7e-16 / 3.4e-16 |
-| VRR_H_S | 8311.4 ± 372.2 | 9558.7 ± 118.1 | 6501.7 ± 416.1 | 0.87 ± 0.04 | **1.28** ± 0.10 | 1.29 | 1.26 | 1.32 | 2.5e-16 / 2.1e-16 | 3.2e-16 / 2.8e-16 |
-| VRR_P_G | 27853.2 ± 811.5 | 19782.9 ± 261.4 | 9836.5 ± 328.1 | 1.41 ± 0.05 | **2.83** ± 0.13 | 1.62 | 1.97 | 2.83 | 3.2e-16 / 4.0e-16 | 3.5e-16 / 4.0e-16 |
-| VRR_S_H | 9462.1 ± 219.9 | 8833.0 ± 261.8 | 6485.1 ± 529.9 | 1.07 ± 0.04 | **1.46** ± 0.12 | 1.40 | 1.38 | 1.44 | 3.4e-16 / 4.4e-16 | 3.4e-16 / 4.0e-16 |
-| VRR_D_G | 68108.7 ± 1825.6 | 48511.0 ± 310.7 | 35548.7 ± 2394.8 | 1.40 ± 0.04 | **1.92** ± 0.14 | 1.60 | 1.64 | 2.01 | 2.2e-16 / 4.0e-16 | 4.1e-16 / 3.4e-16 |
-| VRR_F_F | 100114.0 ± 1297.6 | 63071.0 ± 539.2 | 30635.3 ± 1917.0 | 1.59 ± 0.02 | **3.27** ± 0.21 | 2.26 | 2.54 | 3.47 | 1.9e-16 / 5.8e-16 | 2.0e-16 / 3.8e-16 |
-| VRR_G_D | 87810.3 ± 12662.7 | 46739.3 ± 437.7 | 25332.2 ± 1365.8 | 1.88 ± 0.27 | **3.47** ± 0.53 | 2.25 | 2.61 | 3.43 | 1.5e-16 / 5.5e-16 | 2.0e-16 / 4.4e-16 |
-| VRR_H_P | 51764.0 ± 361.3 | 33186.5 ± 1184.0 | 14755.1 ± 207.7 | 1.56 ± 0.06 | **3.51** ± 0.06 | 2.00 | 2.18 | 3.43 | 2.1e-16 / 4.1e-16 | 2.2e-16 / 4.0e-16 |
-| VRR_I_S | 17496.0 ± 401.2 | 16988.8 ± 307.3 | 9667.8 ± 98.8 | 1.03 ± 0.03 | **1.81** ± 0.05 | 1.44 | 1.72 | 1.78 | 1.9e-16 / 2.1e-16 | 2.4e-16 / 2.3e-16 |
-| VRR_P_H | 42072.2 ± 465.1 | 32479.4 ± 153.7 | 17333.6 ± 505.2 | 1.30 ± 0.02 | **2.43** ± 0.08 | 1.49 | 1.58 | 2.40 | 2.6e-16 / 5.0e-16 | 1.7e-16 / 5.1e-16 |
-| VRR_S_I | 18842.1 ± 511.2 | 16898.8 ± 375.9 | 10039.5 ± 85.1 | 1.11 ± 0.04 | **1.88** ± 0.05 | 1.72 | 1.91 | 1.87 | 1.5e-16 / 3.6e-16 | 1.6e-16 / 5.5e-16 |
-| VRR_D_H | 144257.7 ± 1112.6 | 70290.5 ± 867.2 | 61052.3 ± 1393.3 | 2.05 ± 0.03 | **2.36** ± 0.06 | 2.11 | 2.31 | 2.36 | 2.8e-16 / 3.7e-16 | 3.7e-16 / 4.8e-16 |
-| VRR_F_G | 200891.0 ± 805.4 | 118984.1 ± 320.3 | 42222.6 ± 2333.4 | 1.69 ± 0.01 | **4.76** ± 0.26 | 2.68 | 3.14 | 4.79 | 1.5e-16 / 6.9e-16 | 2.4e-16 / 5.5e-16 |
-| VRR_G_F | 246545.8 ± 820.8 | 118647.1 ± 759.3 | 54741.2 ± 33565.8 | 2.08 ± 0.01 | **4.50** ± 2.76 | 3.41 | 4.52 | 6.89 | 2.2e-16 / 4.3e-16 | 2.8e-16 / 5.2e-16 |
-| VRR_H_D | 217107.1 ± 235.6 | 71536.1 ± 318.8 | 37745.1 ± 858.4 | 3.03 ± 0.01 | **5.75** ± 0.13 | 3.79 | 4.73 | 5.60 | 2.3e-16 / 5.9e-16 | 2.0e-16 / 5.7e-16 |
-| VRR_I_P | 126429.2 ± 731.4 | 53421.3 ± 807.3 | 25564.2 ± 1619.8 | 2.37 ± 0.04 | **4.95** ± 0.31 | 3.13 | 3.82 | 4.97 | 1.7e-16 / 5.0e-16 | 2.5e-16 / 4.0e-16 |
-| VRR_J_S | 29875.5 ± 1000.0 | 32552.7 ± 2117.8 | 15667.0 ± 139.5 | 0.92 ± 0.07 | **1.91** ± 0.07 | 1.56 | 1.80 | 1.96 | 1.6e-16 / 2.5e-16 | 2.4e-16 / 2.1e-16 |
-| VRR_P_I | 69719.5 ± 1264.7 | 52598.4 ± 741.8 | 32265.3 ± 1741.9 | 1.33 ± 0.03 | **2.16** ± 0.12 | 1.62 | 1.77 | 2.24 | 2.4e-16 / 3.8e-16 | 2.1e-16 / 3.8e-16 |
-| VRR_S_J | 32123.1 ± 368.9 | 33367.0 ± 659.8 | 22466.2 ± 11157.0 | 0.96 ± 0.02 | **1.43** ± 0.71 | 1.57 | 1.94 | 2.06 | 1.7e-16 / 4.3e-16 | 1.7e-16 / 5.1e-16 |
-| VRR_D_I | 249099.2 ± 284.6 | 102388.0 ± 1502.3 | 72480.0 ± 11817.1 | 2.43 ± 0.04 | **3.44** ± 0.56 | 2.57 | 2.88 | 3.05 | 2.5e-16 / 4.8e-16 | 3.3e-16 / 4.7e-16 |
-| VRR_F_H | 389936.9 ± 824.6 | 178797.7 ± 583.1 | 83483.9 ± 14120.3 | 2.18 ± 0.01 | **4.67** ± 0.79 | 2.79 | 3.17 | 4.11 | 1.8e-16 / 5.2e-16 | 1.8e-16 / 4.8e-16 |
-| VRR_G_G | 519232.6 ± 136691.4 | 277733.9 ± 481.6 | 73315.2 ± 3848.0 | 1.87 ± 0.49 | **7.08** ± 1.90 | 3.88 | 5.31 | 7.23 | 2.7e-16 / 5.2e-16 | 1.8e-16 / 1.1e-15 |
-| VRR_H_F | 446098.3 ± 3535.2 | 180451.4 ± 1081.3 | 58991.6 ± 3475.2 | 2.47 ± 0.02 | **7.56** ± 0.45 | 3.87 | 5.50 | 7.99 | 1.8e-16 / 6.6e-16 | 2.3e-16 / 5.6e-16 |
-| VRR_I_D | 394057.2 ± 9180.8 | 105540.0 ± 1464.3 | 44696.7 ± 1995.3 | 3.73 ± 0.10 | **8.82** ± 0.44 | 4.32 | 6.58 | 7.94 | 1.3e-16 / 6.2e-16 | 3.4e-16 / 7.1e-16 |
-| VRR_J_P | 209639.3 ± 416.3 | 77038.9 ± 897.4 | 37637.0 ± 1495.3 | 2.72 ± 0.03 | **5.57** ± 0.22 | 3.61 | 4.68 | 5.68 | 3.8e-16 / 4.4e-16 | 2.3e-16 / 6.7e-16 |
-| VRR_K_S | 50957.3 ± 686.2 | 54562.6 ± 1994.9 | 22938.2 ± 266.2 | 0.93 ± 0.04 | **2.22** ± 0.04 | 1.51 | 1.80 | 2.26 | 1.7e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
-| VRR_P_J | 144700.5 ± 440.9 | 76572.3 ± 723.0 | 42742.4 ± 1607.7 | 1.89 ± 0.02 | **3.39** ± 0.13 | 2.52 | 2.41 | 3.09 | 2.1e-16 / 4.3e-16 | 2.1e-16 / 4.1e-16 |
-| VRR_S_K | 51703.6 ± 2026.5 | 56125.4 ± 489.8 | 22898.5 ± 413.1 | 0.92 ± 0.04 | **2.26** ± 0.10 | 1.63 | 1.81 | 2.25 | 1.7e-16 / 6.1e-16 | 1.7e-16 / 6.9e-16 |
-| VRR_S_S_SAMECENTER | 120.9 ± 26.3 | 125.5 ± 19.7 | 106.5 ± 1.1 | 0.96 ± 0.26 | **1.13** ± 0.25 | 0.92 | 1.03 | 1.11 | 1.7e-16 / 1.7e-16 | 1.7e-16 / 1.7e-16 |
-| VRR_P_S_SAMECENTER | 937.4 ± 98.6 | 1029.4 ± 84.8 | 936.1 ± 97.0 | 0.91 ± 0.12 | **1.00** ± 0.15 | 0.87 | 0.92 | 1.00 | 1.0e-16 / 2.0e-16 | 1.0e-16 / 2.0e-16 |
-| VRR_S_P_SAMECENTER | 926.0 ± 105.0 | 1015.9 ± 95.6 | 930.9 ± 91.7 | 0.91 ± 0.13 | **0.99** ± 0.15 | 0.91 | 0.92 | 0.98 | 1.0e-16 / 2.0e-16 | 1.0e-16 / 2.0e-16 |
-| VRR_D_S_SAMECENTER | 1748.4 ± 55.3 | 1719.2 ± 63.4 | 1697.4 ± 92.8 | 1.02 ± 0.05 | **1.03** ± 0.07 | 1.06 | 1.06 | 1.04 | 4.1e-16 / 5.0e-16 | 4.1e-16 / 5.0e-16 |
-| VRR_P_P_SAMECENTER | 2094.6 ± 202.8 | 2300.9 ± 45.2 | 2010.4 ± 155.2 | 0.91 ± 0.09 | **1.04** ± 0.13 | 1.11 | 1.08 | 1.07 | 4.1e-16 / 5.0e-16 | 4.1e-16 / 5.0e-16 |
-| VRR_S_D_SAMECENTER | 1728.2 ± 45.3 | 1681.5 ± 69.0 | 1700.2 ± 81.9 | 1.03 ± 0.05 | **1.02** ± 0.06 | 1.05 | 1.06 | 1.03 | 4.1e-16 / 5.0e-16 | 4.1e-16 / 5.0e-16 |
-| VRR_D_P_SAMECENTER | 3266.2 ± 332.5 | 3332.4 ± 263.3 | 3115.6 ± 122.7 | 0.98 ± 0.13 | **1.05** ± 0.11 | 0.96 | 0.97 | 1.19 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
-| VRR_F_S_SAMECENTER | 2618.5 ± 196.5 | 2557.6 ± 217.3 | 2597.5 ± 136.3 | 1.02 ± 0.12 | **1.01** ± 0.09 | 0.98 | 1.02 | 0.99 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
-| VRR_P_D_SAMECENTER | 3057.8 ± 277.1 | 3320.8 ± 240.4 | 2435.6 ± 258.7 | 0.92 ± 0.11 | **1.26** ± 0.18 | 0.86 | 0.90 | 1.27 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
-| VRR_S_F_SAMECENTER | 2537.0 ± 74.0 | 2486.4 ± 104.4 | 2544.6 ± 189.5 | 1.02 ± 0.05 | **1.00** ± 0.08 | 0.99 | 1.00 | 0.97 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
-| VRR_D_D_SAMECENTER | 6015.8 ± 370.8 | 6080.6 ± 413.6 | 4727.3 ± 109.1 | 0.99 ± 0.09 | **1.27** ± 0.08 | 0.97 | 0.99 | 1.42 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
-| VRR_F_P_SAMECENTER | 4958.4 ± 349.4 | 5051.1 ± 231.6 | 4228.2 ± 204.9 | 0.98 ± 0.08 | **1.17** ± 0.10 | 0.99 | 0.99 | 1.28 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
-| VRR_G_S_SAMECENTER | 3373.3 ± 332.4 | 3229.7 ± 288.4 | 3406.9 ± 222.5 | 1.04 ± 0.14 | **0.99** ± 0.12 | 0.99 | 1.00 | 1.18 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
-| VRR_P_F_SAMECENTER | 5127.5 ± 358.5 | 5050.4 ± 563.6 | 4249.7 ± 397.5 | 1.02 ± 0.13 | **1.21** ± 0.14 | 1.04 | 1.03 | 1.30 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
-| VRR_S_G_SAMECENTER | 3266.9 ± 179.4 | 3239.3 ± 149.9 | 3316.8 ± 142.3 | 1.01 ± 0.07 | **0.98** ± 0.07 | 0.99 | 1.00 | 1.12 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
-| VRR_D_F_SAMECENTER | 15676.9 ± 1532.4 | 16277.3 ± 1772.9 | 7458.6 ± 494.9 | 0.96 ± 0.14 | **2.10** ± 0.25 | 0.95 | 1.03 | 2.38 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
-| VRR_F_D_SAMECENTER | 15691.8 ± 1578.9 | 14397.8 ± 1099.1 | 7653.4 ± 610.4 | 1.09 ± 0.14 | **2.05** ± 0.26 | 0.96 | 0.91 | 1.98 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
-| VRR_G_P_SAMECENTER | 8611.9 ± 237.1 | 9587.8 ± 257.6 | 5424.9 ± 643.5 | 0.90 ± 0.03 | **1.59** ± 0.19 | 0.83 | 0.91 | 1.83 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
-| VRR_H_S_SAMECENTER | 4281.9 ± 325.3 | 4290.2 ± 285.8 | 3848.1 ± 348.3 | 1.00 ± 0.10 | **1.11** ± 0.13 | 1.00 | 1.01 | 1.04 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
-| VRR_P_G_SAMECENTER | 8858.0 ± 732.4 | 9429.3 ± 804.8 | 4831.4 ± 144.7 | 0.94 ± 0.11 | **1.83** ± 0.16 | 1.02 | 1.04 | 1.60 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
-| VRR_S_H_SAMECENTER | 4248.0 ± 313.6 | 4269.7 ± 288.3 | 3816.4 ± 464.6 | 0.99 ± 0.10 | **1.11** ± 0.16 | 1.00 | 1.00 | 1.08 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
-| VRR_D_G_SAMECENTER | 31884.9 ± 159.6 | 30941.2 ± 464.8 | 13082.9 ± 551.8 | 1.03 ± 0.02 | **2.44** ± 0.10 | 1.05 | 1.09 | 2.53 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| VRR_F_F_SAMECENTER | 33730.4 ± 2134.6 | 35573.0 ± 640.3 | 13622.0 ± 1580.1 | 0.95 ± 0.06 | **2.48** ± 0.33 | 0.93 | 0.93 | 2.66 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| VRR_G_D_SAMECENTER | 32184.6 ± 118.1 | 30855.0 ± 1421.2 | 12820.9 ± 225.6 | 1.04 ± 0.05 | **2.51** ± 0.05 | 1.05 | 1.05 | 2.51 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| VRR_H_P_SAMECENTER | 19676.1 ± 588.4 | 19230.2 ± 1436.0 | 8323.7 ± 96.0 | 1.02 ± 0.08 | **2.36** ± 0.08 | 0.99 | 1.28 | 2.34 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| VRR_I_S_SAMECENTER | 6616.7 ± 324.8 | 6862.1 ± 242.1 | 5414.3 ± 158.7 | 0.96 ± 0.06 | **1.22** ± 0.07 | 1.00 | 1.17 | 1.17 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| VRR_P_H_SAMECENTER | 19377.1 ± 326.1 | 19180.5 ± 1046.9 | 8660.5 ± 88.9 | 1.01 ± 0.06 | **2.24** ± 0.04 | 0.98 | 1.18 | 2.25 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| VRR_S_I_SAMECENTER | 6597.9 ± 301.4 | 6754.0 ± 229.1 | 5691.2 ± 278.0 | 0.98 ± 0.06 | **1.16** ± 0.08 | 1.00 | 1.21 | 1.16 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| VRR_D_H_SAMECENTER | 47664.8 ± 970.1 | 48845.1 ± 598.0 | 17053.9 ± 340.1 | 0.98 ± 0.02 | **2.79** ± 0.08 | 0.95 | 0.92 | 2.74 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| VRR_F_G_SAMECENTER | 61801.9 ± 2157.7 | 62310.2 ± 1784.3 | 17582.8 ± 293.9 | 0.99 ± 0.04 | **3.51** ± 0.14 | 0.98 | 1.01 | 3.50 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| VRR_G_F_SAMECENTER | 58730.5 ± 2449.0 | 62152.1 ± 1627.1 | 17771.3 ± 318.2 | 0.94 ± 0.05 | **3.30** ± 0.15 | 0.95 | 0.98 | 3.31 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| VRR_H_D_SAMECENTER | 48814.8 ± 400.3 | 49802.3 ± 236.8 | 18033.3 ± 1813.2 | 0.98 ± 0.01 | **2.71** ± 0.27 | 0.96 | 1.00 | 2.84 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| VRR_I_P_SAMECENTER | 31287.9 ± 523.9 | 30743.2 ± 494.7 | 15067.2 ± 424.2 | 1.02 ± 0.02 | **2.08** ± 0.07 | 1.02 | 1.14 | 2.02 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| VRR_J_S_SAMECENTER | 12502.6 ± 576.9 | 11425.4 ± 1049.7 | 7848.8 ± 211.0 | 1.09 ± 0.11 | **1.59** ± 0.09 | 1.03 | 1.19 | 1.57 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| VRR_P_I_SAMECENTER | 30060.1 ± 228.7 | 29770.6 ± 1613.2 | 16026.3 ± 901.5 | 1.01 ± 0.06 | **1.88** ± 0.11 | 0.96 | 1.07 | 1.93 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| VRR_S_J_SAMECENTER | 12696.0 ± 531.7 | 11736.7 ± 617.0 | 7732.8 ± 129.4 | 1.08 ± 0.07 | **1.64** ± 0.07 | 1.02 | 1.14 | 1.56 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| VRR_D_I_SAMECENTER | 69516.7 ± 601.1 | 69752.0 ± 1032.7 | 27603.5 ± 1291.4 | 1.00 ± 0.02 | **2.52** ± 0.12 | 0.97 | 0.97 | 2.59 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
-| VRR_F_H_SAMECENTER | 88858.2 ± 3105.1 | 89903.2 ± 2297.6 | 30457.8 ± 485.6 | 0.99 ± 0.04 | **2.92** ± 0.11 | 1.01 | 0.84 | 2.76 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
-| VRR_G_G_SAMECENTER | 95689.6 ± 1193.8 | 97850.2 ± 2485.0 | 31195.8 ± 304.4 | 0.98 ± 0.03 | **3.07** ± 0.05 | 1.00 | 0.95 | 2.91 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
-| VRR_H_F_SAMECENTER | 86522.1 ± 2221.7 | 86663.2 ± 2627.5 | 29561.6 ± 492.2 | 1.00 ± 0.04 | **2.93** ± 0.09 | 1.00 | 0.96 | 2.94 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
-| VRR_I_D_SAMECENTER | 71193.6 ± 56.2 | 72510.5 ± 521.3 | 25805.7 ± 1243.5 | 0.98 ± 0.01 | **2.76** ± 0.13 | 0.98 | 1.05 | 2.79 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
-| VRR_J_P_SAMECENTER | 45370.9 ± 675.3 | 45446.6 ± 1087.5 | 25550.9 ± 2534.1 | 1.00 ± 0.03 | **1.78** ± 0.18 | 0.98 | 1.05 | 1.94 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
-| VRR_K_S_SAMECENTER | 21357.7 ± 1108.6 | 21821.0 ± 1414.8 | 13151.1 ± 162.9 | 0.98 ± 0.08 | **1.62** ± 0.09 | 1.26 | 1.15 | 1.66 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
-| VRR_P_J_SAMECENTER | 43708.6 ± 797.1 | 43068.6 ± 784.1 | 24193.9 ± 1432.4 | 1.01 ± 0.03 | **1.81** ± 0.11 | 0.99 | 1.00 | 1.74 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
-| VRR_S_K_SAMECENTER | 21441.7 ± 877.9 | 22035.5 ± 1166.4 | 12971.5 ± 128.8 | 0.97 ± 0.07 | **1.65** ± 0.07 | 1.19 | 1.16 | 1.63 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
-| HRR_P_P | 2276.0 ± 60.2 | 2191.6 ± 130.3 | 1959.9 ± 62.6 | 1.04 ± 0.07 | **1.16** ± 0.05 | 1.15 | 1.19 | 1.14 | 2.4e-16 / 5.9e-16 | 2.4e-16 / 5.9e-16 |
-| HRR_D_P | 3468.2 ± 415.9 | 3510.2 ± 241.5 | 3162.1 ± 105.2 | 0.99 ± 0.14 | **1.10** ± 0.14 | 1.00 | 1.06 | 1.07 | 2.2e-16 / 5.3e-16 | 1.8e-16 / 4.6e-16 |
-| HRR_P_D | 3459.7 ± 263.2 | 3507.7 ± 265.1 | 2944.4 ± 220.3 | 0.99 ± 0.11 | **1.18** ± 0.13 | 1.06 | 1.09 | 1.13 | 4.4e-16 / 1.5e-15 | 4.4e-16 / 1.5e-15 |
-| HRR_D_D | 9804.7 ± 341.7 | 8106.9 ± 282.9 | 5640.7 ± 142.2 | 1.21 ± 0.06 | **1.74** ± 0.07 | 1.45 | 1.53 | 1.74 | 3.0e-16 / 4.8e-16 | 3.0e-16 / 6.1e-16 |
-| HRR_F_P | 6812.8 ± 163.8 | 6088.2 ± 219.3 | 4917.3 ± 88.1 | 1.12 ± 0.05 | **1.39** ± 0.04 | 1.23 | 1.22 | 1.39 | 2.6e-16 / 6.7e-16 | 2.9e-16 / 9.3e-16 |
-| HRR_P_F | 7004.7 ± 158.4 | 6329.4 ± 545.5 | 5135.6 ± 54.1 | 1.11 ± 0.10 | **1.36** ± 0.03 | 1.16 | 1.21 | 1.41 | 3.3e-16 / 1.1e-15 | 4.1e-16 / 9.4e-16 |
-| HRR_D_F | 22087.8 ± 1458.0 | 23017.7 ± 1015.9 | 9019.7 ± 86.2 | 0.96 ± 0.08 | **2.45** ± 0.16 | 1.37 | 1.53 | 2.49 | 4.2e-16 / 3.3e-15 | 4.7e-16 / 3.3e-15 |
-| HRR_F_D | 21584.7 ± 892.3 | 21293.2 ± 910.2 | 8926.0 ± 163.0 | 1.01 ± 0.06 | **2.42** ± 0.11 | 1.22 | 1.55 | 2.44 | 3.4e-16 / 8.7e-16 | 5.5e-16 / 7.3e-16 |
-| HRR_G_P | 14819.8 ± 179.6 | 12812.0 ± 150.6 | 7774.1 ± 120.6 | 1.16 ± 0.02 | **1.91** ± 0.04 | 1.37 | 1.51 | 1.88 | 2.7e-16 / 7.8e-16 | 4.0e-16 / 6.4e-16 |
-| HRR_P_G | 15258.8 ± 216.0 | 15578.5 ± 345.3 | 7860.2 ± 130.8 | 0.98 ± 0.03 | **1.94** ± 0.04 | 1.32 | 1.45 | 1.91 | 3.0e-16 / 1.1e-15 | 3.8e-16 / 1.1e-15 |
-| HRR_D_G | 34020.5 ± 1054.7 | 33155.4 ± 1358.6 | 15235.5 ± 262.1 | 1.03 ± 0.05 | **2.23** ± 0.08 | 1.12 | 1.29 | 2.23 | 3.5e-16 / 1.7e-15 | 2.3e-16 / 2.1e-15 |
-| HRR_F_F | 36350.9 ± 650.2 | 39237.0 ± 590.9 | 17214.1 ± 536.9 | 0.93 ± 0.02 | **2.11** ± 0.08 | 1.04 | 1.28 | 2.09 | 1.9e-16 / 7.9e-16 | 1.9e-16 / 7.8e-16 |
-| HRR_G_D | 33859.3 ± 457.8 | 36094.3 ± 332.2 | 15210.5 ± 287.8 | 0.94 ± 0.02 | **2.23** ± 0.05 | 1.16 | 1.28 | 2.21 | 3.0e-16 / 7.8e-16 | 2.3e-16 / 8.9e-16 |
-| HRR_H_P | 31183.6 ± 1440.2 | 30659.1 ± 714.7 | 12942.4 ± 139.3 | 1.02 ± 0.05 | **2.41** ± 0.11 | 1.27 | 1.40 | 2.44 | 2.3e-16 / 7.5e-16 | 2.3e-16 / 7.5e-16 |
-| HRR_P_H | 33478.2 ± 1473.4 | 30319.6 ± 2804.2 | 13256.8 ± 333.7 | 1.10 ± 0.11 | **2.53** ± 0.13 | 1.35 | 1.47 | 2.58 | 2.2e-16 / 8.6e-16 | 1.8e-16 / 1.1e-15 |
-| HRR_D_H | 53561.7 ± 1011.0 | 55329.7 ± 821.3 | 26682.7 ± 189.6 | 0.97 ± 0.02 | **2.01** ± 0.04 | 1.13 | 1.25 | 2.00 | 3.6e-16 / 1.6e-15 | 3.1e-16 / 2.0e-15 |
-| HRR_F_G | 65790.3 ± 1043.9 | 63995.7 ± 1421.9 | 29406.7 ± 2294.8 | 1.03 ± 0.03 | **2.24** ± 0.18 | 1.17 | 1.37 | 2.20 | 4.0e-16 / 4.9e-15 | 5.9e-16 / 6.2e-15 |
-| HRR_G_F | 66912.0 ± 955.8 | 64004.3 ± 1167.1 | 29106.3 ± 2321.4 | 1.05 ± 0.02 | **2.30** ± 0.19 | 1.22 | 1.39 | 2.42 | 2.2e-16 / 8.6e-16 | 1.6e-16 / 9.6e-16 |
-| HRR_H_D | 50721.3 ± 413.9 | 54053.4 ± 551.4 | 27091.1 ± 2189.0 | 0.94 ± 0.01 | **1.87** ± 0.15 | 1.07 | 1.17 | 1.97 | 3.1e-16 / 1.1e-15 | 2.0e-16 / 1.3e-15 |
-| HRR_I_P | 43021.1 ± 955.2 | 47042.1 ± 758.2 | 20780.8 ± 266.2 | 0.91 ± 0.03 | **2.07** ± 0.05 | 1.21 | 1.36 | 2.00 | 2.5e-16 / 7.9e-16 | 2.5e-16 / 5.5e-16 |
-| HRR_P_I | 45212.5 ± 1575.3 | 45932.7 ± 756.6 | 20712.0 ± 324.0 | 0.98 ± 0.04 | **2.18** ± 0.08 | 1.22 | 1.38 | 2.15 | 3.5e-16 / 7.2e-16 | 2.4e-16 / 5.8e-16 |
-| HRR_D_I | 87583.1 ± 1055.0 | 83985.7 ± 354.1 | 38898.1 ± 1732.5 | 1.04 ± 0.01 | **2.25** ± 0.10 | 1.31 | 1.54 | 2.15 | 2.5e-16 / 1.7e-15 | 2.0e-16 / 1.9e-15 |
-| HRR_F_H | 99321.9 ± 1403.7 | 97647.5 ± 2795.7 | 38703.7 ± 2889.8 | 1.02 ± 0.03 | **2.57** ± 0.20 | 1.22 | 1.45 | 2.52 | 2.3e-16 / 3.5e-15 | 2.4e-16 / 4.0e-15 |
-| HRR_G_G | 108940.1 ± 1151.7 | 116813.5 ± 13392.6 | 41676.7 ± 1268.9 | 0.93 ± 0.11 | **2.61** ± 0.08 | 1.18 | 1.51 | 2.54 | 1.9e-16 / 8.8e-16 | 1.9e-16 / 9.4e-16 |
-| HRR_H_F | 99885.1 ± 1457.6 | 101311.5 ± 3807.3 | 39865.0 ± 2936.0 | 0.99 ± 0.04 | **2.51** ± 0.19 | 1.21 | 1.45 | 2.50 | 3.5e-16 / 1.4e-15 | 2.1e-16 / 1.0e-15 |
-| HRR_I_D | 86548.5 ± 793.9 | 82874.6 ± 1758.8 | 36987.3 ± 1701.5 | 1.04 ± 0.02 | **2.34** ± 0.11 | 1.30 | 1.51 | 2.22 | 2.1e-16 / 1.2e-15 | 2.4e-16 / 9.6e-16 |
-| HRR_J_P | 67762.6 ± 1845.6 | 69416.6 ± 698.3 | 33861.5 ± 2927.6 | 0.98 ± 0.03 | **2.00** ± 0.18 | 1.34 | 1.48 | 2.14 | 2.1e-16 / 7.4e-16 | 3.0e-16 / 7.4e-16 |
-| HRR_P_J | 65990.9 ± 1443.8 | 69878.0 ± 783.8 | 32746.1 ± 1707.8 | 0.94 ± 0.02 | **2.02** ± 0.11 | 1.29 | 1.46 | 2.06 | 2.1e-16 / 1.1e-15 | 1.8e-16 / 8.8e-16 |
-| HRR_P_P_SAMECENTER | 1814.8 ± 172.3 | 1888.6 ± 124.2 | 1639.0 ± 50.3 | 0.96 ± 0.11 | **1.11** ± 0.11 | 1.10 | 1.06 | 1.08 | 4.1e-16 / 5.0e-16 | 4.1e-16 / 5.0e-16 |
-| HRR_D_P_SAMECENTER | 2856.3 ± 151.1 | 2819.6 ± 46.0 | 2387.0 ± 58.2 | 1.01 ± 0.06 | **1.20** ± 0.07 | 0.99 | 1.00 | 1.04 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
-| HRR_P_D_SAMECENTER | 2738.1 ± 141.9 | 2857.8 ± 55.5 | 2436.7 ± 56.4 | 0.96 ± 0.05 | **1.12** ± 0.06 | 0.95 | 0.95 | 1.16 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
-| HRR_D_D_SAMECENTER | 3620.5 ± 92.6 | 3807.1 ± 100.4 | 3121.2 ± 9.1 | 0.95 ± 0.03 | **1.16** ± 0.03 | 0.97 | 0.97 | 1.17 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
-| HRR_F_P_SAMECENTER | 3577.9 ± 173.7 | 3752.1 ± 44.0 | 2569.1 ± 38.3 | 0.95 ± 0.05 | **1.39** ± 0.07 | 0.95 | 0.96 | 1.24 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
-| HRR_P_F_SAMECENTER | 3471.0 ± 79.7 | 3596.8 ± 125.1 | 2932.2 ± 144.9 | 0.97 ± 0.04 | **1.18** ± 0.06 | 0.98 | 0.98 | 1.20 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
-| HRR_D_F_SAMECENTER | 5485.5 ± 303.9 | 5394.8 ± 370.3 | 5026.2 ± 37.5 | 1.02 ± 0.09 | **1.09** ± 0.06 | 0.99 | 0.99 | 1.08 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
-| HRR_F_D_SAMECENTER | 5381.2 ± 28.7 | 5327.3 ± 80.9 | 4847.1 ± 207.7 | 1.01 ± 0.02 | **1.11** ± 0.05 | 0.98 | 0.99 | 1.07 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
-| HRR_G_P_SAMECENTER | 5351.0 ± 461.0 | 5405.3 ± 637.3 | 4189.8 ± 121.4 | 0.99 ± 0.14 | **1.28** ± 0.12 | 0.99 | 1.00 | 1.23 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
-| HRR_P_G_SAMECENTER | 4953.4 ± 280.0 | 5055.6 ± 368.1 | 4355.9 ± 40.2 | 0.98 ± 0.09 | **1.14** ± 0.07 | 0.97 | 0.99 | 1.14 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
-| HRR_D_G_SAMECENTER | 10124.2 ± 89.8 | 9067.7 ± 516.7 | 7730.9 ± 180.2 | 1.12 ± 0.06 | **1.31** ± 0.03 | 1.02 | 1.22 | 1.34 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| HRR_F_F_SAMECENTER | 9676.4 ± 67.7 | 9618.6 ± 57.4 | 8001.7 ± 45.5 | 1.01 ± 0.01 | **1.21** ± 0.01 | 0.98 | 1.13 | 1.21 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| HRR_G_D_SAMECENTER | 9977.4 ± 107.9 | 8745.5 ± 117.4 | 7642.4 ± 105.2 | 1.14 ± 0.02 | **1.31** ± 0.02 | 1.07 | 1.20 | 1.28 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| HRR_H_P_SAMECENTER | 8615.9 ± 140.4 | 8011.5 ± 158.5 | 6883.5 ± 174.0 | 1.08 ± 0.03 | **1.25** ± 0.04 | 0.98 | 1.17 | 1.27 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| HRR_P_H_SAMECENTER | 8563.4 ± 42.7 | 7841.9 ± 104.7 | 6788.3 ± 33.6 | 1.09 ± 0.02 | **1.26** ± 0.01 | 1.04 | 1.24 | 1.26 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
-| HRR_D_H_SAMECENTER | 16395.8 ± 498.8 | 13932.2 ± 781.1 | 12258.9 ± 29.7 | 1.18 ± 0.08 | **1.34** ± 0.04 | 1.10 | 1.16 | 1.31 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| HRR_F_G_SAMECENTER | 16460.5 ± 715.1 | 17925.0 ± 842.0 | 12747.6 ± 112.8 | 0.92 ± 0.06 | **1.29** ± 0.06 | 1.01 | 1.08 | 1.28 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| HRR_G_F_SAMECENTER | 16883.2 ± 672.4 | 16069.9 ± 1447.5 | 13001.6 ± 334.2 | 1.05 ± 0.10 | **1.30** ± 0.06 | 1.16 | 0.98 | 1.30 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| HRR_H_D_SAMECENTER | 16581.9 ± 339.5 | 16389.7 ± 530.3 | 11978.2 ± 154.2 | 1.01 ± 0.04 | **1.38** ± 0.03 | 1.04 | 1.18 | 1.39 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| HRR_I_P_SAMECENTER | 14296.0 ± 510.3 | 13900.4 ± 456.0 | 10393.3 ± 322.9 | 1.03 ± 0.05 | **1.38** ± 0.07 | 0.95 | 1.15 | 1.34 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| HRR_P_I_SAMECENTER | 14223.0 ± 514.6 | 13767.7 ± 316.8 | 10153.4 ± 217.6 | 1.03 ± 0.04 | **1.40** ± 0.06 | 1.01 | 1.04 | 1.38 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
-| HRR_D_I_SAMECENTER | 26651.3 ± 805.4 | 30715.0 ± 775.9 | 17973.4 ± 147.5 | 0.87 ± 0.03 | **1.48** ± 0.05 | 1.10 | 1.13 | 1.49 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
-| HRR_F_H_SAMECENTER | 27063.8 ± 120.1 | 33216.7 ± 1168.0 | 20564.1 ± 1077.3 | 0.81 ± 0.03 | **1.32** ± 0.07 | 1.05 | 1.03 | 1.31 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
-| HRR_G_G_SAMECENTER | 29539.7 ± 553.9 | 34973.9 ± 332.5 | 21437.2 ± 1292.6 | 0.84 ± 0.02 | **1.38** ± 0.09 | 0.98 | 1.12 | 1.37 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
-| HRR_H_F_SAMECENTER | 28195.1 ± 531.9 | 32409.5 ± 732.6 | 19424.0 ± 312.7 | 0.87 ± 0.03 | **1.45** ± 0.04 | 1.10 | 1.07 | 1.46 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
-| HRR_I_D_SAMECENTER | 27242.1 ± 533.7 | 31922.7 ± 777.8 | 18387.5 ± 489.5 | 0.85 ± 0.03 | **1.48** ± 0.05 | 1.12 | 1.13 | 1.52 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
-| HRR_J_P_SAMECENTER | 24027.2 ± 327.9 | 28641.1 ± 810.4 | 15303.9 ± 477.8 | 0.84 ± 0.03 | **1.57** ± 0.05 | 1.13 | 1.06 | 1.59 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
-| HRR_P_J_SAMECENTER | 22984.7 ± 553.1 | 28741.0 ± 566.3 | 15643.8 ± 595.7 | 0.80 ± 0.02 | **1.47** ± 0.07 | 1.05 | 1.06 | 1.45 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
+| VRR_P_S | 1009.8 ± 16.2 | 1080.5 ± 57.5 | 1028.9 ± 16.2 | 0.93 ± 0.05 | **0.98** ± 0.02 | 0.96 | 0.95 | 1.01 | 2.5e-16 / 2.9e-16 | 2.5e-16 / 2.9e-16 |
+| VRR_S_P | 1034.6 ± 30.4 | 1059.1 ± 30.7 | 1059.4 ± 38.5 | 0.98 ± 0.04 | **0.98** ± 0.05 | 1.00 | 0.96 | 1.01 | 2.7e-16 / 2.5e-16 | 2.7e-16 / 2.5e-16 |
+| VRR_D_S | 1688.2 ± 155.4 | 1729.7 ± 215.9 | 1761.4 ± 80.3 | 0.98 ± 0.15 | **0.96** ± 0.10 | 0.92 | 0.88 | 1.05 | 2.2e-16 / 3.7e-16 | 2.2e-16 / 3.7e-16 |
+| VRR_P_P | 2218.2 ± 131.6 | 1684.0 ± 181.8 | 2269.8 ± 150.9 | 1.32 ± 0.16 | **0.98** ± 0.09 | 1.11 | 1.08 | 1.27 | 4.1e-16 / 3.0e-16 | 2.7e-16 / 4.5e-16 |
+| VRR_S_D | 1596.8 ± 171.6 | 1511.8 ± 90.7 | 1529.9 ± 127.5 | 1.06 ± 0.13 | **1.04** ± 0.14 | 1.10 | 1.06 | 1.01 | 3.8e-16 / 2.2e-16 | 3.8e-16 / 2.2e-16 |
+| VRR_D_P | 3943.4 ± 302.6 | 3234.9 ± 387.8 | 3017.5 ± 127.9 | 1.22 ± 0.17 | **1.31** ± 0.11 | 1.26 | 1.25 | 1.27 | 2.1e-16 / 3.4e-16 | 2.1e-16 / 4.1e-16 |
+| VRR_F_S | 2872.7 ± 600.0 | 2419.6 ± 226.3 | 2566.8 ± 295.2 | 1.19 ± 0.27 | **1.12** ± 0.27 | 1.35 | 1.20 | 1.26 | 2.7e-16 / 2.5e-16 | 2.7e-16 / 2.2e-16 |
+| VRR_P_D | 3480.8 ± 98.7 | 3030.9 ± 198.6 | 3295.0 ± 265.7 | 1.15 ± 0.08 | **1.06** ± 0.09 | 1.13 | 1.13 | 1.13 | 1.9e-16 / 3.0e-16 | 2.4e-16 / 2.9e-16 |
+| VRR_S_F | 2606.3 ± 365.1 | 2548.8 ± 307.3 | 2364.2 ± 285.9 | 1.02 ± 0.19 | **1.10** ± 0.20 | 1.12 | 1.12 | 1.25 | 2.6e-16 / 3.0e-16 | 3.4e-16 / 3.0e-16 |
+| VRR_D_D | 15003.2 ± 857.6 | 11681.3 ± 485.8 | 6263.5 ± 108.4 | 1.28 ± 0.09 | **2.40** ± 0.14 | 1.56 | 1.85 | 2.38 | 2.7e-16 / 3.8e-16 | 3.8e-16 / 3.8e-16 |
+| VRR_F_P | 12651.1 ± 852.4 | 6931.2 ± 106.1 | 5107.5 ± 176.4 | 1.83 ± 0.13 | **2.48** ± 0.19 | 2.13 | 2.54 | 2.47 | 2.7e-16 / 3.6e-16 | 2.0e-16 / 2.8e-16 |
+| VRR_G_S | 4471.2 ± 451.2 | 4284.5 ± 278.4 | 4301.4 ± 374.0 | 1.04 ± 0.13 | **1.04** ± 0.14 | 1.23 | 1.20 | 1.29 | 2.4e-16 / 2.4e-16 | 2.5e-16 / 3.5e-16 |
+| VRR_P_F | 11122.2 ± 371.2 | 7154.9 ± 201.4 | 5408.4 ± 158.8 | 1.55 ± 0.07 | **2.06** ± 0.09 | 1.68 | 1.93 | 2.06 | 3.4e-16 / 3.2e-16 | 2.7e-16 / 3.2e-16 |
+| VRR_S_G | 4361.8 ± 233.9 | 5167.8 ± 685.4 | 3681.9 ± 324.8 | 0.84 ± 0.12 | **1.18** ± 0.12 | 1.24 | 1.21 | 1.32 | 3.8e-16 / 3.2e-16 | 2.9e-16 / 3.1e-16 |
+| VRR_D_F | 37705.2 ± 1988.5 | 24802.7 ± 575.3 | 13909.6 ± 268.1 | 1.52 ± 0.09 | **2.71** ± 0.15 | 1.54 | 1.72 | 2.69 | 2.8e-16 / 4.7e-16 | 4.2e-16 / 3.8e-16 |
+| VRR_F_D | 39267.8 ± 730.9 | 27743.0 ± 1069.0 | 12948.4 ± 569.7 | 1.42 ± 0.06 | **3.03** ± 0.14 | 1.80 | 1.98 | 3.13 | 2.9e-16 / 3.9e-16 | 4.8e-16 / 5.1e-16 |
+| VRR_G_P | 30401.1 ± 1519.6 | 15879.4 ± 714.3 | 9454.0 ± 231.7 | 1.91 ± 0.13 | **3.22** ± 0.18 | 2.12 | 2.44 | 3.21 | 2.7e-16 / 4.6e-16 | 2.7e-16 / 3.4e-16 |
+| VRR_H_S | 8916.6 ± 454.7 | 8902.3 ± 427.4 | 6576.4 ± 196.5 | 1.00 ± 0.07 | **1.36** ± 0.08 | 1.40 | 1.38 | 1.38 | 2.5e-16 / 2.1e-16 | 3.2e-16 / 2.8e-16 |
+| VRR_P_G | 27369.6 ± 1815.8 | 19324.3 ± 950.8 | 9972.2 ± 119.3 | 1.42 ± 0.12 | **2.74** ± 0.19 | 1.61 | 2.07 | 2.74 | 3.2e-16 / 4.0e-16 | 3.5e-16 / 4.0e-16 |
+| VRR_S_H | 9298.1 ± 408.2 | 9320.3 ± 435.7 | 6908.0 ± 605.8 | 1.00 ± 0.06 | **1.35** ± 0.13 | 1.34 | 1.35 | 1.36 | 3.4e-16 / 4.4e-16 | 3.4e-16 / 4.0e-16 |
+| VRR_D_G | 67454.6 ± 723.3 | 47588.9 ± 1348.4 | 34008.8 ± 1742.8 | 1.42 ± 0.04 | **1.98** ± 0.10 | 1.58 | 1.62 | 2.03 | 2.2e-16 / 4.0e-16 | 4.1e-16 / 3.4e-16 |
+| VRR_F_F | 94821.1 ± 10475.9 | 61762.8 ± 1667.0 | 30625.6 ± 1751.8 | 1.54 ± 0.17 | **3.10** ± 0.39 | 2.15 | 2.43 | 2.66 | 1.9e-16 / 5.8e-16 | 2.0e-16 / 3.8e-16 |
+| VRR_G_D | 81889.1 ± 11260.7 | 46310.9 ± 1958.2 | 25340.2 ± 2291.6 | 1.77 ± 0.25 | **3.23** ± 0.53 | 2.11 | 2.47 | 3.24 | 1.5e-16 / 5.5e-16 | 2.0e-16 / 4.4e-16 |
+| VRR_H_P | 50977.2 ± 2029.6 | 31533.1 ± 549.1 | 15191.5 ± 360.1 | 1.62 ± 0.07 | **3.36** ± 0.16 | 1.99 | 2.16 | 3.40 | 2.1e-16 / 4.1e-16 | 2.2e-16 / 4.0e-16 |
+| VRR_I_S | 18793.1 ± 1031.3 | 17241.3 ± 572.1 | 9734.1 ± 230.7 | 1.09 ± 0.07 | **1.93** ± 0.12 | 1.56 | 1.85 | 1.89 | 1.9e-16 / 2.1e-16 | 2.4e-16 / 2.3e-16 |
+| VRR_P_H | 42864.1 ± 1217.3 | 32570.8 ± 684.9 | 16967.7 ± 406.5 | 1.32 ± 0.05 | **2.53** ± 0.09 | 1.62 | 1.59 | 2.48 | 2.6e-16 / 5.0e-16 | 1.7e-16 / 5.1e-16 |
+| VRR_S_I | 18024.0 ± 418.7 | 17411.4 ± 1604.1 | 10198.2 ± 443.0 | 1.04 ± 0.10 | **1.77** ± 0.09 | 1.63 | 1.79 | 1.82 | 1.5e-16 / 3.6e-16 | 1.6e-16 / 5.5e-16 |
+| VRR_D_H | 146621.7 ± 1003.7 | 69891.9 ± 524.9 | 61954.7 ± 2068.2 | 2.10 ± 0.02 | **2.37** ± 0.08 | 2.14 | 2.36 | 2.38 | 2.8e-16 / 3.7e-16 | 3.7e-16 / 4.8e-16 |
+| VRR_F_G | 200242.3 ± 1868.5 | 118816.4 ± 1002.4 | 43331.0 ± 1922.4 | 1.69 ± 0.02 | **4.62** ± 0.21 | 2.65 | 3.15 | 4.52 | 1.5e-16 / 6.9e-16 | 2.4e-16 / 5.5e-16 |
+| VRR_G_F | 248013.1 ± 3629.8 | 118146.2 ± 1193.6 | 36199.2 ± 759.6 | 2.10 ± 0.04 | **6.85** ± 0.18 | 3.45 | 4.58 | 6.63 | 2.2e-16 / 4.3e-16 | 2.8e-16 / 5.2e-16 |
+| VRR_H_D | 216034.5 ± 1948.1 | 70796.0 ± 418.0 | 37086.5 ± 1494.6 | 3.05 ± 0.03 | **5.83** ± 0.24 | 3.77 | 4.72 | 5.60 | 2.3e-16 / 5.9e-16 | 2.0e-16 / 5.7e-16 |
+| VRR_I_P | 126304.6 ± 982.3 | 53115.2 ± 1046.3 | 25728.2 ± 1127.0 | 2.38 ± 0.05 | **4.91** ± 0.22 | 3.10 | 3.82 | 4.85 | 1.7e-16 / 5.0e-16 | 2.5e-16 / 4.0e-16 |
+| VRR_J_S | 31595.1 ± 789.5 | 33078.9 ± 1434.2 | 16599.0 ± 2698.4 | 0.96 ± 0.05 | **1.90** ± 0.31 | 1.67 | 1.93 | 2.02 | 1.6e-16 / 2.5e-16 | 2.4e-16 / 2.1e-16 |
+| VRR_P_I | 72631.7 ± 1770.6 | 52360.1 ± 607.3 | 32982.7 ± 2482.1 | 1.39 ± 0.04 | **2.20** ± 0.17 | 1.73 | 1.85 | 2.28 | 2.4e-16 / 3.8e-16 | 2.1e-16 / 3.8e-16 |
+| VRR_S_J | 31848.3 ± 1435.9 | 32746.2 ± 222.1 | 15808.5 ± 249.2 | 0.97 ± 0.04 | **2.01** ± 0.10 | 1.62 | 1.90 | 2.05 | 1.7e-16 / 4.3e-16 | 1.7e-16 / 5.1e-16 |
+| VRR_D_I | 248909.6 ± 376.6 | 104869.9 ± 2441.8 | 74588.6 ± 11128.0 | 2.37 ± 0.06 | **3.34** ± 0.50 | 2.55 | 2.87 | 2.96 | 2.5e-16 / 4.8e-16 | 3.3e-16 / 4.7e-16 |
+| VRR_F_H | 390212.2 ± 821.3 | 179202.1 ± 665.1 | 92049.3 ± 12266.5 | 2.18 ± 0.01 | **4.24** ± 0.56 | 2.77 | 3.34 | 4.11 | 1.8e-16 / 5.2e-16 | 1.8e-16 / 4.8e-16 |
+| VRR_G_G | 439873.3 ± 499.4 | 287999.5 ± 22627.5 | 74362.0 ± 3377.0 | 1.53 ± 0.12 | **5.92** ± 0.27 | 3.25 | 4.47 | 6.14 | 2.7e-16 / 5.2e-16 | 1.8e-16 / 1.1e-15 |
+| VRR_H_F | 445140.4 ± 1177.8 | 226015.9 ± 101801.6 | 58435.3 ± 2159.3 | 1.97 ± 0.89 | **7.62** ± 0.28 | 3.81 | 5.69 | 7.98 | 1.8e-16 / 6.6e-16 | 2.3e-16 / 5.6e-16 |
+| VRR_I_D | 390500.8 ± 1489.4 | 107925.3 ± 2181.0 | 45444.8 ± 3168.0 | 3.62 ± 0.07 | **8.59** ± 0.60 | 4.53 | 6.54 | 8.13 | 1.3e-16 / 6.2e-16 | 3.4e-16 / 7.1e-16 |
+| VRR_J_P | 209361.2 ± 632.5 | 78306.2 ± 749.7 | 37672.5 ± 1088.4 | 2.67 ± 0.03 | **5.56** ± 0.16 | 3.60 | 4.68 | 5.37 | 3.8e-16 / 4.4e-16 | 2.3e-16 / 6.7e-16 |
+| VRR_K_S | 48657.4 ± 1948.4 | 54266.8 ± 964.0 | 23040.6 ± 425.0 | 0.90 ± 0.04 | **2.11** ± 0.09 | 1.54 | 1.73 | 2.13 | 1.7e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
+| VRR_P_J | 144868.3 ± 702.4 | 77300.4 ± 661.1 | 43989.9 ± 3166.4 | 1.87 ± 0.02 | **3.29** ± 0.24 | 2.50 | 2.83 | 3.29 | 2.1e-16 / 4.3e-16 | 2.1e-16 / 4.1e-16 |
+| VRR_S_K | 49740.5 ± 2536.1 | 56125.1 ± 976.4 | 23075.0 ± 592.7 | 0.89 ± 0.05 | **2.16** ± 0.12 | 1.55 | 1.75 | 2.15 | 1.7e-16 / 6.1e-16 | 1.7e-16 / 6.9e-16 |
+| VRR_P_S_SAMECENTER | 940.1 ± 101.1 | 956.5 ± 100.5 | 921.3 ± 87.1 | 0.98 ± 0.15 | **1.02** ± 0.15 | 0.98 | 0.98 | 0.95 | 1.0e-16 / 2.0e-16 | 1.0e-16 / 2.0e-16 |
+| VRR_S_P_SAMECENTER | 892.8 ± 63.0 | 919.7 ± 72.1 | 911.2 ± 86.9 | 0.97 ± 0.10 | **0.98** ± 0.12 | 0.97 | 0.97 | 0.95 | 1.0e-16 / 2.0e-16 | 1.0e-16 / 2.0e-16 |
+| VRR_D_S_SAMECENTER | 1676.5 ± 114.3 | 1650.5 ± 75.4 | 1654.5 ± 88.1 | 1.02 ± 0.08 | **1.01** ± 0.09 | 1.05 | 1.05 | 1.03 | 4.1e-16 / 5.0e-16 | 4.1e-16 / 5.0e-16 |
+| VRR_P_P_SAMECENTER | 2055.2 ± 180.3 | 2273.8 ± 44.5 | 2054.5 ± 167.5 | 0.90 ± 0.08 | **1.00** ± 0.12 | 1.04 | 1.04 | 1.02 | 4.1e-16 / 5.0e-16 | 4.1e-16 / 5.0e-16 |
+| VRR_S_D_SAMECENTER | 1654.6 ± 76.3 | 1647.6 ± 83.5 | 1659.4 ± 78.1 | 1.00 ± 0.07 | **1.00** ± 0.07 | 1.04 | 1.04 | 1.01 | 4.1e-16 / 5.0e-16 | 4.1e-16 / 5.0e-16 |
+| VRR_D_P_SAMECENTER | 2926.3 ± 322.9 | 3251.6 ± 229.5 | 2929.7 ± 62.9 | 0.90 ± 0.12 | **1.00** ± 0.11 | 0.90 | 0.92 | 0.87 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
+| VRR_F_S_SAMECENTER | 2550.0 ± 141.8 | 2559.5 ± 85.8 | 2637.1 ± 167.6 | 1.00 ± 0.06 | **0.97** ± 0.08 | 0.99 | 0.97 | 0.95 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
+| VRR_P_D_SAMECENTER | 2999.2 ± 357.8 | 3344.6 ± 253.5 | 2608.0 ± 155.3 | 0.90 ± 0.13 | **1.15** ± 0.15 | 0.83 | 0.85 | 0.93 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
+| VRR_S_F_SAMECENTER | 2447.6 ± 202.9 | 2544.4 ± 150.7 | 2592.4 ± 139.3 | 0.96 ± 0.10 | **0.94** ± 0.09 | 0.96 | 0.94 | 0.91 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
+| VRR_D_D_SAMECENTER | 5869.9 ± 271.1 | 5993.1 ± 287.7 | 4754.9 ± 335.4 | 0.98 ± 0.07 | **1.23** ± 0.10 | 0.97 | 0.96 | 1.42 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
+| VRR_F_P_SAMECENTER | 5204.9 ± 353.0 | 5032.9 ± 366.8 | 4229.9 ± 109.8 | 1.03 ± 0.10 | **1.23** ± 0.09 | 1.00 | 1.01 | 1.28 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
+| VRR_G_S_SAMECENTER | 3276.2 ± 154.3 | 3227.9 ± 166.5 | 3269.3 ± 184.6 | 1.01 ± 0.07 | **1.00** ± 0.07 | 1.01 | 0.99 | 1.18 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
+| VRR_P_F_SAMECENTER | 5377.7 ± 279.1 | 5147.7 ± 409.7 | 4358.1 ± 267.2 | 1.04 ± 0.10 | **1.23** ± 0.10 | 1.05 | 1.04 | 1.37 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
+| VRR_S_G_SAMECENTER | 3395.4 ± 123.4 | 3291.0 ± 140.3 | 3347.8 ± 106.3 | 1.03 ± 0.06 | **1.01** ± 0.05 | 1.02 | 1.02 | 1.16 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
+| VRR_D_F_SAMECENTER | 16749.7 ± 925.3 | 14624.5 ± 1222.2 | 7263.5 ± 544.0 | 1.15 ± 0.11 | **2.31** ± 0.21 | 0.97 | 1.10 | 2.19 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
+| VRR_F_D_SAMECENTER | 14873.3 ± 567.9 | 14758.8 ± 683.1 | 6824.1 ± 178.9 | 1.01 ± 0.06 | **2.18** ± 0.10 | 0.88 | 0.93 | 2.14 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
+| VRR_G_P_SAMECENTER | 8757.6 ± 670.0 | 9258.4 ± 533.6 | 4663.4 ± 173.6 | 0.95 ± 0.09 | **1.88** ± 0.16 | 0.92 | 0.93 | 1.79 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
+| VRR_H_S_SAMECENTER | 4241.1 ± 393.3 | 4235.5 ± 322.3 | 3855.3 ± 111.1 | 1.00 ± 0.12 | **1.10** ± 0.11 | 1.00 | 0.99 | 1.03 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
+| VRR_P_G_SAMECENTER | 9116.3 ± 428.3 | 9591.6 ± 615.7 | 4923.1 ± 484.2 | 0.95 ± 0.08 | **1.85** ± 0.20 | 1.00 | 1.03 | 1.77 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
+| VRR_S_H_SAMECENTER | 4102.3 ± 511.4 | 4214.8 ± 351.0 | 3837.5 ± 303.8 | 0.97 ± 0.15 | **1.07** ± 0.16 | 0.99 | 0.98 | 1.00 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
+| VRR_D_G_SAMECENTER | 32182.5 ± 783.1 | 29986.0 ± 602.6 | 12777.7 ± 334.0 | 1.07 ± 0.03 | **2.52** ± 0.09 | 1.06 | 1.12 | 2.40 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| VRR_F_F_SAMECENTER | 35456.6 ± 612.9 | 34919.1 ± 1713.5 | 12916.9 ± 185.8 | 1.02 ± 0.05 | **2.74** ± 0.06 | 0.99 | 0.99 | 2.72 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| VRR_G_D_SAMECENTER | 30977.8 ± 634.1 | 31775.8 ± 613.1 | 13160.9 ± 1064.8 | 0.97 ± 0.03 | **2.35** ± 0.20 | 1.04 | 1.01 | 2.40 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| VRR_H_P_SAMECENTER | 16209.5 ± 1037.8 | 19245.8 ± 659.9 | 8384.9 ± 305.3 | 0.84 ± 0.06 | **1.93** ± 0.14 | 0.82 | 0.99 | 1.89 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| VRR_I_S_SAMECENTER | 6512.4 ± 442.0 | 6845.2 ± 377.1 | 5457.0 ± 543.8 | 0.95 ± 0.08 | **1.19** ± 0.14 | 0.96 | 1.12 | 1.16 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| VRR_P_H_SAMECENTER | 19157.5 ± 709.3 | 19245.3 ± 379.2 | 8322.9 ± 192.4 | 1.00 ± 0.04 | **2.30** ± 0.10 | 0.97 | 1.15 | 2.31 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| VRR_S_I_SAMECENTER | 6227.1 ± 856.1 | 6806.0 ± 217.8 | 5428.6 ± 352.3 | 0.91 ± 0.13 | **1.15** ± 0.17 | 0.95 | 1.13 | 1.06 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| VRR_D_H_SAMECENTER | 48311.6 ± 788.2 | 47683.6 ± 1203.9 | 16983.4 ± 396.6 | 1.01 ± 0.03 | **2.84** ± 0.08 | 0.98 | 0.94 | 2.86 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| VRR_F_G_SAMECENTER | 60983.4 ± 897.5 | 61778.2 ± 1029.0 | 17700.7 ± 520.8 | 0.99 ± 0.02 | **3.45** ± 0.11 | 0.98 | 1.00 | 3.43 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| VRR_G_F_SAMECENTER | 60346.1 ± 637.7 | 62535.5 ± 418.4 | 17742.8 ± 356.6 | 0.96 ± 0.01 | **3.40** ± 0.08 | 0.96 | 0.99 | 3.28 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| VRR_H_D_SAMECENTER | 47592.8 ± 2234.2 | 47212.6 ± 2143.9 | 18497.0 ± 3798.2 | 1.01 ± 0.07 | **2.57** ± 0.54 | 0.93 | 0.98 | 2.43 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| VRR_I_P_SAMECENTER | 29632.1 ± 1416.0 | 30704.6 ± 931.2 | 15184.2 ± 397.1 | 0.97 ± 0.05 | **1.95** ± 0.11 | 0.95 | 1.03 | 1.89 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| VRR_J_S_SAMECENTER | 10891.2 ± 400.2 | 10784.9 ± 642.2 | 8622.0 ± 1031.0 | 1.01 ± 0.07 | **1.26** ± 0.16 | 0.94 | 1.07 | 1.23 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| VRR_P_I_SAMECENTER | 29982.1 ± 621.7 | 29746.9 ± 1273.4 | 15290.5 ± 844.3 | 1.01 ± 0.05 | **1.96** ± 0.12 | 0.96 | 1.09 | 1.94 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| VRR_S_J_SAMECENTER | 10900.8 ± 274.4 | 11608.2 ± 1175.8 | 8217.3 ± 441.8 | 0.94 ± 0.10 | **1.33** ± 0.08 | 0.94 | 1.06 | 1.31 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| VRR_D_I_SAMECENTER | 68983.3 ± 2702.8 | 69628.2 ± 2412.7 | 27146.3 ± 2003.3 | 0.99 ± 0.05 | **2.54** ± 0.21 | 0.97 | 0.95 | 2.76 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
+| VRR_F_H_SAMECENTER | 89974.3 ± 3992.8 | 90112.8 ± 4047.7 | 31188.5 ± 3819.9 | 1.00 ± 0.06 | **2.88** ± 0.38 | 1.01 | 0.85 | 3.03 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
+| VRR_G_G_SAMECENTER | 95918.4 ± 2816.4 | 97788.3 ± 2226.5 | 33185.7 ± 3124.8 | 0.98 ± 0.04 | **2.89** ± 0.29 | 0.99 | 0.95 | 2.76 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
+| VRR_H_F_SAMECENTER | 88827.3 ± 2509.9 | 89487.1 ± 1573.0 | 33028.5 ± 3654.6 | 0.99 ± 0.03 | **2.69** ± 0.31 | 0.99 | 0.97 | 2.88 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
+| VRR_I_D_SAMECENTER | 69970.4 ± 803.2 | 72035.4 ± 905.6 | 25237.8 ± 993.4 | 0.97 ± 0.02 | **2.77** ± 0.11 | 0.98 | 1.02 | 2.81 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
+| VRR_J_P_SAMECENTER | 45806.9 ± 851.7 | 45512.0 ± 745.9 | 25195.9 ± 1736.0 | 1.01 ± 0.02 | **1.82** ± 0.13 | 0.99 | 1.06 | 1.84 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
+| VRR_K_S_SAMECENTER | 19921.7 ± 392.2 | 22586.3 ± 1220.5 | 13627.5 ± 424.4 | 0.88 ± 0.05 | **1.46** ± 0.05 | 1.13 | 1.03 | 1.46 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
+| VRR_P_J_SAMECENTER | 43969.7 ± 301.2 | 43797.1 ± 438.4 | 23396.2 ± 591.7 | 1.00 ± 0.01 | **1.88** ± 0.05 | 0.98 | 1.01 | 1.85 | 2.5e-16 / 4.2e-16 | 3.1e-16 / 5.8e-16 |
+| VRR_S_K_SAMECENTER | 19953.9 ± 651.1 | 22655.6 ± 731.1 | 13057.8 ± 166.2 | 0.88 ± 0.04 | **1.53** ± 0.05 | 1.16 | 1.03 | 1.49 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
+| HRR_P_P | 2162.6 ± 77.4 | 2131.1 ± 135.5 | 1965.9 ± 60.3 | 1.01 ± 0.07 | **1.10** ± 0.05 | 1.17 | 1.14 | 1.08 | 2.4e-16 / 5.9e-16 | 2.4e-16 / 5.9e-16 |
+| HRR_D_P | 3462.6 ± 164.2 | 3430.3 ± 73.9 | 3005.9 ± 164.2 | 1.01 ± 0.05 | **1.15** ± 0.08 | 1.16 | 1.06 | 1.11 | 2.2e-16 / 5.3e-16 | 1.8e-16 / 4.6e-16 |
+| HRR_P_D | 3370.8 ± 171.2 | 3376.4 ± 96.3 | 2863.2 ± 106.9 | 1.00 ± 0.06 | **1.18** ± 0.07 | 1.01 | 1.05 | 1.10 | 4.4e-16 / 1.5e-15 | 4.4e-16 / 1.5e-15 |
+| HRR_D_D | 9750.5 ± 250.0 | 8318.9 ± 241.9 | 5650.1 ± 144.2 | 1.17 ± 0.05 | **1.73** ± 0.06 | 1.36 | 1.56 | 1.72 | 3.0e-16 / 4.8e-16 | 3.0e-16 / 6.1e-16 |
+| HRR_F_P | 6843.6 ± 113.8 | 5938.2 ± 150.7 | 4970.0 ± 141.6 | 1.15 ± 0.03 | **1.38** ± 0.05 | 1.26 | 1.26 | 1.44 | 2.6e-16 / 6.7e-16 | 2.9e-16 / 9.3e-16 |
+| HRR_P_F | 6534.8 ± 118.4 | 6505.8 ± 309.1 | 5096.4 ± 161.9 | 1.00 ± 0.05 | **1.28** ± 0.05 | 1.13 | 1.09 | 1.41 | 3.3e-16 / 1.1e-15 | 4.1e-16 / 9.4e-16 |
+| HRR_D_F | 19318.0 ± 1547.1 | 19907.5 ± 1442.9 | 9033.1 ± 277.9 | 0.97 ± 0.10 | **2.14** ± 0.18 | 1.19 | 1.46 | 2.20 | 4.2e-16 / 3.3e-15 | 4.7e-16 / 3.3e-15 |
+| HRR_F_D | 21287.6 ± 1314.3 | 20849.9 ± 776.0 | 8920.5 ± 319.5 | 1.02 ± 0.07 | **2.39** ± 0.17 | 1.17 | 1.55 | 2.41 | 3.4e-16 / 8.7e-16 | 5.5e-16 / 7.3e-16 |
+| HRR_G_P | 14342.4 ± 280.4 | 14094.2 ± 766.6 | 8038.4 ± 532.5 | 1.02 ± 0.06 | **1.78** ± 0.12 | 1.27 | 1.45 | 1.84 | 2.7e-16 / 7.8e-16 | 4.0e-16 / 6.4e-16 |
+| HRR_P_G | 14830.1 ± 519.4 | 14892.0 ± 240.1 | 8105.5 ± 217.8 | 1.00 ± 0.04 | **1.83** ± 0.08 | 1.19 | 1.43 | 1.87 | 3.0e-16 / 1.1e-15 | 3.8e-16 / 1.1e-15 |
+| HRR_D_G | 32864.7 ± 629.5 | 34173.5 ± 258.8 | 15406.5 ± 452.0 | 0.96 ± 0.02 | **2.13** ± 0.07 | 1.09 | 1.24 | 2.15 | 3.5e-16 / 1.7e-15 | 2.3e-16 / 2.1e-15 |
+| HRR_F_F | 37787.6 ± 1030.0 | 38843.1 ± 417.0 | 17628.8 ± 236.9 | 0.97 ± 0.03 | **2.14** ± 0.07 | 1.09 | 1.35 | 1.95 | 1.9e-16 / 7.9e-16 | 1.9e-16 / 7.8e-16 |
+| HRR_G_D | 34114.0 ± 517.3 | 34855.2 ± 1091.3 | 16329.8 ± 1641.4 | 0.98 ± 0.03 | **2.09** ± 0.21 | 1.18 | 1.29 | 2.25 | 3.0e-16 / 7.8e-16 | 2.3e-16 / 8.9e-16 |
+| HRR_H_P | 30570.7 ± 520.5 | 29569.0 ± 1763.2 | 12775.9 ± 180.8 | 1.03 ± 0.06 | **2.39** ± 0.05 | 1.26 | 1.40 | 2.36 | 2.3e-16 / 7.5e-16 | 2.3e-16 / 7.5e-16 |
+| HRR_P_H | 31856.6 ± 1659.0 | 29380.0 ± 2331.6 | 13443.5 ± 341.2 | 1.08 ± 0.10 | **2.37** ± 0.14 | 1.33 | 1.53 | 2.33 | 2.2e-16 / 8.6e-16 | 1.8e-16 / 1.1e-15 |
+| HRR_D_H | 52800.1 ± 757.6 | 54911.5 ± 1078.7 | 28393.4 ± 2385.3 | 0.96 ± 0.02 | **1.86** ± 0.16 | 1.12 | 1.22 | 1.93 | 3.6e-16 / 1.6e-15 | 3.1e-16 / 2.0e-15 |
+| HRR_F_G | 64477.7 ± 733.2 | 63859.9 ± 1894.3 | 29413.2 ± 1809.9 | 1.01 ± 0.03 | **2.19** ± 0.14 | 1.15 | 1.34 | 2.07 | 4.0e-16 / 4.9e-15 | 5.9e-16 / 6.2e-15 |
+| HRR_G_F | 65832.2 ± 1490.2 | 63777.5 ± 914.8 | 28194.3 ± 843.9 | 1.03 ± 0.03 | **2.33** ± 0.09 | 1.19 | 1.37 | 2.28 | 2.2e-16 / 8.6e-16 | 1.6e-16 / 9.6e-16 |
+| HRR_H_D | 49566.7 ± 929.5 | 54075.1 ± 728.9 | 27286.4 ± 2052.3 | 0.92 ± 0.02 | **1.82** ± 0.14 | 1.05 | 1.16 | 1.86 | 3.1e-16 / 1.1e-15 | 2.0e-16 / 1.3e-15 |
+| HRR_I_P | 42622.8 ± 1444.0 | 47397.3 ± 721.5 | 20877.6 ± 293.7 | 0.90 ± 0.03 | **2.04** ± 0.07 | 1.22 | 1.26 | 2.03 | 2.5e-16 / 7.9e-16 | 2.5e-16 / 5.5e-16 |
+| HRR_P_I | 44133.9 ± 953.5 | 47174.6 ± 926.9 | 20505.6 ± 511.0 | 0.94 ± 0.03 | **2.15** ± 0.07 | 1.20 | 1.34 | 2.14 | 3.5e-16 / 7.2e-16 | 2.4e-16 / 5.8e-16 |
+| HRR_D_I | 86499.9 ± 614.8 | 84451.9 ± 404.4 | 39720.5 ± 2603.5 | 1.02 ± 0.01 | **2.18** ± 0.14 | 1.29 | 1.50 | 2.20 | 2.5e-16 / 1.7e-15 | 2.0e-16 / 1.9e-15 |
+| HRR_F_H | 97761.8 ± 914.0 | 96937.1 ± 911.0 | 39484.7 ± 4807.5 | 1.01 ± 0.01 | **2.48** ± 0.30 | 1.22 | 1.42 | 2.53 | 2.3e-16 / 3.5e-15 | 2.4e-16 / 4.0e-15 |
+| HRR_G_G | 107312.9 ± 1409.8 | 108858.2 ± 1942.7 | 41820.1 ± 1231.4 | 0.99 ± 0.02 | **2.57** ± 0.08 | 1.16 | 1.49 | 2.58 | 1.9e-16 / 8.8e-16 | 1.9e-16 / 9.4e-16 |
+| HRR_H_F | 99060.0 ± 704.8 | 98255.8 ± 2224.3 | 40444.8 ± 2346.3 | 1.01 ± 0.02 | **2.45** ± 0.14 | 1.19 | 1.45 | 2.43 | 3.5e-16 / 1.4e-15 | 2.1e-16 / 1.0e-15 |
+| HRR_I_D | 85766.2 ± 847.6 | 82256.7 ± 517.6 | 40370.2 ± 1149.2 | 1.04 ± 0.01 | **2.12** ± 0.06 | 1.29 | 1.51 | 2.02 | 2.1e-16 / 1.2e-15 | 2.4e-16 / 9.6e-16 |
+| HRR_J_P | 67701.4 ± 848.1 | 69667.2 ± 631.9 | 34493.0 ± 3470.8 | 0.97 ± 0.02 | **1.96** ± 0.20 | 1.33 | 1.47 | 2.00 | 2.1e-16 / 7.4e-16 | 3.0e-16 / 7.4e-16 |
+| HRR_P_J | 68332.4 ± 974.2 | 70378.5 ± 219.9 | 31498.4 ± 878.9 | 0.97 ± 0.01 | **2.17** ± 0.07 | 1.33 | 1.50 | 2.04 | 2.1e-16 / 1.1e-15 | 1.8e-16 / 8.8e-16 |
+| HRR_P_P_SAMECENTER | 1797.7 ± 134.6 | 1843.7 ± 124.9 | 1693.0 ± 100.6 | 0.98 ± 0.10 | **1.06** ± 0.10 | 1.03 | 1.06 | 1.04 | 4.1e-16 / 5.0e-16 | 4.1e-16 / 5.0e-16 |
+| HRR_D_P_SAMECENTER | 2769.2 ± 176.6 | 2815.3 ± 165.0 | 2355.2 ± 73.2 | 0.98 ± 0.09 | **1.18** ± 0.08 | 0.99 | 0.99 | 1.11 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
+| HRR_P_D_SAMECENTER | 2720.0 ± 93.8 | 2705.4 ± 114.6 | 2472.1 ± 169.2 | 1.01 ± 0.05 | **1.10** ± 0.08 | 0.99 | 1.00 | 1.09 | 2.0e-16 / 2.7e-16 | 2.0e-16 / 2.7e-16 |
+| HRR_D_D_SAMECENTER | 3482.9 ± 35.4 | 3622.9 ± 82.9 | 3080.1 ± 49.1 | 0.96 ± 0.02 | **1.13** ± 0.02 | 0.99 | 0.99 | 1.14 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
+| HRR_F_P_SAMECENTER | 3517.1 ± 135.1 | 3619.7 ± 116.2 | 2827.1 ± 145.5 | 0.97 ± 0.05 | **1.24** ± 0.08 | 0.99 | 0.99 | 1.22 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
+| HRR_P_F_SAMECENTER | 3509.6 ± 136.9 | 3562.4 ± 193.4 | 2704.8 ± 64.2 | 0.99 ± 0.07 | **1.30** ± 0.06 | 0.97 | 1.00 | 1.24 | 2.8e-16 / 4.1e-16 | 2.8e-16 / 4.1e-16 |
+| HRR_D_F_SAMECENTER | 5406.2 ± 226.6 | 5398.0 ± 185.3 | 4932.9 ± 176.3 | 1.00 ± 0.05 | **1.10** ± 0.06 | 0.99 | 0.98 | 1.08 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
+| HRR_F_D_SAMECENTER | 5486.1 ± 401.6 | 5453.0 ± 303.7 | 4873.5 ± 75.2 | 1.01 ± 0.09 | **1.13** ± 0.08 | 1.00 | 1.00 | 1.10 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
+| HRR_G_P_SAMECENTER | 5057.0 ± 174.1 | 5139.4 ± 205.9 | 4307.6 ± 126.4 | 0.98 ± 0.05 | **1.17** ± 0.05 | 0.97 | 0.99 | 1.15 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
+| HRR_P_G_SAMECENTER | 5015.4 ± 162.3 | 5084.2 ± 186.5 | 4334.8 ± 132.7 | 0.99 ± 0.05 | **1.16** ± 0.05 | 0.98 | 0.98 | 1.12 | 1.7e-16 / 4.4e-16 | 1.7e-16 / 4.4e-16 |
+| HRR_D_G_SAMECENTER | 9437.8 ± 529.0 | 9186.7 ± 311.1 | 7611.7 ± 185.8 | 1.03 ± 0.07 | **1.24** ± 0.08 | 1.04 | 1.16 | 1.25 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| HRR_F_F_SAMECENTER | 9669.4 ± 360.5 | 8667.6 ± 208.3 | 8090.6 ± 196.5 | 1.12 ± 0.05 | **1.20** ± 0.05 | 0.94 | 1.11 | 1.22 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| HRR_G_D_SAMECENTER | 9405.6 ± 297.7 | 9119.5 ± 439.0 | 7734.3 ± 295.3 | 1.03 ± 0.06 | **1.22** ± 0.06 | 0.95 | 1.15 | 1.23 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| HRR_H_P_SAMECENTER | 8523.1 ± 113.7 | 7833.2 ± 68.4 | 6528.3 ± 379.5 | 1.09 ± 0.02 | **1.31** ± 0.08 | 0.98 | 1.23 | 1.28 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| HRR_P_H_SAMECENTER | 8189.2 ± 465.3 | 8165.4 ± 289.8 | 6693.8 ± 328.0 | 1.00 ± 0.07 | **1.22** ± 0.09 | 0.94 | 1.17 | 1.20 | 1.4e-16 / 4.2e-16 | 1.9e-16 / 4.7e-16 |
+| HRR_D_H_SAMECENTER | 15363.1 ± 1233.0 | 15846.9 ± 422.0 | 12688.0 ± 776.0 | 0.97 ± 0.08 | **1.21** ± 0.12 | 1.04 | 1.08 | 1.26 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| HRR_F_G_SAMECENTER | 17491.3 ± 433.7 | 16053.7 ± 1249.3 | 13311.1 ± 433.3 | 1.09 ± 0.09 | **1.31** ± 0.05 | 1.10 | 1.12 | 1.32 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| HRR_G_F_SAMECENTER | 17461.2 ± 284.6 | 15548.4 ± 1392.5 | 12928.6 ± 76.8 | 1.12 ± 0.10 | **1.35** ± 0.02 | 1.05 | 1.05 | 1.34 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| HRR_H_D_SAMECENTER | 15672.8 ± 1270.9 | 15035.9 ± 1469.2 | 12072.3 ± 332.2 | 1.04 ± 0.13 | **1.30** ± 0.11 | 1.09 | 1.08 | 1.27 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| HRR_I_P_SAMECENTER | 13702.6 ± 1143.0 | 13310.5 ± 691.7 | 10665.5 ± 778.2 | 1.03 ± 0.10 | **1.28** ± 0.14 | 0.93 | 1.05 | 1.32 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| HRR_P_I_SAMECENTER | 13278.6 ± 1173.4 | 12861.2 ± 450.5 | 10326.7 ± 221.4 | 1.03 ± 0.10 | **1.29** ± 0.12 | 1.01 | 0.99 | 1.28 | 1.8e-16 / 3.4e-16 | 1.8e-16 / 3.4e-16 |
+| HRR_D_I_SAMECENTER | 25865.5 ± 672.1 | 29873.8 ± 692.2 | 17949.5 ± 551.3 | 0.87 ± 0.03 | **1.44** ± 0.06 | 1.05 | 1.03 | 1.45 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
+| HRR_F_H_SAMECENTER | 27528.5 ± 698.7 | 34032.6 ± 1133.2 | 20058.8 ± 778.4 | 0.81 ± 0.03 | **1.37** ± 0.06 | 1.09 | 1.02 | 1.40 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
+| HRR_G_G_SAMECENTER | 28050.4 ± 1272.4 | 33138.9 ± 1233.0 | 20654.3 ± 971.0 | 0.85 ± 0.05 | **1.36** ± 0.09 | 0.92 | 1.05 | 1.37 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
+| HRR_H_F_SAMECENTER | 27628.2 ± 458.1 | 33550.5 ± 734.9 | 20043.6 ± 806.9 | 0.82 ± 0.02 | **1.38** ± 0.06 | 1.10 | 1.06 | 1.39 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
+| HRR_I_D_SAMECENTER | 26071.0 ± 384.8 | 31615.0 ± 585.3 | 18360.3 ± 646.1 | 0.82 ± 0.02 | **1.42** ± 0.05 | 1.03 | 1.08 | 1.44 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
+| HRR_J_P_SAMECENTER | 24788.1 ± 498.1 | 28555.9 ± 679.7 | 15213.3 ± 462.1 | 0.87 ± 0.03 | **1.63** ± 0.06 | 1.10 | 1.12 | 1.61 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
+| HRR_P_J_SAMECENTER | 23282.3 ± 246.8 | 27941.2 ± 838.4 | 15535.9 ± 288.4 | 0.83 ± 0.03 | **1.50** ± 0.03 | 1.02 | 1.07 | 1.50 | 2.5e-16 / 4.2e-16 | 2.5e-16 / 4.4e-16 |
 
 #### GCC 15.2.1, float, nprim = 1
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 4.9 ± 0.3 | 5.0 ± 0.3 | 4.7 ± 0.1 | 0.98 ± 0.09 | **1.06** ± 0.07 | 0.94 | 0.99 | 1.02 | 0.0e+00 / 0.0e+00 | 0.0e+00 / 0.0e+00 |
-| VRR_P_S | 26.9 ± 0.3 | 24.5 ± 1.3 | 24.4 ± 1.0 | 1.10 ± 0.06 | **1.10** ± 0.04 | 1.09 | 1.11 | 1.06 | 4.3e-08 / 2.0e-08 | 4.3e-08 / 2.0e-08 |
-| VRR_S_P | 24.6 ± 1.1 | 23.5 ± 1.2 | 24.1 ± 0.7 | 1.05 ± 0.07 | **1.02** ± 0.06 | 1.03 | 1.04 | 0.99 | 4.7e-08 / 7.9e-08 | 4.7e-08 / 7.9e-08 |
-| VRR_D_S | 34.7 ± 0.4 | 34.7 ± 0.5 | 35.0 ± 0.7 | 1.00 ± 0.02 | **0.99** ± 0.02 | 1.03 | 1.06 | 0.92 | 5.8e-08 / 4.3e-08 | 8.6e-08 / 4.3e-08 |
-| VRR_P_P | 48.9 ± 6.9 | 39.6 ± 2.9 | 37.7 ± 1.3 | 1.24 ± 0.20 | **1.30** ± 0.19 | 1.20 | 1.24 | 1.17 | 6.2e-08 / 1.5e-07 | 5.5e-08 / 8.2e-08 |
-| VRR_S_D | 33.1 ± 3.9 | 34.0 ± 2.2 | 31.8 ± 2.2 | 0.97 ± 0.13 | **1.04** ± 0.14 | 1.03 | 1.03 | 0.92 | 8.3e-08 / 1.5e-07 | 6.3e-08 / 9.1e-08 |
-| VRR_D_P | 148.6 ± 2.0 | 100.9 ± 0.5 | 98.0 ± 3.5 | 1.47 ± 0.02 | **1.52** ± 0.06 | 1.56 | 1.55 | 1.46 | 6.9e-08 / 1.4e-07 | 7.3e-08 / 9.2e-08 |
-| VRR_F_S | 81.2 ± 2.7 | 81.9 ± 2.1 | 71.3 ± 2.6 | 0.99 ± 0.04 | **1.14** ± 0.06 | 1.15 | 1.15 | 1.15 | 6.0e-08 / 7.0e-08 | 5.9e-08 / 7.0e-08 |
-| VRR_P_D | 137.5 ± 5.1 | 102.6 ± 1.1 | 105.0 ± 2.9 | 1.34 ± 0.05 | **1.31** ± 0.06 | 1.34 | 1.35 | 1.33 | 6.9e-08 / 1.9e-07 | 7.5e-08 / 1.1e-07 |
-| VRR_S_F | 76.7 ± 0.4 | 77.9 ± 1.1 | 69.0 ± 1.6 | 0.98 ± 0.02 | **1.11** ± 0.03 | 1.12 | 1.12 | 1.13 | 1.1e-07 / 1.5e-07 | 1.1e-07 / 1.5e-07 |
-| VRR_D_D | 634.9 ± 27.0 | 438.4 ± 19.0 | 259.9 ± 9.1 | 1.45 ± 0.09 | **2.44** ± 0.13 | 1.97 | 2.46 | 2.45 | 8.4e-08 / 1.4e-07 | 1.2e-07 / 1.3e-07 |
-| VRR_F_P | 488.6 ± 16.4 | 236.1 ± 1.2 | 189.3 ± 0.3 | 2.07 ± 0.07 | **2.58** ± 0.09 | 2.44 | 2.59 | 2.57 | 6.9e-08 / 8.3e-08 | 6.1e-08 / 6.8e-08 |
-| VRR_G_S | 171.2 ± 3.3 | 181.4 ± 1.4 | 137.9 ± 1.1 | 0.94 ± 0.02 | **1.24** ± 0.03 | 1.24 | 1.23 | 1.22 | 7.5e-08 / 9.1e-08 | 6.1e-08 / 9.1e-08 |
-| VRR_P_F | 421.3 ± 12.9 | 241.4 ± 3.0 | 217.2 ± 8.8 | 1.75 ± 0.06 | **1.94** ± 0.10 | 1.85 | 1.89 | 1.93 | 8.3e-08 / 1.6e-07 | 9.8e-08 / 2.0e-07 |
-| VRR_S_G | 171.7 ± 0.5 | 182.6 ± 3.1 | 141.1 ± 2.7 | 0.94 ± 0.02 | **1.22** ± 0.02 | 1.21 | 1.21 | 1.20 | 9.3e-08 / 1.7e-07 | 6.4e-08 / 2.3e-07 |
-| VRR_D_F | 1498.6 ± 32.3 | 827.2 ± 16.7 | 626.2 ± 15.8 | 1.81 ± 0.05 | **2.39** ± 0.08 | 2.15 | 2.24 | 2.39 | 1.1e-07 / 2.7e-07 | 1.9e-07 / 2.1e-07 |
-| VRR_F_D | 1624.6 ± 40.7 | 893.6 ± 8.7 | 502.2 ± 13.0 | 1.82 ± 0.05 | **3.23** ± 0.12 | 2.90 | 3.22 | 3.28 | 1.0e-07 / 1.3e-07 | 1.1e-07 / 1.2e-07 |
-| VRR_G_P | 1152.8 ± 26.0 | 576.7 ± 2.9 | 350.7 ± 8.1 | 2.00 ± 0.05 | **3.29** ± 0.11 | 2.93 | 3.33 | 3.32 | 8.2e-08 / 6.1e-08 | 8.2e-08 / 1.7e-07 |
-| VRR_H_S | 387.9 ± 7.6 | 376.6 ± 8.8 | 262.8 ± 0.7 | 1.03 ± 0.03 | **1.48** ± 0.03 | 1.49 | 1.49 | 1.48 | 6.0e-08 / 1.2e-07 | 6.0e-08 / 7.4e-08 |
-| VRR_P_G | 987.4 ± 37.7 | 574.1 ± 5.8 | 508.8 ± 5.8 | 1.72 ± 0.07 | **1.94** ± 0.08 | 1.91 | 1.93 | 1.92 | 8.7e-08 / 2.5e-07 | 1.3e-07 / 2.5e-07 |
-| VRR_S_H | 393.4 ± 4.7 | 371.8 ± 1.6 | 263.1 ± 1.7 | 1.06 ± 0.01 | **1.50** ± 0.02 | 1.52 | 1.52 | 1.52 | 1.2e-07 / 2.2e-07 | 1.2e-07 / 2.8e-07 |
-| VRR_D_G | 3075.3 ± 28.8 | 1477.8 ± 14.5 | 1412.7 ± 18.9 | 2.08 ± 0.03 | **2.18** ± 0.04 | 2.09 | 1.28 | 2.19 | 1.2e-07 / 2.8e-07 | 7.5e-08 / 3.5e-07 |
-| VRR_F_F | 4324.6 ± 9.8 | 2249.4 ± 14.7 | 1335.9 ± 4.0 | 1.92 ± 0.01 | **3.24** ± 0.01 | 3.43 | 3.22 | 3.23 | 1.0e-07 / 1.9e-07 | 8.1e-08 / 2.3e-07 |
-| VRR_G_D | 3788.2 ± 21.0 | 1468.3 ± 7.9 | 1056.0 ± 7.9 | 2.58 ± 0.02 | **3.59** ± 0.03 | 3.75 | 3.63 | 3.63 | 8.1e-08 / 1.1e-07 | 1.3e-07 / 1.6e-07 |
-| VRR_H_P | 2621.8 ± 6.1 | 1042.7 ± 3.7 | 576.8 ± 6.6 | 2.51 ± 0.01 | **4.55** ± 0.05 | 3.72 | 4.46 | 4.57 | 1.1e-07 / 1.1e-07 | 7.5e-08 / 6.8e-08 |
-| VRR_I_S | 743.4 ± 5.0 | 715.6 ± 10.9 | 409.0 ± 3.5 | 1.04 ± 0.02 | **1.82** ± 0.02 | 1.63 | 1.80 | 1.83 | 1.1e-07 / 7.7e-08 | 8.5e-08 / 8.3e-08 |
-| VRR_P_H | 2001.6 ± 41.8 | 997.9 ± 6.3 | 813.7 ± 36.7 | 2.01 ± 0.04 | **2.46** ± 0.12 | 2.26 | 2.44 | 2.45 | 1.6e-07 / 2.6e-07 | 1.1e-07 / 3.0e-07 |
-| VRR_S_I | 750.0 ± 20.9 | 710.2 ± 12.7 | 412.1 ± 3.3 | 1.06 ± 0.03 | **1.82** ± 0.05 | 1.64 | 1.83 | 1.78 | 1.3e-07 / 2.9e-07 | 7.2e-08 / 3.3e-07 |
-| VRR_D_H | 6624.2 ± 9.9 | 2344.2 ± 41.7 | 2633.1 ± 25.0 | 2.83 ± 0.05 | **2.52** ± 0.02 | 2.61 | 2.51 | 2.39 | 1.1e-07 / 2.8e-07 | 9.6e-08 / 2.7e-07 |
-| VRR_F_G | 11680.7 ± 2187.0 | 4897.6 ± 242.0 | 2502.1 ± 7.1 | 2.38 ± 0.46 | **4.67** ± 0.87 | 4.49 | 4.70 | 4.70 | 1.3e-07 / 2.5e-07 | 1.7e-07 / 4.2e-07 |
-| VRR_G_F | 12972.0 ± 2090.3 | 5248.4 ± 23.9 | 2145.1 ± 17.3 | 2.47 ± 0.40 | **6.05** ± 0.98 | 6.07 | 6.06 | 6.06 | 1.2e-07 / 1.8e-07 | 1.5e-07 / 2.6e-07 |
-| VRR_H_D | 9618.0 ± 32.5 | 2448.5 ± 55.0 | 1608.2 ± 16.7 | 3.93 ± 0.09 | **5.98** ± 0.07 | 5.83 | 5.99 | 3.61 | 1.6e-07 / 1.8e-07 | 9.2e-08 / 1.4e-07 |
-| VRR_I_P | 6194.6 ± 12.1 | 1706.9 ± 8.5 | 981.6 ± 13.0 | 3.63 ± 0.02 | **6.31** ± 0.08 | 5.68 | 6.27 | 6.32 | 1.2e-07 / 1.7e-07 | 8.3e-08 / 1.3e-07 |
-| VRR_J_S | 1410.6 ± 59.1 | 1299.5 ± 41.6 | 658.9 ± 7.6 | 1.09 ± 0.06 | **2.14** ± 0.09 | 1.89 | 2.11 | 2.14 | 7.2e-08 / 1.5e-07 | 7.8e-08 / 1.5e-07 |
-| VRR_P_I | 3438.7 ± 53.7 | 1717.1 ± 4.4 | 1260.4 ± 19.7 | 2.00 ± 0.03 | **2.73** ± 0.06 | 2.61 | 2.72 | 2.72 | 1.3e-07 / 2.6e-07 | 8.1e-08 / 3.4e-07 |
-| VRR_S_J | 1419.5 ± 71.2 | 1272.8 ± 47.8 | 656.3 ± 2.4 | 1.12 ± 0.07 | **2.16** ± 0.11 | 1.90 | 2.17 | 2.16 | 9.0e-08 / 3.2e-07 | 6.5e-08 / 3.2e-07 |
-| VRR_D_I | 13074.2 ± 27.1 | 4003.5 ± 81.7 | 3599.2 ± 7.1 | 3.27 ± 0.07 | **3.63** ± 0.01 | 3.85 | 3.62 | 3.63 | 1.1e-07 / 2.8e-07 | 9.5e-08 / 3.6e-07 |
-| VRR_F_H | 19487.5 ± 52.1 | 8016.3 ± 8.7 | 4959.5 ± 43.3 | 2.43 ± 0.01 | **3.93** ± 0.04 | 4.12 | 3.91 | 3.93 | 1.2e-07 / 3.2e-07 | 7.6e-08 / 7.5e-07 |
-| VRR_G_G | 24131.3 ± 8.0 | 13034.6 ± 480.6 | 3915.7 ± 60.5 | 1.85 ± 0.07 | **6.16** ± 0.10 | 5.96 | 6.14 | 6.15 | 9.0e-08 / 2.7e-07 | 7.6e-08 / 4.6e-07 |
-| VRR_H_F | 22413.7 ± 76.1 | 8955.1 ± 1479.8 | 3166.7 ± 40.0 | 2.50 ± 0.41 | **7.08** ± 0.09 | 6.60 | 7.08 | 7.15 | 9.6e-08 / 1.4e-07 | 7.9e-08 / 2.5e-07 |
-| VRR_I_D | 18828.2 ± 17.6 | 4070.5 ± 133.6 | 2252.5 ± 13.8 | 4.63 ± 0.15 | **8.36** ± 0.05 | 7.61 | 7.78 | 8.44 | 8.8e-08 / 1.9e-07 | 9.3e-08 / 1.4e-07 |
-| VRR_J_P | 10542.2 ± 34.5 | 2819.7 ± 16.1 | 1481.3 ± 6.1 | 3.74 ± 0.02 | **7.12** ± 0.04 | 6.17 | 7.07 | 7.12 | 7.1e-08 / 1.3e-07 | 7.8e-08 / 1.1e-07 |
-| VRR_K_S | 2482.6 ± 38.9 | 2261.6 ± 67.7 | 951.9 ± 15.7 | 1.10 ± 0.04 | **2.61** ± 0.06 | 2.41 | 2.62 | 2.62 | 7.0e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_P_J | 7054.8 ± 32.4 | 2793.5 ± 17.8 | 1806.1 ± 22.4 | 2.53 ± 0.02 | **3.91** ± 0.05 | 3.83 | 3.92 | 3.89 | 1.1e-07 / 2.6e-07 | 6.1e-08 / 3.4e-07 |
-| VRR_S_K | 2538.4 ± 12.1 | 2106.0 ± 5.0 | 964.8 ± 2.7 | 1.21 ± 0.01 | **2.63** ± 0.01 | 2.41 | 2.59 | 2.63 | 7.6e-08 / 3.6e-07 | 4.9e-08 / 3.6e-07 |
-| VRR_S_S_SAMECENTER | 4.6 ± 0.4 | 4.5 ± 0.4 | 4.3 ± 0.2 | 1.02 ± 0.13 | **1.06** ± 0.10 | 0.97 | 0.99 | 1.04 | 0.0e+00 / 0.0e+00 | 0.0e+00 / 0.0e+00 |
-| VRR_P_S_SAMECENTER | 21.2 ± 2.0 | 20.8 ± 1.3 | 20.3 ± 0.2 | 1.02 ± 0.11 | **1.05** ± 0.10 | 0.97 | 0.98 | 1.03 | 3.2e-08 / 3.2e-08 | 3.2e-08 / 3.2e-08 |
-| VRR_S_P_SAMECENTER | 22.5 ± 0.7 | 22.4 ± 0.6 | 21.5 ± 1.5 | 1.01 ± 0.04 | **1.05** ± 0.08 | 1.00 | 1.00 | 1.04 | 3.2e-08 / 3.2e-08 | 3.2e-08 / 3.2e-08 |
-| VRR_D_S_SAMECENTER | 34.5 ± 1.2 | 34.1 ± 1.6 | 34.0 ± 1.7 | 1.01 ± 0.06 | **1.02** ± 0.06 | 1.02 | 1.02 | 1.01 | 7.1e-08 / 4.9e-08 | 7.1e-08 / 4.9e-08 |
-| VRR_P_P_SAMECENTER | 37.8 ± 2.5 | 33.3 ± 2.8 | 31.7 ± 1.3 | 1.14 ± 0.12 | **1.19** ± 0.09 | 1.13 | 1.12 | 0.90 | 7.1e-08 / 4.9e-08 | 7.1e-08 / 4.9e-08 |
-| VRR_S_D_SAMECENTER | 34.5 ± 3.0 | 34.0 ± 2.8 | 34.0 ± 2.9 | 1.01 ± 0.12 | **1.01** ± 0.13 | 1.02 | 1.02 | 1.00 | 7.1e-08 / 4.9e-08 | 7.1e-08 / 4.9e-08 |
-| VRR_D_P_SAMECENTER | 53.0 ± 2.8 | 49.8 ± 2.2 | 50.6 ± 2.8 | 1.06 ± 0.07 | **1.05** ± 0.08 | 1.02 | 1.04 | 0.90 | 6.7e-08 / 5.9e-08 | 6.7e-08 / 5.9e-08 |
-| VRR_F_S_SAMECENTER | 45.6 ± 6.0 | 40.9 ± 2.6 | 43.2 ± 6.7 | 1.12 ± 0.16 | **1.06** ± 0.22 | 1.05 | 1.01 | 0.92 | 6.7e-08 / 5.9e-08 | 6.7e-08 / 5.9e-08 |
-| VRR_P_D_SAMECENTER | 62.7 ± 2.1 | 56.0 ± 3.5 | 55.1 ± 6.2 | 1.12 ± 0.08 | **1.14** ± 0.13 | 1.08 | 1.10 | 0.99 | 6.7e-08 / 5.9e-08 | 6.7e-08 / 5.9e-08 |
-| VRR_S_F_SAMECENTER | 50.1 ± 10.5 | 42.5 ± 3.6 | 42.3 ± 2.9 | 1.18 ± 0.27 | **1.18** ± 0.26 | 1.17 | 1.14 | 0.87 | 6.7e-08 / 5.9e-08 | 6.7e-08 / 5.9e-08 |
-| VRR_D_D_SAMECENTER | 109.5 ± 8.2 | 96.8 ± 1.0 | 104.3 ± 2.2 | 1.13 ± 0.09 | **1.05** ± 0.08 | 1.16 | 1.16 | 1.08 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_F_P_SAMECENTER | 91.5 ± 3.5 | 90.4 ± 6.5 | 90.3 ± 7.0 | 1.01 ± 0.08 | **1.01** ± 0.09 | 1.07 | 1.07 | 0.95 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_G_S_SAMECENTER | 57.3 ± 5.6 | 57.0 ± 4.4 | 55.6 ± 2.2 | 1.01 ± 0.13 | **1.03** ± 0.11 | 1.01 | 1.04 | 0.71 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_P_F_SAMECENTER | 91.5 ± 4.6 | 88.9 ± 9.5 | 92.2 ± 5.7 | 1.03 ± 0.12 | **0.99** ± 0.08 | 1.05 | 1.06 | 1.03 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_S_G_SAMECENTER | 56.5 ± 4.4 | 56.6 ± 4.3 | 54.7 ± 3.4 | 1.00 ± 0.11 | **1.03** ± 0.10 | 1.01 | 1.04 | 0.70 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_D_F_SAMECENTER | 210.7 ± 2.1 | 196.8 ± 3.6 | 183.8 ± 11.1 | 1.07 ± 0.02 | **1.15** ± 0.07 | 1.06 | 1.10 | 1.14 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
-| VRR_F_D_SAMECENTER | 226.1 ± 23.4 | 211.2 ± 5.9 | 196.8 ± 25.2 | 1.07 ± 0.11 | **1.15** ± 0.19 | 1.08 | 1.16 | 1.19 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
-| VRR_G_P_SAMECENTER | 146.0 ± 6.3 | 133.1 ± 1.7 | 159.5 ± 37.9 | 1.10 ± 0.05 | **0.92** ± 0.22 | 1.09 | 0.89 | 0.96 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
-| VRR_H_S_SAMECENTER | 112.0 ± 1.6 | 89.4 ± 2.9 | 99.3 ± 5.3 | 1.25 ± 0.04 | **1.13** ± 0.06 | 1.25 | 1.26 | 0.88 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
-| VRR_P_G_SAMECENTER | 145.9 ± 1.7 | 140.3 ± 8.6 | 149.3 ± 11.2 | 1.04 ± 0.07 | **0.98** ± 0.07 | 1.01 | 0.91 | 0.97 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
-| VRR_S_H_SAMECENTER | 119.6 ± 15.3 | 98.9 ± 5.8 | 99.5 ± 7.4 | 1.21 ± 0.17 | **1.20** ± 0.18 | 1.21 | 1.21 | 0.93 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
-| VRR_D_G_SAMECENTER | 453.9 ± 6.7 | 414.0 ± 10.5 | 391.2 ± 3.6 | 1.10 ± 0.03 | **1.16** ± 0.02 | 1.05 | 1.16 | 1.16 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| VRR_F_F_SAMECENTER | 522.4 ± 1.5 | 492.5 ± 2.3 | 464.2 ± 2.1 | 1.06 ± 0.01 | **1.13** ± 0.01 | 1.08 | 1.12 | 1.14 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| VRR_G_D_SAMECENTER | 465.8 ± 8.0 | 447.9 ± 34.4 | 405.2 ± 8.1 | 1.04 ± 0.08 | **1.15** ± 0.03 | 0.99 | 1.15 | 1.17 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| VRR_H_P_SAMECENTER | 309.2 ± 15.1 | 302.2 ± 15.7 | 279.9 ± 14.8 | 1.02 ± 0.07 | **1.10** ± 0.08 | 1.05 | 1.11 | 1.11 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| VRR_I_S_SAMECENTER | 177.9 ± 3.4 | 175.0 ± 1.7 | 173.6 ± 0.8 | 1.02 ± 0.02 | **1.03** ± 0.02 | 1.01 | 1.03 | 1.02 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| VRR_P_H_SAMECENTER | 309.7 ± 4.4 | 285.3 ± 6.4 | 275.1 ± 7.5 | 1.09 ± 0.03 | **1.13** ± 0.03 | 1.03 | 1.12 | 1.12 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| VRR_S_I_SAMECENTER | 177.7 ± 1.7 | 172.5 ± 0.6 | 173.8 ± 1.5 | 1.03 ± 0.01 | **1.02** ± 0.01 | 0.99 | 1.01 | 1.02 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| VRR_D_H_SAMECENTER | 809.7 ± 8.0 | 787.1 ± 8.8 | 777.8 ± 15.9 | 1.03 ± 0.02 | **1.04** ± 0.02 | 1.04 | 1.06 | 1.04 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
-| VRR_F_G_SAMECENTER | 976.8 ± 14.5 | 943.4 ± 7.4 | 883.2 ± 3.5 | 1.04 ± 0.02 | **1.11** ± 0.02 | 1.05 | 1.10 | 1.10 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
-| VRR_G_F_SAMECENTER | 982.0 ± 23.0 | 938.6 ± 19.9 | 883.8 ± 16.3 | 1.05 ± 0.03 | **1.11** ± 0.03 | 1.05 | 1.11 | 1.12 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
-| VRR_H_D_SAMECENTER | 828.1 ± 10.7 | 791.5 ± 7.8 | 761.8 ± 17.6 | 1.05 ± 0.02 | **1.09** ± 0.03 | 1.06 | 1.10 | 1.07 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
-| VRR_I_P_SAMECENTER | 532.8 ± 11.3 | 514.0 ± 7.0 | 475.2 ± 9.0 | 1.04 ± 0.03 | **1.12** ± 0.03 | 1.06 | 1.12 | 1.14 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
-| VRR_J_S_SAMECENTER | 433.4 ± 25.6 | 434.2 ± 23.5 | 322.8 ± 23.5 | 1.00 ± 0.08 | **1.34** ± 0.13 | 1.02 | 1.29 | 1.33 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
-| VRR_P_I_SAMECENTER | 546.9 ± 21.5 | 520.9 ± 9.3 | 475.1 ± 8.5 | 1.05 ± 0.05 | **1.15** ± 0.05 | 1.05 | 1.14 | 1.16 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
-| VRR_S_J_SAMECENTER | 435.0 ± 11.6 | 432.3 ± 19.9 | 323.1 ± 6.6 | 1.01 ± 0.05 | **1.35** ± 0.05 | 1.02 | 1.21 | 1.34 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
-| VRR_D_I_SAMECENTER | 1360.6 ± 7.4 | 1311.1 ± 12.3 | 1317.7 ± 14.3 | 1.04 ± 0.01 | **1.03** ± 0.01 | 1.04 | 1.04 | 1.04 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
-| VRR_F_H_SAMECENTER | 1591.5 ± 13.3 | 1526.2 ± 48.0 | 1646.4 ± 20.9 | 1.04 ± 0.03 | **0.97** ± 0.01 | 1.03 | 0.97 | 0.97 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
-| VRR_G_G_SAMECENTER | 1679.9 ± 8.2 | 1582.6 ± 1.0 | 1608.1 ± 6.9 | 1.06 ± 0.01 | **1.04** ± 0.01 | 1.04 | 1.05 | 1.04 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
-| VRR_H_F_SAMECENTER | 1617.2 ± 7.3 | 1497.3 ± 11.4 | 1559.7 ± 15.8 | 1.08 ± 0.01 | **1.04** ± 0.01 | 1.04 | 1.03 | 1.04 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
-| VRR_I_D_SAMECENTER | 1360.2 ± 4.9 | 1326.8 ± 13.2 | 1289.2 ± 5.6 | 1.03 ± 0.01 | **1.06** ± 0.01 | 1.04 | 1.05 | 1.05 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
-| VRR_J_P_SAMECENTER | 936.1 ± 4.5 | 897.7 ± 6.7 | 901.6 ± 9.4 | 1.04 ± 0.01 | **1.04** ± 0.01 | 1.03 | 1.04 | 1.05 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
-| VRR_K_S_SAMECENTER | 704.6 ± 11.7 | 695.1 ± 6.2 | 458.9 ± 5.1 | 1.01 ± 0.02 | **1.54** ± 0.03 | 1.28 | 1.51 | 1.54 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 9.3e-08 |
-| VRR_P_J_SAMECENTER | 971.8 ± 2.4 | 939.8 ± 9.2 | 883.8 ± 11.4 | 1.03 ± 0.01 | **1.10** ± 0.01 | 0.97 | 1.09 | 1.09 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
-| VRR_S_K_SAMECENTER | 712.2 ± 4.7 | 703.6 ± 5.5 | 465.2 ± 14.7 | 1.01 ± 0.01 | **1.53** ± 0.05 | 1.29 | 1.51 | 1.53 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 9.3e-08 |
-| HRR_P_P | 71.6 ± 2.5 | 58.4 ± 1.4 | 65.1 ± 1.0 | 1.23 ± 0.05 | **1.10** ± 0.04 | 1.15 | 1.18 | 1.11 | 7.5e-08 / 4.7e-08 | 7.5e-08 / 4.7e-08 |
-| HRR_D_P | 142.3 ± 2.1 | 143.4 ± 2.5 | 127.6 ± 1.6 | 0.99 ± 0.02 | **1.12** ± 0.02 | 1.04 | 1.01 | 1.09 | 7.3e-08 / 9.2e-08 | 7.3e-08 / 9.2e-08 |
-| HRR_P_D | 151.2 ± 3.2 | 141.5 ± 5.0 | 130.7 ± 2.6 | 1.07 ± 0.04 | **1.16** ± 0.03 | 1.09 | 1.10 | 1.16 | 1.0e-07 / 4.4e-07 | 1.5e-07 / 2.8e-07 |
-| HRR_D_D | 565.0 ± 12.2 | 404.8 ± 6.4 | 336.2 ± 33.5 | 1.40 ± 0.04 | **1.68** ± 0.17 | 1.55 | 1.54 | 1.73 | 8.8e-08 / 1.4e-07 | 8.8e-08 / 2.0e-07 |
-| HRR_F_P | 324.1 ± 3.8 | 314.8 ± 4.4 | 247.0 ± 2.6 | 1.03 ± 0.02 | **1.31** ± 0.02 | 1.15 | 1.15 | 1.35 | 1.1e-07 / 7.9e-08 | 7.6e-08 / 6.8e-08 |
-| HRR_P_F | 327.2 ± 11.0 | 316.7 ± 12.9 | 260.9 ± 17.1 | 1.03 ± 0.05 | **1.25** ± 0.09 | 1.14 | 1.12 | 1.34 | 1.1e-07 / 4.7e-07 | 1.2e-07 / 3.2e-07 |
-| HRR_D_F | 972.2 ± 11.7 | 977.4 ± 5.9 | 667.8 ± 15.4 | 0.99 ± 0.01 | **1.46** ± 0.04 | 1.21 | 1.08 | 1.34 | 1.3e-07 / 1.7e-06 | 1.3e-07 / 1.4e-06 |
-| HRR_F_D | 922.3 ± 22.2 | 982.9 ± 17.5 | 646.7 ± 4.0 | 0.94 ± 0.03 | **1.43** ± 0.04 | 1.17 | 1.02 | 1.44 | 1.1e-07 / 1.1e-07 | 1.1e-07 / 1.2e-07 |
-| HRR_G_P | 698.4 ± 13.3 | 677.6 ± 5.4 | 426.0 ± 9.7 | 1.03 ± 0.02 | **1.64** ± 0.05 | 1.31 | 1.33 | 1.63 | 8.2e-08 / 1.3e-07 | 8.2e-08 / 1.1e-07 |
-| HRR_P_G | 673.0 ± 7.5 | 656.7 ± 6.9 | 436.1 ± 9.1 | 1.02 ± 0.02 | **1.54** ± 0.04 | 1.33 | 1.33 | 1.54 | 1.3e-07 / 6.0e-07 | 1.3e-07 / 4.7e-07 |
-| HRR_D_G | 1802.8 ± 34.6 | 1670.1 ± 20.3 | 1204.0 ± 44.0 | 1.08 ± 0.02 | **1.50** ± 0.06 | 1.24 | 1.35 | 1.46 | 2.2e-07 / 2.2e-06 | 1.7e-07 / 1.4e-06 |
-| HRR_F_F | 2037.2 ± 33.1 | 1989.2 ± 49.6 | 1316.2 ± 43.1 | 1.02 ± 0.03 | **1.55** ± 0.06 | 1.32 | 1.34 | 1.54 | 6.2e-08 / 2.0e-07 | 1.0e-07 / 2.4e-07 |
-| HRR_G_D | 1727.5 ± 41.1 | 1644.5 ± 30.3 | 1173.0 ± 18.8 | 1.05 ± 0.03 | **1.47** ± 0.04 | 1.29 | 1.37 | 1.47 | 1.3e-07 / 1.9e-07 | 1.3e-07 / 1.6e-07 |
-| HRR_H_P | 1294.3 ± 29.7 | 1273.5 ± 10.7 | 753.0 ± 38.8 | 1.02 ± 0.02 | **1.72** ± 0.10 | 1.39 | 1.40 | 1.72 | 8.3e-08 / 1.3e-07 | 7.5e-08 / 6.8e-08 |
-| HRR_P_H | 1318.9 ± 64.8 | 1235.2 ± 15.5 | 851.2 ± 48.2 | 1.07 ± 0.05 | **1.55** ± 0.12 | 1.43 | 1.45 | 1.57 | 1.8e-07 / 5.8e-07 | 1.1e-07 / 4.0e-07 |
-| HRR_D_H | 2981.1 ± 21.7 | 2770.3 ± 6.7 | 1970.9 ± 72.8 | 1.08 ± 0.01 | **1.51** ± 0.06 | 1.29 | 1.33 | 1.56 | 1.0e-07 / 2.2e-06 | 9.1e-08 / 1.5e-06 |
-| HRR_F_G | 5727.2 ± 16.3 | 3952.8 ± 43.4 | 2707.6 ± 10.3 | 1.45 ± 0.02 | **2.12** ± 0.01 | 1.68 | 1.81 | 2.12 | 1.4e-07 / 8.4e-06 | 1.2e-07 / 6.0e-06 |
-| HRR_G_F | 6060.1 ± 56.9 | 3666.4 ± 24.1 | 2260.2 ± 34.1 | 1.65 ± 0.02 | **2.68** ± 0.05 | 1.98 | 2.12 | 2.71 | 2.7e-07 / 2.5e-07 | 2.2e-07 / 2.4e-07 |
-| HRR_H_D | 2800.6 ± 6.4 | 2716.7 ± 57.2 | 1860.5 ± 52.7 | 1.03 ± 0.02 | **1.51** ± 0.04 | 1.30 | 1.32 | 1.51 | 1.0e-07 / 1.7e-07 | 1.2e-07 / 1.2e-07 |
-| HRR_I_P | 2111.2 ± 42.5 | 2169.5 ± 21.9 | 1153.3 ± 21.2 | 0.97 ± 0.02 | **1.83** ± 0.05 | 1.40 | 1.53 | 1.84 | 1.1e-07 / 1.3e-07 | 8.6e-08 / 9.9e-08 |
-| HRR_P_I | 2342.0 ± 386.8 | 1925.6 ± 19.4 | 1262.5 ± 29.7 | 1.22 ± 0.20 | **1.86** ± 0.31 | 1.53 | 1.76 | 1.85 | 9.0e-08 / 5.0e-07 | 7.8e-08 / 5.1e-07 |
-| HRR_D_I | 7729.7 ± 94.5 | 5475.6 ± 19.5 | 3412.8 ± 740.3 | 1.41 ± 0.02 | **2.26** ± 0.49 | 1.80 | 1.86 | 2.57 | 1.1e-07 / 2.0e-06 | 1.2e-07 / 1.6e-06 |
-| HRR_F_H | 8752.0 ± 51.7 | 6037.1 ± 28.2 | 3708.7 ± 49.2 | 1.45 ± 0.01 | **2.36** ± 0.03 | 1.86 | 1.85 | 2.39 | 1.2e-07 / 6.8e-06 | 9.0e-08 / 6.7e-06 |
-| HRR_G_G | 9482.5 ± 391.7 | 6757.5 ± 62.5 | 5133.2 ± 107.0 | 1.40 ± 0.06 | **1.85** ± 0.09 | 1.59 | 1.64 | 1.86 | 1.0e-07 / 4.1e-07 | 1.2e-07 / 4.6e-07 |
-| HRR_H_F | 8599.4 ± 134.6 | 6303.0 ± 36.0 | 3684.6 ± 104.7 | 1.36 ± 0.02 | **2.33** ± 0.08 | 1.55 | 1.87 | 2.29 | 9.1e-08 / 2.6e-07 | 1.0e-07 / 2.6e-07 |
-| HRR_I_D | 7919.6 ± 27.0 | 4760.5 ± 49.1 | 2594.2 ± 86.5 | 1.66 ± 0.02 | **3.05** ± 0.10 | 2.02 | 2.07 | 3.06 | 8.4e-08 / 2.0e-07 | 9.3e-08 / 1.5e-07 |
-| HRR_J_P | 3194.2 ± 55.9 | 3370.7 ± 24.2 | 1764.8 ± 28.0 | 0.95 ± 0.02 | **1.81** ± 0.04 | 1.44 | 1.52 | 1.84 | 9.4e-08 / 2.1e-07 | 9.4e-08 / 2.1e-07 |
-| HRR_P_J | 3198.0 ± 9.4 | 3149.2 ± 33.0 | 1922.2 ± 7.9 | 1.02 ± 0.01 | **1.66** ± 0.01 | 1.46 | 1.52 | 1.66 | 1.1e-07 / 5.1e-07 | 7.3e-08 / 4.1e-07 |
-| HRR_P_P_SAMECENTER | 52.1 ± 1.0 | 52.4 ± 1.5 | 57.7 ± 1.5 | 1.00 ± 0.03 | **0.90** ± 0.03 | 1.01 | 1.00 | 0.89 | 7.1e-08 / 4.9e-08 | 7.1e-08 / 4.9e-08 |
-| HRR_D_P_SAMECENTER | 90.5 ± 3.8 | 87.0 ± 5.4 | 96.4 ± 2.5 | 1.04 ± 0.08 | **0.94** ± 0.05 | 1.06 | 1.05 | 0.95 | 6.7e-08 / 5.9e-08 | 7.6e-08 / 5.9e-08 |
-| HRR_P_D_SAMECENTER | 91.1 ± 4.0 | 86.2 ± 3.8 | 97.4 ± 2.8 | 1.06 ± 0.07 | **0.94** ± 0.05 | 1.07 | 1.08 | 0.93 | 6.7e-08 / 5.9e-08 | 7.6e-08 / 5.9e-08 |
-| HRR_D_D_SAMECENTER | 159.0 ± 12.0 | 150.7 ± 3.2 | 154.6 ± 6.8 | 1.06 ± 0.08 | **1.03** ± 0.09 | 1.05 | 1.05 | 1.02 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| HRR_F_P_SAMECENTER | 146.1 ± 0.1 | 137.6 ± 3.3 | 135.9 ± 2.1 | 1.06 ± 0.03 | **1.07** ± 0.02 | 1.02 | 1.01 | 1.06 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| HRR_P_F_SAMECENTER | 141.1 ± 2.7 | 140.1 ± 0.7 | 140.5 ± 3.3 | 1.01 ± 0.02 | **1.00** ± 0.03 | 0.99 | 0.99 | 0.99 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| HRR_D_F_SAMECENTER | 309.3 ± 15.1 | 294.7 ± 11.3 | 272.5 ± 6.5 | 1.05 ± 0.07 | **1.14** ± 0.06 | 1.05 | 1.05 | 1.13 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
-| HRR_F_D_SAMECENTER | 312.3 ± 21.8 | 307.0 ± 19.6 | 277.7 ± 6.9 | 1.02 ± 0.10 | **1.12** ± 0.08 | 1.03 | 1.03 | 1.13 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
-| HRR_G_P_SAMECENTER | 232.5 ± 4.3 | 238.9 ± 13.3 | 231.3 ± 2.6 | 0.97 ± 0.06 | **1.01** ± 0.02 | 0.98 | 0.98 | 1.01 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
-| HRR_P_G_SAMECENTER | 226.6 ± 8.6 | 243.2 ± 15.9 | 227.5 ± 4.6 | 0.93 ± 0.07 | **1.00** ± 0.04 | 0.91 | 0.91 | 1.00 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
-| HRR_D_G_SAMECENTER | 576.7 ± 12.2 | 585.5 ± 12.4 | 540.6 ± 12.2 | 0.98 ± 0.03 | **1.07** ± 0.03 | 0.99 | 1.01 | 1.06 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| HRR_F_F_SAMECENTER | 637.5 ± 8.3 | 636.8 ± 21.8 | 615.9 ± 3.7 | 1.00 ± 0.04 | **1.04** ± 0.01 | 1.01 | 1.03 | 1.03 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| HRR_G_D_SAMECENTER | 604.8 ± 16.2 | 580.8 ± 17.2 | 535.8 ± 3.4 | 1.04 ± 0.04 | **1.13** ± 0.03 | 1.03 | 1.06 | 1.13 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| HRR_H_P_SAMECENTER | 439.2 ± 16.2 | 435.8 ± 29.0 | 378.6 ± 5.3 | 1.01 ± 0.08 | **1.16** ± 0.05 | 1.00 | 1.05 | 1.17 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| HRR_P_H_SAMECENTER | 422.3 ± 3.0 | 411.8 ± 17.0 | 384.2 ± 3.3 | 1.03 ± 0.04 | **1.10** ± 0.01 | 0.99 | 1.02 | 1.10 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
-| HRR_D_H_SAMECENTER | 1035.3 ± 15.9 | 1034.9 ± 18.0 | 937.2 ± 18.2 | 1.00 ± 0.02 | **1.10** ± 0.03 | 1.00 | 1.09 | 1.10 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
-| HRR_F_G_SAMECENTER | 1149.6 ± 24.4 | 1174.3 ± 8.0 | 1329.9 ± 11.8 | 0.98 ± 0.02 | **0.86** ± 0.02 | 0.97 | 1.11 | 0.87 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
-| HRR_G_F_SAMECENTER | 1144.6 ± 32.1 | 1154.6 ± 23.3 | 1313.5 ± 125.2 | 0.99 ± 0.03 | **0.87** ± 0.09 | 0.98 | 1.12 | 0.94 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
-| HRR_H_D_SAMECENTER | 1033.3 ± 32.0 | 1040.8 ± 28.4 | 928.6 ± 11.7 | 0.99 ± 0.04 | **1.11** ± 0.04 | 1.00 | 1.10 | 1.11 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
-| HRR_I_P_SAMECENTER | 816.2 ± 27.0 | 829.8 ± 22.0 | 639.8 ± 15.6 | 0.98 ± 0.04 | **1.28** ± 0.05 | 0.98 | 1.10 | 1.29 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
-| HRR_P_I_SAMECENTER | 841.9 ± 17.9 | 884.7 ± 114.8 | 618.0 ± 8.9 | 0.95 ± 0.13 | **1.36** ± 0.03 | 1.01 | 1.15 | 1.34 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
-| HRR_D_I_SAMECENTER | 1560.1 ± 13.0 | 1476.3 ± 10.3 | 1365.6 ± 27.4 | 1.06 ± 0.01 | **1.14** ± 0.02 | 1.09 | 1.21 | 1.15 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
-| HRR_F_H_SAMECENTER | 2517.2 ± 11.6 | 2425.1 ± 166.6 | 1652.8 ± 157.6 | 1.04 ± 0.07 | **1.52** ± 0.15 | 1.19 | 1.34 | 1.52 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
-| HRR_G_G_SAMECENTER | 2658.4 ± 6.8 | 2339.3 ± 36.8 | 1904.2 ± 266.1 | 1.14 ± 0.02 | **1.40** ± 0.20 | 1.28 | 1.35 | 1.56 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
-| HRR_H_F_SAMECENTER | 2450.4 ± 83.5 | 2150.1 ± 7.5 | 1612.3 ± 123.2 | 1.14 ± 0.04 | **1.52** ± 0.13 | 1.15 | 1.31 | 1.52 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
-| HRR_I_D_SAMECENTER | 1559.7 ± 13.1 | 1467.4 ± 12.6 | 1447.4 ± 137.2 | 1.06 ± 0.01 | **1.08** ± 0.10 | 1.09 | 1.23 | 1.13 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
-| HRR_J_P_SAMECENTER | 1187.4 ± 2.7 | 1168.0 ± 6.4 | 990.7 ± 21.4 | 1.02 ± 0.01 | **1.20** ± 0.03 | 1.06 | 1.19 | 1.21 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
-| HRR_P_J_SAMECENTER | 1196.4 ± 1.7 | 1149.5 ± 5.2 | 1007.2 ± 21.0 | 1.04 ± 0.00 | **1.19** ± 0.02 | 1.06 | 1.19 | 1.19 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
+| VRR_P_S | 25.8 ± 1.4 | 25.0 ± 1.6 | 24.9 ± 1.2 | 1.03 ± 0.09 | **1.04** ± 0.08 | 1.05 | 1.05 | 1.01 | 4.3e-08 / 2.0e-08 | 4.3e-08 / 2.0e-08 |
+| VRR_S_P | 26.1 ± 0.8 | 24.9 ± 0.5 | 24.4 ± 0.9 | 1.05 ± 0.04 | **1.07** ± 0.05 | 1.04 | 1.05 | 1.03 | 4.7e-08 / 7.9e-08 | 4.7e-08 / 7.9e-08 |
+| VRR_D_S | 32.6 ± 2.6 | 32.0 ± 2.6 | 33.8 ± 4.6 | 1.02 ± 0.12 | **0.96** ± 0.15 | 0.98 | 1.01 | 0.93 | 5.8e-08 / 4.3e-08 | 8.6e-08 / 4.3e-08 |
+| VRR_P_P | 52.2 ± 5.1 | 38.8 ± 3.2 | 38.5 ± 1.6 | 1.35 ± 0.17 | **1.35** ± 0.14 | 1.37 | 1.32 | 1.21 | 6.2e-08 / 1.5e-07 | 5.5e-08 / 8.2e-08 |
+| VRR_S_D | 33.7 ± 2.7 | 35.0 ± 2.1 | 33.1 ± 1.8 | 0.96 ± 0.10 | **1.02** ± 0.10 | 1.04 | 1.02 | 0.94 | 8.3e-08 / 1.5e-07 | 6.3e-08 / 9.1e-08 |
+| VRR_D_P | 145.9 ± 1.3 | 101.4 ± 0.9 | 94.7 ± 0.9 | 1.44 ± 0.02 | **1.54** ± 0.02 | 1.55 | 1.51 | 1.41 | 6.9e-08 / 1.4e-07 | 7.3e-08 / 9.2e-08 |
+| VRR_F_S | 78.3 ± 3.6 | 79.0 ± 1.9 | 68.8 ± 0.5 | 0.99 ± 0.05 | **1.14** ± 0.05 | 1.14 | 1.14 | 1.15 | 6.0e-08 / 7.0e-08 | 5.9e-08 / 7.0e-08 |
+| VRR_P_D | 138.7 ± 6.5 | 101.4 ± 1.1 | 104.9 ± 1.9 | 1.37 ± 0.07 | **1.32** ± 0.07 | 1.36 | 1.37 | 1.29 | 6.9e-08 / 1.9e-07 | 7.5e-08 / 1.1e-07 |
+| VRR_S_F | 77.1 ± 0.4 | 78.9 ± 1.3 | 68.4 ± 0.9 | 0.98 ± 0.02 | **1.13** ± 0.02 | 1.10 | 1.09 | 1.14 | 1.1e-07 / 1.5e-07 | 1.1e-07 / 1.5e-07 |
+| VRR_D_D | 609.7 ± 33.2 | 417.8 ± 2.3 | 256.0 ± 8.2 | 1.46 ± 0.08 | **2.38** ± 0.15 | 2.04 | 2.41 | 2.42 | 8.4e-08 / 1.4e-07 | 1.2e-07 / 1.3e-07 |
+| VRR_F_P | 481.5 ± 19.1 | 236.9 ± 3.5 | 191.8 ± 3.8 | 2.03 ± 0.09 | **2.51** ± 0.11 | 2.40 | 2.55 | 2.52 | 6.9e-08 / 8.3e-08 | 6.1e-08 / 6.8e-08 |
+| VRR_G_S | 170.7 ± 0.9 | 181.8 ± 1.0 | 140.2 ± 2.3 | 0.94 ± 0.01 | **1.22** ± 0.02 | 1.23 | 1.24 | 1.21 | 7.5e-08 / 9.1e-08 | 6.1e-08 / 9.1e-08 |
+| VRR_P_F | 433.7 ± 34.4 | 239.8 ± 1.1 | 216.8 ± 7.5 | 1.81 ± 0.14 | **2.00** ± 0.17 | 1.90 | 1.94 | 1.99 | 8.3e-08 / 1.6e-07 | 9.8e-08 / 2.0e-07 |
+| VRR_S_G | 171.5 ± 0.2 | 181.2 ± 0.3 | 139.6 ± 0.7 | 0.95 ± 0.00 | **1.23** ± 0.01 | 1.23 | 1.24 | 1.22 | 9.3e-08 / 1.7e-07 | 6.4e-08 / 2.3e-07 |
+| VRR_D_F | 1480.5 ± 25.3 | 830.1 ± 2.2 | 615.7 ± 10.6 | 1.78 ± 0.03 | **2.40** ± 0.06 | 2.18 | 2.23 | 2.38 | 1.1e-07 / 2.7e-07 | 1.9e-07 / 2.1e-07 |
+| VRR_F_D | 1614.3 ± 56.5 | 894.6 ± 14.0 | 501.6 ± 4.5 | 1.80 ± 0.07 | **3.22** ± 0.12 | 2.86 | 3.15 | 3.21 | 1.0e-07 / 1.3e-07 | 1.1e-07 / 1.2e-07 |
+| VRR_G_P | 1158.4 ± 29.6 | 580.4 ± 6.5 | 348.7 ± 2.0 | 2.00 ± 0.06 | **3.32** ± 0.09 | 2.92 | 3.28 | 3.30 | 8.2e-08 / 6.1e-08 | 8.2e-08 / 1.7e-07 |
+| VRR_H_S | 372.5 ± 9.1 | 372.4 ± 4.6 | 264.0 ± 3.8 | 1.00 ± 0.03 | **1.41** ± 0.04 | 1.41 | 1.42 | 1.41 | 6.0e-08 / 1.2e-07 | 6.0e-08 / 7.4e-08 |
+| VRR_P_G | 985.3 ± 17.6 | 576.3 ± 6.1 | 512.7 ± 11.2 | 1.71 ± 0.04 | **1.92** ± 0.05 | 1.90 | 1.92 | 1.93 | 8.7e-08 / 2.5e-07 | 1.3e-07 / 2.5e-07 |
+| VRR_S_H | 395.0 ± 3.5 | 375.9 ± 4.5 | 266.1 ± 5.6 | 1.05 ± 0.02 | **1.48** ± 0.03 | 1.52 | 1.52 | 1.52 | 1.2e-07 / 2.2e-07 | 1.2e-07 / 2.8e-07 |
+| VRR_D_G | 4253.3 ± 2648.1 | 1462.0 ± 18.9 | 1421.1 ± 28.9 | 2.91 ± 1.81 | **2.99** ± 1.86 | 2.84 | 2.99 | 3.00 | 1.2e-07 / 2.8e-07 | 7.5e-08 / 3.5e-07 |
+| VRR_F_F | 4363.6 ± 113.3 | 2247.2 ± 29.7 | 1350.9 ± 23.9 | 1.94 ± 0.06 | **3.23** ± 0.10 | 3.46 | 3.27 | 3.26 | 1.0e-07 / 1.9e-07 | 8.1e-08 / 2.3e-07 |
+| VRR_G_D | 3915.6 ± 358.2 | 1451.0 ± 14.4 | 1047.8 ± 7.3 | 2.70 ± 0.25 | **3.74** ± 0.34 | 3.93 | 3.76 | 3.80 | 8.1e-08 / 1.1e-07 | 1.3e-07 / 1.6e-07 |
+| VRR_H_P | 3736.5 ± 2543.9 | 1039.2 ± 11.1 | 579.2 ± 7.6 | 3.60 ± 2.45 | **6.45** ± 4.39 | 5.31 | 6.38 | 6.51 | 1.1e-07 / 1.1e-07 | 7.5e-08 / 6.8e-08 |
+| VRR_I_S | 742.5 ± 19.9 | 707.2 ± 14.3 | 412.0 ± 4.1 | 1.05 ± 0.04 | **1.80** ± 0.05 | 1.63 | 1.81 | 1.81 | 1.1e-07 / 7.7e-08 | 8.5e-08 / 8.3e-08 |
+| VRR_P_H | 2006.3 ± 32.3 | 993.0 ± 8.8 | 824.4 ± 21.4 | 2.02 ± 0.04 | **2.43** ± 0.07 | 2.29 | 2.43 | 2.44 | 1.6e-07 / 2.6e-07 | 1.1e-07 / 3.0e-07 |
+| VRR_S_I | 729.4 ± 21.5 | 705.4 ± 16.0 | 413.6 ± 4.1 | 1.03 ± 0.04 | **1.76** ± 0.05 | 1.60 | 1.75 | 1.77 | 1.3e-07 / 2.9e-07 | 7.2e-08 / 3.3e-07 |
+| VRR_D_H | 6615.9 ± 27.4 | 2344.0 ± 42.2 | 2625.9 ± 12.9 | 2.82 ± 0.05 | **2.52** ± 0.02 | 2.63 | 2.53 | 2.54 | 1.1e-07 / 2.8e-07 | 9.6e-08 / 2.7e-07 |
+| VRR_F_G | 10375.5 ± 476.4 | 4834.0 ± 320.9 | 2466.1 ± 23.6 | 2.15 ± 0.17 | **4.21** ± 0.20 | 4.01 | 4.23 | 4.23 | 1.3e-07 / 2.5e-07 | 1.7e-07 / 4.2e-07 |
+| VRR_G_F | 11791.4 ± 28.4 | 5272.0 ± 25.9 | 2128.1 ± 25.2 | 2.24 ± 0.01 | **5.54** ± 0.07 | 5.45 | 5.49 | 5.51 | 1.2e-07 / 1.8e-07 | 1.5e-07 / 2.6e-07 |
+| VRR_H_D | 9587.3 ± 21.7 | 2451.6 ± 56.5 | 1616.5 ± 11.7 | 3.91 ± 0.09 | **5.93** ± 0.04 | 5.77 | 5.96 | 5.93 | 1.6e-07 / 1.8e-07 | 9.2e-08 / 1.4e-07 |
+| VRR_I_P | 6210.5 ± 28.6 | 1693.4 ± 13.7 | 986.7 ± 11.9 | 3.67 ± 0.03 | **6.29** ± 0.08 | 5.66 | 6.30 | 6.32 | 1.2e-07 / 1.7e-07 | 8.3e-08 / 1.3e-07 |
+| VRR_J_S | 1398.7 ± 56.4 | 1309.9 ± 37.9 | 655.9 ± 3.1 | 1.07 ± 0.05 | **2.13** ± 0.09 | 1.87 | 2.13 | 2.14 | 7.2e-08 / 1.5e-07 | 7.8e-08 / 1.5e-07 |
+| VRR_P_I | 4119.0 ± 1452.3 | 1731.2 ± 58.6 | 1251.2 ± 16.9 | 2.38 ± 0.84 | **3.29** ± 1.16 | 3.14 | 3.29 | 3.29 | 1.3e-07 / 2.6e-07 | 8.1e-08 / 3.4e-07 |
+| VRR_S_J | 1418.3 ± 53.4 | 1272.5 ± 40.1 | 662.1 ± 6.6 | 1.11 ± 0.05 | **2.14** ± 0.08 | 1.88 | 2.14 | 2.16 | 9.0e-08 / 3.2e-07 | 6.5e-08 / 3.2e-07 |
+| VRR_D_I | 13156.6 ± 76.0 | 4013.0 ± 93.7 | 3617.2 ± 21.6 | 3.28 ± 0.08 | **3.64** ± 0.03 | 3.90 | 3.64 | 3.64 | 1.1e-07 / 2.8e-07 | 9.5e-08 / 3.6e-07 |
+| VRR_F_H | 19511.2 ± 42.9 | 8034.0 ± 51.3 | 5473.5 ± 1021.7 | 2.43 ± 0.02 | **3.56** ± 0.67 | 4.30 | 3.89 | 3.89 | 1.2e-07 / 3.2e-07 | 7.6e-08 / 7.5e-07 |
+| VRR_G_G | 24152.3 ± 66.3 | 12756.1 ± 38.1 | 3948.5 ± 54.0 | 1.89 ± 0.01 | **6.12** ± 0.09 | 5.95 | 4.50 | 6.13 | 9.0e-08 / 2.7e-07 | 7.6e-08 / 4.6e-07 |
+| VRR_H_F | 22375.9 ± 40.5 | 8812.9 ± 1537.4 | 3174.5 ± 25.7 | 2.54 ± 0.44 | **7.05** ± 0.06 | 6.50 | 7.07 | 7.07 | 9.6e-08 / 1.4e-07 | 7.9e-08 / 2.5e-07 |
+| VRR_I_D | 18864.1 ± 122.9 | 4138.6 ± 99.4 | 2257.7 ± 37.3 | 4.56 ± 0.11 | **8.36** ± 0.15 | 7.56 | 8.41 | 8.38 | 8.8e-08 / 1.9e-07 | 9.3e-08 / 1.4e-07 |
+| VRR_J_P | 10565.4 ± 16.6 | 2802.4 ± 18.5 | 1473.4 ± 28.5 | 3.77 ± 0.03 | **7.17** ± 0.14 | 6.23 | 7.15 | 7.14 | 7.1e-08 / 1.3e-07 | 7.8e-08 / 1.1e-07 |
+| VRR_K_S | 2521.2 ± 50.6 | 2317.9 ± 64.9 | 956.9 ± 17.1 | 1.09 ± 0.04 | **2.63** ± 0.07 | 2.39 | 2.63 | 2.65 | 7.0e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_P_J | 7062.9 ± 30.3 | 2829.3 ± 32.1 | 1826.6 ± 31.9 | 2.50 ± 0.03 | **3.87** ± 0.07 | 3.41 | 3.89 | 3.87 | 1.1e-07 / 2.6e-07 | 6.1e-08 / 3.4e-07 |
+| VRR_S_K | 2527.1 ± 40.0 | 2100.6 ± 27.1 | 959.9 ± 13.2 | 1.20 ± 0.02 | **2.63** ± 0.06 | 2.41 | 2.66 | 2.66 | 7.6e-08 / 3.6e-07 | 4.9e-08 / 3.6e-07 |
+| VRR_P_S_SAMECENTER | 20.9 ± 1.6 | 21.2 ± 1.6 | 20.8 ± 1.5 | 0.99 ± 0.11 | **1.00** ± 0.10 | 0.94 | 0.95 | 1.03 | 3.2e-08 / 3.2e-08 | 3.2e-08 / 3.2e-08 |
+| VRR_S_P_SAMECENTER | 22.6 ± 1.0 | 22.0 ± 1.9 | 21.5 ± 1.7 | 1.03 ± 0.10 | **1.05** ± 0.10 | 0.99 | 1.00 | 1.04 | 3.2e-08 / 3.2e-08 | 3.2e-08 / 3.2e-08 |
+| VRR_D_S_SAMECENTER | 33.7 ± 2.0 | 32.5 ± 2.0 | 32.8 ± 2.2 | 1.04 ± 0.09 | **1.03** ± 0.09 | 1.04 | 1.05 | 1.02 | 7.1e-08 / 4.9e-08 | 7.1e-08 / 4.9e-08 |
+| VRR_P_P_SAMECENTER | 41.1 ± 2.5 | 37.4 ± 2.4 | 35.5 ± 2.3 | 1.10 ± 0.10 | **1.16** ± 0.10 | 1.09 | 1.12 | 0.87 | 7.1e-08 / 4.9e-08 | 7.1e-08 / 4.9e-08 |
+| VRR_S_D_SAMECENTER | 33.9 ± 2.5 | 33.0 ± 2.5 | 33.2 ± 2.7 | 1.03 ± 0.11 | **1.02** ± 0.11 | 1.02 | 1.02 | 0.99 | 7.1e-08 / 4.9e-08 | 7.1e-08 / 4.9e-08 |
+| VRR_D_P_SAMECENTER | 54.5 ± 4.2 | 54.1 ± 5.2 | 51.5 ± 2.4 | 1.01 ± 0.13 | **1.06** ± 0.10 | 1.03 | 1.01 | 0.88 | 6.7e-08 / 5.9e-08 | 6.7e-08 / 5.9e-08 |
+| VRR_F_S_SAMECENTER | 50.2 ± 4.3 | 46.4 ± 5.7 | 48.4 ± 3.0 | 1.08 ± 0.16 | **1.04** ± 0.11 | 1.03 | 1.05 | 0.91 | 6.7e-08 / 5.9e-08 | 6.7e-08 / 5.9e-08 |
+| VRR_P_D_SAMECENTER | 54.5 ± 3.8 | 57.7 ± 4.2 | 58.1 ± 9.9 | 0.94 ± 0.10 | **0.94** ± 0.17 | 1.02 | 0.91 | 0.78 | 6.7e-08 / 5.9e-08 | 6.7e-08 / 5.9e-08 |
+| VRR_S_F_SAMECENTER | 48.7 ± 3.3 | 44.2 ± 2.5 | 44.6 ± 0.7 | 1.10 ± 0.10 | **1.09** ± 0.08 | 1.07 | 1.06 | 0.90 | 6.7e-08 / 5.9e-08 | 6.7e-08 / 5.9e-08 |
+| VRR_D_D_SAMECENTER | 108.7 ± 6.0 | 99.4 ± 1.7 | 101.5 ± 5.5 | 1.09 ± 0.06 | **1.07** ± 0.08 | 1.11 | 1.06 | 1.06 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_F_P_SAMECENTER | 97.1 ± 11.6 | 87.6 ± 6.9 | 84.9 ± 1.7 | 1.11 ± 0.16 | **1.14** ± 0.14 | 1.14 | 1.14 | 1.04 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_G_S_SAMECENTER | 60.6 ± 5.5 | 60.2 ± 3.3 | 57.4 ± 4.2 | 1.01 ± 0.11 | **1.06** ± 0.12 | 1.00 | 1.00 | 0.71 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_P_F_SAMECENTER | 96.1 ± 9.7 | 94.2 ± 5.8 | 84.7 ± 2.8 | 1.02 ± 0.12 | **1.13** ± 0.12 | 1.15 | 1.16 | 1.12 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_S_G_SAMECENTER | 59.4 ± 3.8 | 58.9 ± 1.8 | 54.6 ± 1.7 | 1.01 ± 0.07 | **1.09** ± 0.08 | 1.08 | 1.07 | 0.73 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_D_F_SAMECENTER | 209.8 ± 4.8 | 202.7 ± 6.7 | 186.9 ± 13.5 | 1.04 ± 0.04 | **1.12** ± 0.09 | 1.04 | 1.15 | 1.12 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
+| VRR_F_D_SAMECENTER | 210.7 ± 5.9 | 202.8 ± 7.6 | 184.0 ± 22.3 | 1.04 ± 0.05 | **1.14** ± 0.14 | 1.04 | 1.12 | 1.12 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
+| VRR_G_P_SAMECENTER | 144.6 ± 2.3 | 141.3 ± 6.0 | 164.5 ± 25.7 | 1.02 ± 0.05 | **0.88** ± 0.14 | 1.01 | 0.86 | 0.89 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
+| VRR_H_S_SAMECENTER | 109.0 ± 4.9 | 94.8 ± 7.5 | 97.7 ± 5.3 | 1.15 ± 0.10 | **1.12** ± 0.08 | 1.11 | 1.12 | 0.83 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
+| VRR_P_G_SAMECENTER | 148.6 ± 9.0 | 141.5 ± 9.1 | 154.2 ± 16.4 | 1.05 ± 0.09 | **0.96** ± 0.12 | 1.09 | 0.93 | 1.01 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
+| VRR_S_H_SAMECENTER | 114.6 ± 15.2 | 101.1 ± 13.6 | 103.5 ± 11.7 | 1.13 ± 0.21 | **1.11** ± 0.19 | 1.09 | 1.10 | 0.84 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
+| VRR_D_G_SAMECENTER | 455.0 ± 4.5 | 414.0 ± 4.6 | 386.9 ± 12.9 | 1.10 ± 0.02 | **1.18** ± 0.04 | 1.05 | 1.16 | 1.17 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| VRR_F_F_SAMECENTER | 566.4 ± 86.0 | 490.1 ± 8.6 | 460.2 ± 7.3 | 1.16 ± 0.18 | **1.23** ± 0.19 | 1.16 | 1.22 | 1.23 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| VRR_G_D_SAMECENTER | 445.8 ± 5.3 | 425.8 ± 6.2 | 396.8 ± 7.3 | 1.05 ± 0.02 | **1.12** ± 0.02 | 1.05 | 1.11 | 1.12 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| VRR_H_P_SAMECENTER | 303.8 ± 4.4 | 287.6 ± 3.6 | 271.0 ± 5.5 | 1.06 ± 0.02 | **1.12** ± 0.03 | 1.01 | 1.11 | 1.12 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| VRR_I_S_SAMECENTER | 183.6 ± 4.8 | 175.6 ± 1.5 | 177.0 ± 5.0 | 1.05 ± 0.03 | **1.04** ± 0.04 | 1.03 | 1.05 | 1.04 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| VRR_P_H_SAMECENTER | 313.1 ± 4.1 | 287.9 ± 3.2 | 272.9 ± 2.1 | 1.09 ± 0.02 | **1.15** ± 0.02 | 1.04 | 1.16 | 1.15 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| VRR_S_I_SAMECENTER | 181.8 ± 5.1 | 177.6 ± 5.1 | 176.3 ± 3.8 | 1.02 ± 0.04 | **1.03** ± 0.04 | 1.02 | 1.03 | 1.03 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| VRR_D_H_SAMECENTER | 812.1 ± 13.2 | 793.4 ± 15.0 | 776.8 ± 13.6 | 1.02 ± 0.03 | **1.05** ± 0.02 | 1.05 | 1.06 | 1.05 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
+| VRR_F_G_SAMECENTER | 982.3 ± 17.2 | 941.8 ± 21.6 | 892.0 ± 19.6 | 1.04 ± 0.03 | **1.10** ± 0.03 | 1.05 | 1.10 | 1.09 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
+| VRR_G_F_SAMECENTER | 982.3 ± 13.2 | 943.3 ± 12.1 | 868.0 ± 21.7 | 1.04 ± 0.02 | **1.13** ± 0.03 | 1.05 | 1.12 | 1.12 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
+| VRR_H_D_SAMECENTER | 832.0 ± 8.1 | 796.6 ± 7.8 | 775.9 ± 14.9 | 1.04 ± 0.01 | **1.07** ± 0.02 | 1.06 | 1.10 | 1.08 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
+| VRR_I_P_SAMECENTER | 532.1 ± 7.3 | 514.2 ± 5.4 | 477.6 ± 5.7 | 1.03 ± 0.02 | **1.11** ± 0.02 | 1.05 | 1.12 | 1.13 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
+| VRR_J_S_SAMECENTER | 423.1 ± 25.2 | 431.6 ± 15.5 | 321.0 ± 11.1 | 0.98 ± 0.07 | **1.32** ± 0.09 | 1.00 | 1.28 | 1.32 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
+| VRR_P_I_SAMECENTER | 541.8 ± 12.6 | 511.4 ± 7.7 | 492.7 ± 47.9 | 1.06 ± 0.03 | **1.10** ± 0.11 | 1.05 | 1.10 | 1.10 | 7.3e-08 / 4.2e-08 | 9.5e-08 / 9.2e-08 |
+| VRR_S_J_SAMECENTER | 434.4 ± 26.8 | 430.4 ± 20.9 | 327.5 ± 20.0 | 1.01 ± 0.08 | **1.33** ± 0.12 | 1.03 | 1.28 | 1.33 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
+| VRR_D_I_SAMECENTER | 1345.1 ± 18.5 | 1312.7 ± 17.5 | 1318.1 ± 21.3 | 1.02 ± 0.02 | **1.02** ± 0.02 | 1.03 | 1.02 | 1.02 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
+| VRR_F_H_SAMECENTER | 1598.8 ± 9.9 | 1508.8 ± 18.5 | 1658.6 ± 23.8 | 1.06 ± 0.01 | **0.96** ± 0.02 | 1.03 | 0.96 | 0.97 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
+| VRR_G_G_SAMECENTER | 1702.9 ± 32.2 | 1609.4 ± 21.2 | 1637.2 ± 19.3 | 1.06 ± 0.02 | **1.04** ± 0.02 | 1.04 | 1.04 | 1.04 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
+| VRR_H_F_SAMECENTER | 1606.7 ± 18.7 | 1488.1 ± 25.5 | 1561.5 ± 19.6 | 1.08 ± 0.02 | **1.03** ± 0.02 | 1.04 | 1.03 | 1.03 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
+| VRR_I_D_SAMECENTER | 1355.1 ± 17.7 | 1320.1 ± 20.4 | 1303.5 ± 20.3 | 1.03 ± 0.02 | **1.04** ± 0.02 | 1.04 | 1.05 | 1.04 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
+| VRR_J_P_SAMECENTER | 922.7 ± 9.6 | 902.2 ± 13.7 | 896.6 ± 23.1 | 1.02 ± 0.02 | **1.03** ± 0.03 | 1.02 | 1.05 | 1.04 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
+| VRR_K_S_SAMECENTER | 716.3 ± 18.1 | 712.5 ± 34.6 | 460.0 ± 6.0 | 1.01 ± 0.06 | **1.56** ± 0.04 | 1.26 | 1.54 | 1.54 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 9.3e-08 |
+| VRR_P_J_SAMECENTER | 978.2 ± 8.7 | 945.8 ± 9.7 | 896.6 ± 8.2 | 1.03 ± 0.01 | **1.09** ± 0.01 | 0.98 | 1.09 | 1.09 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.9e-07 |
+| VRR_S_K_SAMECENTER | 711.5 ± 10.9 | 705.4 ± 12.2 | 462.2 ± 7.8 | 1.01 ± 0.02 | **1.54** ± 0.04 | 1.29 | 1.53 | 1.54 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 9.3e-08 |
+| HRR_P_P | 73.1 ± 1.7 | 61.5 ± 4.1 | 68.2 ± 3.4 | 1.19 ± 0.08 | **1.07** ± 0.06 | 1.18 | 1.18 | 1.08 | 7.5e-08 / 4.7e-08 | 7.5e-08 / 4.7e-08 |
+| HRR_D_P | 145.6 ± 7.2 | 144.1 ± 1.9 | 126.4 ± 0.6 | 1.01 ± 0.05 | **1.15** ± 0.06 | 1.02 | 1.01 | 1.11 | 7.3e-08 / 9.2e-08 | 7.3e-08 / 9.2e-08 |
+| HRR_P_D | 156.9 ± 9.9 | 143.0 ± 10.3 | 127.8 ± 1.2 | 1.10 ± 0.10 | **1.23** ± 0.08 | 1.13 | 1.13 | 1.21 | 1.0e-07 / 4.4e-07 | 1.5e-07 / 2.8e-07 |
+| HRR_D_D | 552.9 ± 16.2 | 410.7 ± 16.4 | 315.7 ± 19.1 | 1.35 ± 0.07 | **1.75** ± 0.12 | 1.55 | 1.55 | 1.76 | 8.8e-08 / 1.4e-07 | 8.8e-08 / 2.0e-07 |
+| HRR_F_P | 316.8 ± 3.4 | 314.2 ± 6.5 | 248.0 ± 2.8 | 1.01 ± 0.02 | **1.28** ± 0.02 | 1.14 | 1.14 | 1.31 | 1.1e-07 / 7.9e-08 | 7.6e-08 / 6.8e-08 |
+| HRR_P_F | 317.5 ± 3.3 | 299.7 ± 3.1 | 257.5 ± 9.5 | 1.06 ± 0.02 | **1.23** ± 0.05 | 1.19 | 1.19 | 1.21 | 1.1e-07 / 4.7e-07 | 1.2e-07 / 3.2e-07 |
+| HRR_D_F | 988.3 ± 39.1 | 1005.5 ± 28.3 | 692.0 ± 34.2 | 0.98 ± 0.05 | **1.43** ± 0.09 | 1.19 | 1.08 | 1.47 | 1.3e-07 / 1.7e-06 | 1.3e-07 / 1.4e-06 |
+| HRR_F_D | 923.4 ± 13.0 | 977.5 ± 8.9 | 651.1 ± 5.9 | 0.94 ± 0.02 | **1.42** ± 0.02 | 1.17 | 1.03 | 1.44 | 1.1e-07 / 1.1e-07 | 1.1e-07 / 1.2e-07 |
+| HRR_G_P | 687.1 ± 19.5 | 676.6 ± 10.0 | 424.3 ± 3.6 | 1.02 ± 0.03 | **1.62** ± 0.05 | 1.31 | 1.34 | 1.63 | 8.2e-08 / 1.3e-07 | 8.2e-08 / 1.1e-07 |
+| HRR_P_G | 681.7 ± 22.8 | 663.0 ± 19.9 | 439.5 ± 8.0 | 1.03 ± 0.05 | **1.55** ± 0.06 | 1.32 | 1.33 | 1.55 | 1.3e-07 / 6.0e-07 | 1.3e-07 / 4.7e-07 |
+| HRR_D_G | 1873.6 ± 134.2 | 1647.3 ± 10.6 | 1203.4 ± 27.3 | 1.14 ± 0.08 | **1.56** ± 0.12 | 1.30 | 1.40 | 1.56 | 2.2e-07 / 2.2e-06 | 1.7e-07 / 1.4e-06 |
+| HRR_F_F | 1993.2 ± 19.7 | 1974.9 ± 24.7 | 1310.7 ± 9.0 | 1.01 ± 0.02 | **1.52** ± 0.02 | 1.29 | 1.31 | 1.52 | 6.2e-08 / 2.0e-07 | 1.0e-07 / 2.4e-07 |
+| HRR_G_D | 1711.0 ± 30.0 | 1629.7 ± 29.0 | 1137.1 ± 33.9 | 1.05 ± 0.03 | **1.50** ± 0.05 | 1.27 | 1.36 | 1.48 | 1.3e-07 / 1.9e-07 | 1.3e-07 / 1.6e-07 |
+| HRR_H_P | 1270.2 ± 47.4 | 1301.3 ± 34.8 | 729.8 ± 48.1 | 0.98 ± 0.04 | **1.74** ± 0.13 | 1.35 | 1.37 | 1.75 | 8.3e-08 / 1.3e-07 | 7.5e-08 / 6.8e-08 |
+| HRR_P_H | 1284.5 ± 63.7 | 1244.7 ± 27.5 | 832.6 ± 39.4 | 1.03 ± 0.06 | **1.54** ± 0.11 | 1.36 | 1.43 | 1.54 | 1.8e-07 / 5.8e-07 | 1.1e-07 / 4.0e-07 |
+| HRR_D_H | 2983.7 ± 11.7 | 2787.5 ± 12.5 | 1920.9 ± 33.7 | 1.07 ± 0.01 | **1.55** ± 0.03 | 1.28 | 1.31 | 1.56 | 1.0e-07 / 2.2e-06 | 9.1e-08 / 1.5e-06 |
+| HRR_F_G | 6157.5 ± 665.9 | 3945.0 ± 42.4 | 2701.1 ± 44.8 | 1.56 ± 0.17 | **2.28** ± 0.25 | 1.82 | 1.94 | 2.27 | 1.4e-07 / 8.4e-06 | 1.2e-07 / 6.0e-06 |
+| HRR_G_F | 6141.9 ± 403.9 | 3762.8 ± 118.3 | 2255.0 ± 23.2 | 1.63 ± 0.12 | **2.72** ± 0.18 | 2.00 | 2.15 | 2.72 | 2.7e-07 / 2.5e-07 | 2.2e-07 / 2.4e-07 |
+| HRR_H_D | 2847.0 ± 49.4 | 2764.3 ± 77.0 | 1826.3 ± 39.4 | 1.03 ± 0.03 | **1.56** ± 0.04 | 1.33 | 1.35 | 1.56 | 1.0e-07 / 1.7e-07 | 1.2e-07 / 1.2e-07 |
+| HRR_I_P | 2144.4 ± 36.6 | 2158.2 ± 36.5 | 1150.3 ± 32.3 | 0.99 ± 0.02 | **1.86** ± 0.06 | 1.42 | 1.56 | 1.86 | 1.1e-07 / 1.3e-07 | 8.6e-08 / 9.9e-08 |
+| HRR_P_I | 2121.7 ± 35.5 | 1947.3 ± 15.6 | 1271.1 ± 27.9 | 1.09 ± 0.02 | **1.67** ± 0.05 | 1.44 | 1.59 | 1.70 | 9.0e-08 / 5.0e-07 | 7.8e-08 / 5.1e-07 |
+| HRR_D_I | 7733.0 ± 40.9 | 5505.0 ± 51.2 | 2960.6 ± 46.3 | 1.40 ± 0.02 | **2.61** ± 0.04 | 1.81 | 1.86 | 2.56 | 1.1e-07 / 2.0e-06 | 1.2e-07 / 1.6e-06 |
+| HRR_F_H | 8888.4 ± 95.0 | 6768.6 ± 1469.0 | 3763.2 ± 76.3 | 1.31 ± 0.29 | **2.36** ± 0.05 | 1.89 | 1.93 | 2.33 | 1.2e-07 / 6.8e-06 | 9.0e-08 / 6.7e-06 |
+| HRR_G_G | 12110.7 ± 3571.6 | 6814.1 ± 119.5 | 5064.6 ± 159.2 | 1.78 ± 0.53 | **2.39** ± 0.71 | 2.04 | 2.09 | 2.30 | 1.0e-07 / 4.1e-07 | 1.2e-07 / 4.6e-07 |
+| HRR_H_F | 8630.0 ± 70.0 | 6166.6 ± 227.3 | 3758.1 ± 224.8 | 1.40 ± 0.05 | **2.30** ± 0.14 | 1.92 | 1.93 | 2.29 | 9.1e-08 / 2.6e-07 | 1.0e-07 / 2.6e-07 |
+| HRR_I_D | 7830.3 ± 67.0 | 4919.0 ± 107.0 | 2820.1 ± 392.7 | 1.59 ± 0.04 | **2.78** ± 0.39 | 1.97 | 2.06 | 2.97 | 8.4e-08 / 2.0e-07 | 9.3e-08 / 1.5e-07 |
+| HRR_J_P | 3245.3 ± 49.5 | 3410.9 ± 45.5 | 1773.6 ± 24.3 | 0.95 ± 0.02 | **1.83** ± 0.04 | 1.41 | 1.53 | 1.86 | 9.4e-08 / 2.1e-07 | 9.4e-08 / 2.1e-07 |
+| HRR_P_J | 3250.7 ± 23.9 | 3174.9 ± 28.9 | 1930.7 ± 28.8 | 1.02 ± 0.01 | **1.68** ± 0.03 | 1.50 | 1.53 | 1.67 | 1.1e-07 / 5.1e-07 | 7.3e-08 / 4.1e-07 |
+| HRR_P_P_SAMECENTER | 52.4 ± 0.6 | 52.3 ± 1.1 | 58.0 ± 1.6 | 1.00 ± 0.02 | **0.90** ± 0.03 | 0.99 | 1.00 | 0.89 | 7.1e-08 / 4.9e-08 | 7.1e-08 / 4.9e-08 |
+| HRR_D_P_SAMECENTER | 93.0 ± 7.7 | 88.8 ± 5.9 | 96.9 ± 2.0 | 1.05 ± 0.11 | **0.96** ± 0.08 | 1.06 | 1.04 | 0.95 | 6.7e-08 / 5.9e-08 | 7.6e-08 / 5.9e-08 |
+| HRR_P_D_SAMECENTER | 93.0 ± 4.3 | 89.1 ± 4.9 | 101.1 ± 8.3 | 1.04 ± 0.08 | **0.92** ± 0.09 | 1.05 | 1.06 | 0.95 | 6.7e-08 / 5.9e-08 | 7.6e-08 / 5.9e-08 |
+| HRR_D_D_SAMECENTER | 154.0 ± 6.2 | 153.2 ± 3.6 | 152.0 ± 2.8 | 1.01 ± 0.05 | **1.01** ± 0.04 | 1.00 | 1.01 | 1.00 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| HRR_F_P_SAMECENTER | 145.1 ± 2.6 | 138.8 ± 2.2 | 136.6 ± 2.5 | 1.05 ± 0.02 | **1.06** ± 0.03 | 0.99 | 0.99 | 1.05 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| HRR_P_F_SAMECENTER | 142.1 ± 2.5 | 138.2 ± 2.0 | 138.7 ± 3.4 | 1.03 ± 0.02 | **1.02** ± 0.03 | 0.99 | 1.00 | 1.02 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| HRR_D_F_SAMECENTER | 310.9 ± 16.9 | 293.1 ± 14.5 | 274.7 ± 7.3 | 1.06 ± 0.08 | **1.13** ± 0.07 | 1.08 | 1.06 | 1.12 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
+| HRR_F_D_SAMECENTER | 299.8 ± 11.7 | 287.5 ± 9.1 | 268.6 ± 4.9 | 1.04 ± 0.05 | **1.12** ± 0.05 | 1.05 | 1.05 | 1.12 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
+| HRR_G_P_SAMECENTER | 235.0 ± 7.6 | 244.6 ± 13.4 | 227.9 ± 2.6 | 0.96 ± 0.06 | **1.03** ± 0.04 | 0.97 | 0.98 | 1.04 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
+| HRR_P_G_SAMECENTER | 232.6 ± 9.8 | 236.4 ± 10.6 | 228.3 ± 1.6 | 0.98 ± 0.06 | **1.02** ± 0.04 | 0.97 | 0.97 | 1.01 | 8.9e-08 / 5.6e-08 | 8.9e-08 / 5.6e-08 |
+| HRR_D_G_SAMECENTER | 583.9 ± 9.3 | 585.8 ± 14.2 | 553.7 ± 23.0 | 1.00 ± 0.03 | **1.05** ± 0.05 | 0.99 | 1.01 | 1.06 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| HRR_F_F_SAMECENTER | 643.2 ± 26.2 | 637.0 ± 27.6 | 613.4 ± 14.6 | 1.01 ± 0.06 | **1.05** ± 0.05 | 1.00 | 1.01 | 1.05 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| HRR_G_D_SAMECENTER | 593.3 ± 14.5 | 584.9 ± 17.2 | 537.1 ± 18.6 | 1.01 ± 0.04 | **1.10** ± 0.05 | 1.00 | 1.02 | 1.10 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| HRR_H_P_SAMECENTER | 430.6 ± 10.5 | 435.0 ± 14.5 | 387.7 ± 10.2 | 0.99 ± 0.04 | **1.11** ± 0.04 | 0.99 | 1.00 | 1.12 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| HRR_P_H_SAMECENTER | 427.2 ± 11.9 | 423.8 ± 12.8 | 376.2 ± 6.2 | 1.01 ± 0.04 | **1.14** ± 0.04 | 1.01 | 1.05 | 1.13 | 1.3e-07 / 9.6e-08 | 1.3e-07 / 1.2e-07 |
+| HRR_D_H_SAMECENTER | 1026.0 ± 8.6 | 1029.4 ± 26.8 | 930.7 ± 16.0 | 1.00 ± 0.03 | **1.10** ± 0.02 | 1.00 | 1.03 | 1.10 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
+| HRR_F_G_SAMECENTER | 1155.9 ± 30.5 | 1184.8 ± 18.3 | 1355.4 ± 21.0 | 0.98 ± 0.03 | **0.85** ± 0.03 | 0.98 | 1.10 | 0.86 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
+| HRR_G_F_SAMECENTER | 1152.6 ± 26.2 | 1169.3 ± 28.8 | 1245.0 ± 15.1 | 0.99 ± 0.03 | **0.93** ± 0.02 | 0.98 | 1.10 | 0.92 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
+| HRR_H_D_SAMECENTER | 1025.9 ± 17.4 | 1037.9 ± 18.2 | 933.9 ± 17.7 | 0.99 ± 0.02 | **1.10** ± 0.03 | 1.01 | 1.09 | 1.10 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
+| HRR_I_P_SAMECENTER | 827.4 ± 20.0 | 844.7 ± 23.0 | 634.6 ± 18.5 | 0.98 ± 0.04 | **1.30** ± 0.05 | 0.99 | 1.10 | 1.32 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
+| HRR_P_I_SAMECENTER | 824.4 ± 18.0 | 813.2 ± 19.5 | 633.5 ± 16.0 | 1.01 ± 0.03 | **1.30** ± 0.04 | 1.00 | 1.11 | 1.31 | 1.2e-07 / 6.8e-08 | 1.2e-07 / 9.2e-08 |
+| HRR_D_I_SAMECENTER | 1552.7 ± 13.1 | 1463.4 ± 26.7 | 1383.9 ± 38.7 | 1.06 ± 0.02 | **1.12** ± 0.03 | 1.08 | 1.20 | 1.14 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
+| HRR_F_H_SAMECENTER | 2778.3 ± 64.6 | 2665.0 ± 175.2 | 1818.7 ± 258.0 | 1.04 ± 0.07 | **1.53** ± 0.22 | 1.30 | 1.48 | 1.66 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
+| HRR_G_G_SAMECENTER | 2709.2 ± 107.9 | 2484.8 ± 40.1 | 1663.9 ± 116.4 | 1.09 ± 0.05 | **1.63** ± 0.13 | 1.30 | 1.36 | 1.63 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
+| HRR_H_F_SAMECENTER | 2476.2 ± 143.2 | 2211.1 ± 23.1 | 1615.6 ± 142.0 | 1.12 ± 0.07 | **1.53** ± 0.16 | 1.15 | 1.31 | 1.54 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
+| HRR_I_D_SAMECENTER | 1584.9 ± 27.7 | 1502.0 ± 33.4 | 1376.0 ± 36.5 | 1.06 ± 0.03 | **1.15** ± 0.04 | 1.09 | 1.23 | 1.16 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
+| HRR_J_P_SAMECENTER | 1198.8 ± 14.3 | 1171.2 ± 11.2 | 994.6 ± 9.8 | 1.02 ± 0.02 | **1.21** ± 0.02 | 1.06 | 1.20 | 1.20 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
+| HRR_P_J_SAMECENTER | 1207.5 ± 8.9 | 1145.2 ± 13.1 | 999.2 ± 14.0 | 1.05 ± 0.01 | **1.21** ± 0.02 | 1.07 | 1.20 | 1.21 | 7.7e-08 / 1.3e-07 | 9.5e-08 / 1.1e-07 |
 
 #### GCC 15.2.1, float, nprim = 2
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 10.0 ± 0.5 | 9.8 ± 0.3 | 9.5 ± 0.3 | 1.02 ± 0.06 | **1.05** ± 0.06 | 1.02 | 1.06 | 1.04 | 3.3e-08 / 3.9e-08 | 3.3e-08 / 3.9e-08 |
-| VRR_P_S | 58.4 ± 1.5 | 53.8 ± 0.7 | 53.8 ± 0.7 | 1.08 ± 0.03 | **1.09** ± 0.03 | 1.06 | 1.08 | 1.02 | 6.0e-08 / 5.2e-08 | 6.0e-08 / 5.2e-08 |
-| VRR_S_P | 51.1 ± 5.0 | 47.8 ± 3.5 | 48.3 ± 3.4 | 1.07 ± 0.13 | **1.06** ± 0.13 | 1.05 | 1.06 | 1.01 | 6.3e-08 / 5.7e-08 | 6.3e-08 / 5.7e-08 |
-| VRR_D_S | 78.8 ± 0.8 | 76.7 ± 0.7 | 76.8 ± 0.8 | 1.03 ± 0.01 | **1.03** ± 0.02 | 1.02 | 1.03 | 0.94 | 8.7e-08 / 5.3e-08 | 9.2e-08 / 6.8e-08 |
-| VRR_P_P | 108.8 ± 7.5 | 89.2 ± 4.4 | 88.9 ± 2.1 | 1.22 ± 0.10 | **1.22** ± 0.09 | 1.24 | 1.25 | 1.02 | 8.1e-08 / 8.6e-08 | 8.8e-08 / 1.0e-07 |
-| VRR_S_D | 75.8 ± 9.3 | 72.6 ± 7.1 | 73.6 ± 6.1 | 1.04 ± 0.16 | **1.03** ± 0.15 | 1.05 | 1.05 | 0.95 | 8.2e-08 / 6.8e-08 | 5.5e-08 / 8.0e-08 |
-| VRR_D_P | 300.2 ± 6.0 | 211.8 ± 2.7 | 208.2 ± 1.8 | 1.42 ± 0.03 | **1.44** ± 0.03 | 1.48 | 1.47 | 1.35 | 8.2e-08 / 9.9e-08 | 9.9e-08 / 1.4e-07 |
-| VRR_F_S | 167.2 ± 7.8 | 163.8 ± 6.6 | 143.3 ± 8.0 | 1.02 ± 0.06 | **1.17** ± 0.08 | 1.16 | 1.17 | 1.15 | 1.3e-07 / 9.3e-08 | 1.3e-07 / 9.6e-08 |
-| VRR_P_D | 280.1 ± 5.7 | 216.4 ± 7.6 | 216.9 ± 3.3 | 1.29 ± 0.05 | **1.29** ± 0.03 | 1.31 | 1.32 | 1.25 | 9.3e-08 / 1.5e-07 | 7.4e-08 / 1.5e-07 |
-| VRR_S_F | 160.2 ± 1.1 | 162.8 ± 2.6 | 141.5 ± 2.9 | 0.98 ± 0.02 | **1.13** ± 0.02 | 1.11 | 1.10 | 1.13 | 8.1e-08 / 1.1e-07 | 8.1e-08 / 1.1e-07 |
-| VRR_D_D | 1227.5 ± 65.6 | 919.4 ± 85.7 | 591.2 ± 32.0 | 1.34 ± 0.14 | **2.08** ± 0.16 | 1.77 | 2.11 | 2.13 | 7.6e-08 / 1.8e-07 | 5.3e-08 / 3.7e-07 |
-| VRR_F_P | 1023.4 ± 73.7 | 497.2 ± 4.2 | 402.4 ± 4.4 | 2.06 ± 0.15 | **2.54** ± 0.19 | 2.44 | 2.51 | 2.51 | 1.3e-07 / 1.7e-07 | 7.2e-08 / 2.3e-07 |
-| VRR_G_S | 353.0 ± 5.2 | 367.7 ± 3.6 | 281.1 ± 3.5 | 0.96 ± 0.02 | **1.26** ± 0.02 | 1.27 | 1.26 | 1.22 | 9.1e-08 / 1.3e-07 | 9.1e-08 / 1.3e-07 |
-| VRR_P_F | 874.6 ± 73.0 | 539.8 ± 6.7 | 458.8 ± 15.2 | 1.62 ± 0.14 | **1.91** ± 0.17 | 1.74 | 1.88 | 1.92 | 7.4e-08 / 1.5e-07 | 7.8e-08 / 1.7e-07 |
-| VRR_S_G | 354.8 ± 1.5 | 364.9 ± 2.4 | 283.5 ± 4.3 | 0.97 ± 0.01 | **1.25** ± 0.02 | 1.27 | 1.27 | 1.24 | 9.2e-08 / 8.2e-08 | 5.7e-08 / 1.1e-07 |
-| VRR_D_F | 3029.8 ± 69.1 | 1749.2 ± 35.5 | 1327.8 ± 38.6 | 1.73 ± 0.05 | **2.28** ± 0.08 | 2.14 | 2.19 | 2.28 | 1.1e-07 / 2.2e-07 | 8.1e-08 / 5.2e-07 |
-| VRR_F_D | 3326.8 ± 136.9 | 1816.6 ± 29.9 | 1110.2 ± 15.4 | 1.83 ± 0.08 | **3.00** ± 0.13 | 2.65 | 2.95 | 3.03 | 1.4e-07 / 1.9e-07 | 8.2e-08 / 5.4e-07 |
-| VRR_G_P | 2415.5 ± 62.3 | 1182.3 ± 48.9 | 751.1 ± 6.6 | 2.04 ± 0.10 | **3.22** ± 0.09 | 2.87 | 3.24 | 3.24 | 1.3e-07 / 1.2e-07 | 8.5e-08 / 2.4e-07 |
-| VRR_H_S | 785.8 ± 33.2 | 772.6 ± 6.9 | 536.7 ± 1.7 | 1.02 ± 0.04 | **1.46** ± 0.06 | 1.47 | 1.46 | 1.47 | 7.2e-08 / 1.3e-07 | 7.1e-08 / 1.1e-07 |
-| VRR_P_G | 1987.3 ± 42.9 | 1251.5 ± 23.4 | 973.9 ± 11.0 | 1.59 ± 0.05 | **2.04** ± 0.05 | 1.81 | 2.03 | 2.05 | 1.1e-07 / 1.9e-07 | 1.1e-07 / 1.6e-07 |
-| VRR_S_H | 769.6 ± 6.7 | 759.9 ± 2.0 | 533.1 ± 1.9 | 1.01 ± 0.01 | **1.44** ± 0.01 | 1.44 | 1.44 | 1.46 | 8.7e-08 / 1.0e-07 | 8.6e-08 / 1.4e-07 |
-| VRR_D_G | 6491.8 ± 764.6 | 3290.9 ± 25.1 | 2891.4 ± 13.8 | 1.97 ± 0.23 | **2.25** ± 0.26 | 2.20 | 1.65 | 2.25 | 8.6e-08 / 2.4e-07 | 9.9e-08 / 6.9e-07 |
-| VRR_F_F | 8177.6 ± 91.6 | 4671.0 ± 93.8 | 2701.7 ± 40.1 | 1.75 ± 0.04 | **3.03** ± 0.06 | 3.12 | 3.06 | 3.04 | 1.3e-07 / 2.8e-07 | 8.1e-08 / 6.7e-07 |
-| VRR_G_D | 8043.8 ± 693.5 | 3319.3 ± 65.0 | 2090.3 ± 20.6 | 2.42 ± 0.21 | **3.85** ± 0.33 | 3.60 | 3.81 | 3.87 | 1.1e-07 / 2.3e-07 | 1.0e-07 / 5.0e-07 |
-| VRR_H_P | 5092.8 ± 75.3 | 2121.8 ± 10.8 | 1201.0 ± 13.1 | 2.40 ± 0.04 | **4.24** ± 0.08 | 3.57 | 4.15 | 4.24 | 8.5e-08 / 2.0e-07 | 8.5e-08 / 2.6e-07 |
-| VRR_I_S | 1503.6 ± 46.6 | 1491.8 ± 26.3 | 855.0 ± 8.5 | 1.01 ± 0.04 | **1.76** ± 0.06 | 1.63 | 1.77 | 1.76 | 1.2e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_P_H | 3727.0 ± 79.1 | 2078.1 ± 9.6 | 1614.0 ± 81.2 | 1.79 ± 0.04 | **2.31** ± 0.13 | 2.04 | 2.30 | 2.29 | 1.4e-07 / 1.6e-07 | 1.8e-07 / 1.7e-07 |
-| VRR_S_I | 1585.1 ± 24.0 | 1491.9 ± 14.9 | 863.9 ± 9.1 | 1.06 ± 0.02 | **1.83** ± 0.03 | 1.72 | 1.85 | 1.85 | 1.5e-07 / 1.5e-07 | 1.8e-07 / 1.3e-07 |
-| VRR_D_H | 13838.3 ± 387.4 | 5042.7 ± 12.4 | 5069.8 ± 71.3 | 2.74 ± 0.08 | **2.73** ± 0.09 | 2.34 | 2.73 | 2.63 | 7.3e-08 / 2.6e-07 | 9.2e-08 / 4.5e-07 |
-| VRR_F_G | 20877.4 ± 1784.9 | 11375.0 ± 1933.0 | 4919.0 ± 91.6 | 1.84 ± 0.35 | **4.24** ± 0.37 | 4.19 | 4.28 | 4.23 | 1.3e-07 / 3.4e-07 | 1.6e-07 / 9.8e-07 |
-| VRR_G_F | 26121.5 ± 2340.5 | 10576.5 ± 31.0 | 4156.1 ± 71.5 | 2.47 ± 0.22 | **6.29** ± 0.57 | 6.13 | 6.27 | 6.21 | 1.3e-07 / 4.3e-07 | 1.7e-07 / 1.1e-06 |
-| VRR_H_D | 20041.7 ± 55.1 | 5165.5 ± 103.9 | 3198.6 ± 15.3 | 3.88 ± 0.08 | **6.27** ± 0.03 | 5.90 | 6.22 | 4.68 | 8.8e-08 / 3.4e-07 | 1.2e-07 / 7.1e-07 |
-| VRR_I_P | 12147.3 ± 39.9 | 3575.7 ± 77.2 | 2000.7 ± 11.0 | 3.40 ± 0.07 | **6.07** ± 0.04 | 5.31 | 5.97 | 6.12 | 9.1e-08 / 2.2e-07 | 1.2e-07 / 3.5e-07 |
-| VRR_J_S | 2768.8 ± 63.6 | 2723.6 ± 26.8 | 1347.2 ± 5.5 | 1.02 ± 0.03 | **2.06** ± 0.05 | 1.79 | 2.06 | 2.06 | 1.1e-07 / 2.1e-07 | 1.1e-07 / 1.6e-07 |
-| VRR_P_I | 6811.3 ± 76.3 | 3785.6 ± 43.7 | 2547.6 ± 44.9 | 1.80 ± 0.03 | **2.67** ± 0.06 | 2.39 | 2.66 | 2.67 | 7.8e-08 / 2.0e-07 | 1.3e-07 / 2.1e-07 |
-| VRR_S_J | 2878.9 ± 26.2 | 2841.7 ± 39.5 | 1344.6 ± 5.7 | 1.01 ± 0.02 | **2.14** ± 0.02 | 1.84 | 2.14 | 2.14 | 1.0e-07 / 1.1e-07 | 1.0e-07 / 1.7e-07 |
-| VRR_D_I | 24774.6 ± 77.7 | 8574.3 ± 228.1 | 7546.3 ± 27.1 | 2.89 ± 0.08 | **3.28** ± 0.02 | 3.33 | 3.23 | 3.12 | 1.1e-07 / 3.7e-07 | 1.4e-07 / 2.6e-07 |
-| VRR_F_H | 38291.2 ± 182.3 | 17234.2 ± 1746.6 | 10515.5 ± 543.9 | 2.22 ± 0.23 | **3.64** ± 0.19 | 3.96 | 3.97 | 3.75 | 1.2e-07 / 4.9e-07 | 1.1e-07 / 1.2e-06 |
-| VRR_G_G | 45294.1 ± 130.6 | 25902.9 ± 381.9 | 7815.6 ± 474.5 | 1.75 ± 0.03 | **5.80** ± 0.35 | 5.72 | 5.86 | 5.88 | 1.6e-07 / 7.3e-07 | 9.4e-08 / 1.4e-06 |
-| VRR_H_F | 44068.5 ± 23.7 | 17058.5 ± 1459.7 | 6184.9 ± 9.5 | 2.58 ± 0.22 | **7.13** ± 0.01 | 6.90 | 7.09 | 7.13 | 1.2e-07 / 8.0e-07 | 1.0e-07 / 1.3e-06 |
-| VRR_I_D | 37751.4 ± 7.5 | 8430.2 ± 332.6 | 4613.6 ± 65.5 | 4.48 ± 0.18 | **8.18** ± 0.12 | 7.47 | 7.79 | 8.26 | 9.6e-08 / 4.4e-07 | 9.6e-08 / 4.9e-07 |
-| VRR_J_P | 20631.6 ± 39.1 | 5738.3 ± 67.3 | 2941.8 ± 12.7 | 3.60 ± 0.04 | **7.01** ± 0.03 | 5.93 | 6.83 | 7.01 | 6.8e-08 / 2.4e-07 | 8.9e-08 / 2.2e-07 |
-| VRR_K_S | 4525.3 ± 31.3 | 4430.5 ± 35.5 | 1970.4 ± 9.2 | 1.02 ± 0.01 | **2.30** ± 0.02 | 2.05 | 2.28 | 2.29 | 1.3e-07 / 2.8e-07 | 7.2e-08 / 1.9e-07 |
-| VRR_P_J | 13572.1 ± 47.2 | 5863.8 ± 45.2 | 3695.1 ± 24.1 | 2.31 ± 0.02 | **3.67** ± 0.03 | 2.91 | 3.71 | 3.69 | 1.1e-07 / 1.7e-07 | 1.1e-07 / 2.2e-07 |
-| VRR_S_K | 4459.7 ± 41.2 | 4365.5 ± 36.9 | 1975.4 ± 12.2 | 1.02 ± 0.01 | **2.26** ± 0.03 | 2.04 | 2.28 | 2.25 | 1.4e-07 / 1.6e-07 | 1.1e-07 / 1.4e-07 |
-| VRR_S_S_SAMECENTER | 9.4 ± 0.3 | 9.5 ± 0.5 | 9.5 ± 0.4 | 1.00 ± 0.06 | **0.99** ± 0.05 | 1.02 | 1.04 | 1.02 | 3.3e-08 / 3.9e-08 | 3.3e-08 / 3.9e-08 |
-| VRR_P_S_SAMECENTER | 47.1 ± 0.4 | 46.9 ± 0.5 | 47.1 ± 0.2 | 1.00 ± 0.01 | **1.00** ± 0.01 | 1.06 | 1.06 | 1.04 | 3.9e-08 / 3.7e-08 | 3.9e-08 / 3.7e-08 |
-| VRR_S_P_SAMECENTER | 47.6 ± 0.7 | 47.9 ± 0.5 | 47.5 ± 0.6 | 0.99 ± 0.02 | **1.00** ± 0.02 | 0.98 | 0.99 | 1.00 | 3.9e-08 / 3.7e-08 | 3.9e-08 / 3.7e-08 |
-| VRR_D_S_SAMECENTER | 76.5 ± 1.0 | 75.8 ± 1.0 | 75.4 ± 0.5 | 1.01 ± 0.02 | **1.01** ± 0.02 | 1.00 | 1.01 | 0.99 | 9.7e-08 / 7.6e-08 | 9.7e-08 / 7.6e-08 |
-| VRR_P_P_SAMECENTER | 85.3 ± 5.7 | 78.5 ± 5.8 | 80.5 ± 5.9 | 1.09 ± 0.11 | **1.06** ± 0.10 | 1.04 | 1.05 | 0.89 | 9.7e-08 / 7.6e-08 | 9.7e-08 / 7.6e-08 |
-| VRR_S_D_SAMECENTER | 71.7 ± 7.5 | 71.5 ± 6.8 | 71.2 ± 7.6 | 1.00 ± 0.14 | **1.01** ± 0.15 | 1.01 | 1.01 | 0.98 | 9.7e-08 / 7.6e-08 | 9.7e-08 / 7.6e-08 |
-| VRR_D_P_SAMECENTER | 132.6 ± 11.8 | 145.1 ± 18.1 | 144.9 ± 19.3 | 0.91 ± 0.14 | **0.92** ± 0.15 | 0.91 | 0.88 | 0.85 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
-| VRR_F_S_SAMECENTER | 109.8 ± 4.0 | 109.2 ± 5.2 | 110.8 ± 2.3 | 1.01 ± 0.06 | **0.99** ± 0.04 | 0.99 | 0.99 | 0.92 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
-| VRR_P_D_SAMECENTER | 147.6 ± 16.0 | 138.3 ± 10.2 | 141.3 ± 13.3 | 1.07 ± 0.14 | **1.04** ± 0.15 | 1.05 | 1.03 | 0.89 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
-| VRR_S_F_SAMECENTER | 111.7 ± 5.4 | 113.2 ± 8.6 | 112.5 ± 6.9 | 0.99 ± 0.09 | **0.99** ± 0.08 | 0.96 | 0.98 | 0.89 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
-| VRR_D_D_SAMECENTER | 274.5 ± 25.7 | 274.3 ± 18.8 | 276.0 ± 18.5 | 1.00 ± 0.12 | **0.99** ± 0.11 | 0.98 | 1.00 | 0.90 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
-| VRR_F_P_SAMECENTER | 248.6 ± 3.0 | 252.1 ± 3.9 | 241.9 ± 3.4 | 0.99 ± 0.02 | **1.03** ± 0.02 | 1.01 | 1.00 | 0.87 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
-| VRR_G_S_SAMECENTER | 148.4 ± 16.0 | 135.1 ± 2.0 | 129.2 ± 0.4 | 1.10 ± 0.12 | **1.15** ± 0.12 | 1.09 | 1.10 | 0.84 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
-| VRR_P_F_SAMECENTER | 217.8 ± 4.9 | 219.4 ± 14.3 | 214.4 ± 4.2 | 0.99 ± 0.07 | **1.02** ± 0.03 | 1.00 | 1.01 | 0.89 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
-| VRR_S_G_SAMECENTER | 150.9 ± 13.2 | 145.3 ± 11.2 | 132.3 ± 6.8 | 1.04 ± 0.12 | **1.14** ± 0.12 | 1.06 | 1.06 | 0.85 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
-| VRR_D_F_SAMECENTER | 505.8 ± 11.5 | 502.5 ± 3.6 | 523.3 ± 20.4 | 1.01 ± 0.02 | **0.97** ± 0.04 | 1.01 | 0.97 | 0.97 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
-| VRR_F_D_SAMECENTER | 535.6 ± 40.1 | 541.6 ± 46.4 | 570.7 ± 47.9 | 0.99 ± 0.11 | **0.94** ± 0.11 | 1.00 | 0.93 | 0.95 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
-| VRR_G_P_SAMECENTER | 380.1 ± 28.6 | 379.7 ± 34.2 | 401.0 ± 17.5 | 1.00 ± 0.12 | **0.95** ± 0.08 | 1.02 | 0.93 | 0.95 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
-| VRR_H_S_SAMECENTER | 229.7 ± 3.9 | 225.4 ± 4.6 | 219.2 ± 12.6 | 1.02 ± 0.03 | **1.05** ± 0.06 | 0.98 | 0.99 | 0.86 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
-| VRR_P_G_SAMECENTER | 406.6 ± 29.3 | 387.1 ± 14.6 | 427.3 ± 2.9 | 1.05 ± 0.09 | **0.95** ± 0.07 | 1.04 | 0.92 | 0.95 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
-| VRR_S_H_SAMECENTER | 241.7 ± 21.0 | 228.2 ± 17.7 | 222.9 ± 7.9 | 1.06 ± 0.12 | **1.08** ± 0.10 | 1.02 | 1.03 | 0.91 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
-| VRR_D_G_SAMECENTER | 989.7 ± 17.8 | 1025.0 ± 30.8 | 955.0 ± 32.2 | 0.97 ± 0.03 | **1.04** ± 0.04 | 0.97 | 1.03 | 1.03 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| VRR_F_F_SAMECENTER | 1105.7 ± 27.0 | 1132.2 ± 29.7 | 1073.3 ± 8.4 | 0.98 ± 0.04 | **1.03** ± 0.03 | 1.00 | 1.02 | 1.03 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| VRR_G_D_SAMECENTER | 970.8 ± 27.9 | 1006.9 ± 45.6 | 954.1 ± 40.7 | 0.96 ± 0.05 | **1.02** ± 0.05 | 0.98 | 0.99 | 1.02 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| VRR_H_P_SAMECENTER | 698.2 ± 8.9 | 715.4 ± 7.0 | 651.8 ± 11.8 | 0.98 ± 0.02 | **1.07** ± 0.02 | 0.97 | 1.06 | 1.07 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| VRR_I_S_SAMECENTER | 379.5 ± 10.6 | 390.4 ± 2.9 | 373.1 ± 7.5 | 0.97 ± 0.03 | **1.02** ± 0.04 | 1.00 | 1.01 | 1.03 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| VRR_P_H_SAMECENTER | 719.0 ± 14.4 | 719.9 ± 27.0 | 665.4 ± 17.1 | 1.00 ± 0.04 | **1.08** ± 0.04 | 0.94 | 1.06 | 1.08 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| VRR_S_I_SAMECENTER | 391.6 ± 26.6 | 402.3 ± 20.0 | 388.6 ± 20.1 | 0.97 ± 0.08 | **1.01** ± 0.09 | 0.99 | 1.01 | 1.02 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| VRR_D_H_SAMECENTER | 1682.2 ± 88.1 | 1700.8 ± 104.2 | 1672.3 ± 39.7 | 0.99 ± 0.08 | **1.01** ± 0.06 | 0.99 | 1.01 | 1.00 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_F_G_SAMECENTER | 1988.5 ± 50.1 | 2000.9 ± 20.3 | 1966.4 ± 26.3 | 0.99 ± 0.03 | **1.01** ± 0.03 | 0.99 | 1.01 | 1.01 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_G_F_SAMECENTER | 1974.1 ± 3.0 | 1958.2 ± 26.0 | 1900.3 ± 56.9 | 1.01 ± 0.01 | **1.04** ± 0.03 | 0.99 | 1.04 | 1.04 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_H_D_SAMECENTER | 1726.1 ± 41.6 | 1729.7 ± 49.3 | 1736.3 ± 29.4 | 1.00 ± 0.04 | **0.99** ± 0.03 | 1.01 | 0.98 | 0.99 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_I_P_SAMECENTER | 1180.6 ± 11.5 | 1172.1 ± 9.9 | 1166.1 ± 25.5 | 1.01 ± 0.01 | **1.01** ± 0.02 | 1.01 | 1.00 | 1.02 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_J_S_SAMECENTER | 832.5 ± 16.8 | 839.8 ± 12.3 | 685.6 ± 19.8 | 0.99 ± 0.02 | **1.21** ± 0.04 | 1.01 | 1.18 | 1.21 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_P_I_SAMECENTER | 1229.8 ± 58.5 | 1262.9 ± 50.6 | 1164.2 ± 73.0 | 0.97 ± 0.06 | **1.06** ± 0.08 | 0.99 | 1.04 | 1.05 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_S_J_SAMECENTER | 821.7 ± 15.3 | 819.6 ± 32.8 | 664.4 ± 11.1 | 1.00 ± 0.04 | **1.24** ± 0.03 | 1.02 | 1.16 | 1.24 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_D_I_SAMECENTER | 2734.4 ± 16.6 | 2720.5 ± 18.8 | 2654.0 ± 26.7 | 1.01 ± 0.01 | **1.03** ± 0.01 | 0.99 | 1.03 | 1.03 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
-| VRR_F_H_SAMECENTER | 3213.4 ± 100.2 | 3131.6 ± 92.1 | 3337.9 ± 9.8 | 1.03 ± 0.04 | **0.96** ± 0.03 | 1.01 | 0.94 | 0.95 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
-| VRR_G_G_SAMECENTER | 3333.6 ± 38.1 | 3333.0 ± 49.5 | 3276.7 ± 15.4 | 1.00 ± 0.02 | **1.02** ± 0.01 | 0.97 | 1.02 | 1.01 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
-| VRR_H_F_SAMECENTER | 3200.6 ± 79.6 | 3169.4 ± 67.5 | 3135.3 ± 60.4 | 1.01 ± 0.03 | **1.02** ± 0.03 | 0.96 | 1.02 | 1.02 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
-| VRR_I_D_SAMECENTER | 2694.6 ± 59.7 | 2721.0 ± 71.1 | 2606.0 ± 54.0 | 0.99 ± 0.03 | **1.03** ± 0.03 | 0.99 | 1.03 | 1.03 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
-| VRR_J_P_SAMECENTER | 2084.1 ± 7.6 | 2117.6 ± 15.9 | 2017.8 ± 48.5 | 0.98 ± 0.01 | **1.03** ± 0.03 | 0.98 | 1.04 | 1.04 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
-| VRR_K_S_SAMECENTER | 1417.0 ± 27.3 | 1472.0 ± 28.5 | 976.0 ± 8.6 | 0.96 ± 0.03 | **1.45** ± 0.03 | 1.26 | 1.43 | 1.45 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
-| VRR_P_J_SAMECENTER | 2093.1 ± 77.8 | 2134.2 ± 66.8 | 1971.8 ± 50.7 | 0.98 ± 0.05 | **1.06** ± 0.05 | 0.96 | 1.06 | 1.06 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
-| VRR_S_K_SAMECENTER | 1387.4 ± 46.8 | 1410.4 ± 27.3 | 967.3 ± 6.2 | 0.98 ± 0.04 | **1.43** ± 0.05 | 1.26 | 1.28 | 1.43 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
-| HRR_P_P | 127.6 ± 1.1 | 107.0 ± 6.8 | 117.5 ± 6.4 | 1.19 ± 0.08 | **1.09** ± 0.06 | 1.18 | 1.19 | 1.09 | 6.8e-08 / 1.3e-07 | 8.6e-08 / 1.3e-07 |
-| HRR_D_P | 231.5 ± 1.4 | 229.6 ± 4.4 | 206.5 ± 2.8 | 1.01 ± 0.02 | **1.12** ± 0.02 | 1.06 | 1.08 | 1.10 | 1.4e-07 / 1.3e-07 | 1.4e-07 / 1.3e-07 |
-| HRR_P_D | 243.2 ± 3.9 | 229.4 ± 5.8 | 216.3 ± 7.1 | 1.06 ± 0.03 | **1.12** ± 0.04 | 1.12 | 1.12 | 1.16 | 1.2e-07 / 2.6e-07 | 1.2e-07 / 2.3e-07 |
-| HRR_D_D | 900.4 ± 17.6 | 682.7 ± 12.5 | 491.9 ± 14.7 | 1.32 ± 0.04 | **1.83** ± 0.07 | 1.58 | 1.50 | 1.86 | 9.4e-08 / 2.7e-07 | 6.6e-08 / 3.7e-07 |
-| HRR_F_P | 551.8 ± 16.9 | 548.0 ± 41.5 | 411.7 ± 3.1 | 1.01 ± 0.08 | **1.34** ± 0.04 | 1.21 | 1.23 | 1.38 | 1.1e-07 / 2.0e-07 | 1.1e-07 / 3.1e-07 |
-| HRR_P_F | 573.7 ± 22.0 | 523.5 ± 5.8 | 422.6 ± 8.7 | 1.10 ± 0.04 | **1.36** ± 0.06 | 1.29 | 1.30 | 1.41 | 1.1e-07 / 2.3e-07 | 1.5e-07 / 2.3e-07 |
-| HRR_D_F | 1589.3 ± 73.0 | 1621.5 ± 73.4 | 981.1 ± 9.5 | 0.98 ± 0.06 | **1.62** ± 0.08 | 1.21 | 1.18 | 1.55 | 1.3e-07 / 5.9e-07 | 1.2e-07 / 8.7e-07 |
-| HRR_F_D | 1478.5 ± 50.0 | 1540.0 ± 34.8 | 957.3 ± 11.5 | 0.96 ± 0.04 | **1.54** ± 0.06 | 1.21 | 1.15 | 1.54 | 8.5e-08 / 3.3e-07 | 7.3e-08 / 4.8e-07 |
-| HRR_G_P | 1206.1 ± 54.7 | 1245.5 ± 17.3 | 726.4 ± 1.6 | 0.97 ± 0.05 | **1.66** ± 0.08 | 1.36 | 1.33 | 1.66 | 1.1e-07 / 2.4e-07 | 8.4e-08 / 2.4e-07 |
-| HRR_P_G | 1170.6 ± 11.4 | 1181.2 ± 6.6 | 735.3 ± 2.9 | 0.99 ± 0.01 | **1.59** ± 0.02 | 1.36 | 1.37 | 1.59 | 9.9e-08 / 1.9e-07 | 8.3e-08 / 2.5e-07 |
-| HRR_D_G | 2932.0 ± 75.5 | 2742.6 ± 48.6 | 1740.2 ± 34.9 | 1.07 ± 0.03 | **1.68** ± 0.06 | 1.32 | 1.46 | 1.65 | 2.1e-07 / 5.0e-07 | 2.3e-07 / 5.5e-07 |
-| HRR_F_F | 3336.6 ± 91.9 | 3142.3 ± 23.6 | 1922.1 ± 36.9 | 1.06 ± 0.03 | **1.74** ± 0.06 | 1.33 | 1.47 | 1.72 | 9.9e-08 / 5.6e-07 | 1.3e-07 / 6.6e-07 |
-| HRR_G_D | 2859.1 ± 69.9 | 2667.2 ± 53.3 | 1727.2 ± 25.5 | 1.07 ± 0.03 | **1.66** ± 0.05 | 1.36 | 1.47 | 1.66 | 1.1e-07 / 4.9e-07 | 9.5e-08 / 4.7e-07 |
-| HRR_H_P | 2212.4 ± 105.1 | 2204.5 ± 19.7 | 1261.6 ± 49.3 | 1.00 ± 0.05 | **1.75** ± 0.11 | 1.39 | 1.49 | 1.75 | 1.3e-07 / 2.8e-07 | 9.6e-08 / 3.1e-07 |
-| HRR_P_H | 2366.1 ± 87.9 | 2224.3 ± 95.7 | 1380.6 ± 48.9 | 1.06 ± 0.06 | **1.71** ± 0.09 | 1.45 | 1.52 | 1.72 | 1.3e-07 / 2.4e-07 | 1.8e-07 / 2.6e-07 |
-| HRR_D_H | 4880.6 ± 74.4 | 4555.8 ± 57.1 | 3227.5 ± 29.2 | 1.07 ± 0.02 | **1.51** ± 0.03 | 1.35 | 1.39 | 1.52 | 1.6e-07 / 6.2e-07 | 1.6e-07 / 6.8e-07 |
-| HRR_F_G | 7814.4 ± 134.6 | 5894.6 ± 53.2 | 4072.1 ± 30.1 | 1.33 ± 0.03 | **1.92** ± 0.04 | 1.60 | 1.74 | 1.92 | 1.6e-07 / 1.5e-06 | 1.6e-07 / 1.5e-06 |
-| HRR_G_F | 8245.6 ± 80.6 | 5610.8 ± 5.1 | 3587.6 ± 19.0 | 1.47 ± 0.01 | **2.30** ± 0.03 | 1.80 | 1.96 | 2.29 | 2.3e-07 / 7.7e-07 | 2.3e-07 / 7.4e-07 |
-| HRR_H_D | 4676.1 ± 60.7 | 4415.0 ± 82.7 | 2998.0 ± 95.6 | 1.06 ± 0.02 | **1.56** ± 0.05 | 1.39 | 1.43 | 1.55 | 1.4e-07 / 7.3e-07 | 2.4e-07 / 4.7e-07 |
-| HRR_I_P | 3778.4 ± 88.7 | 3715.4 ± 66.3 | 1905.2 ± 9.6 | 1.02 ± 0.03 | **1.98** ± 0.05 | 1.50 | 1.66 | 1.98 | 1.3e-07 / 3.1e-07 | 1.3e-07 / 2.9e-07 |
-| HRR_P_I | 4076.2 ± 467.5 | 3622.3 ± 14.7 | 2399.6 ± 439.5 | 1.13 ± 0.13 | **1.70** ± 0.37 | 1.65 | 1.80 | 1.93 | 1.3e-07 / 2.4e-07 | 1.3e-07 / 3.4e-07 |
-| HRR_D_I | 10892.9 ± 95.9 | 8339.1 ± 83.8 | 6090.0 ± 2031.6 | 1.31 ± 0.02 | **1.79** ± 0.60 | 1.78 | 1.85 | 2.23 | 1.8e-07 / 5.4e-07 | 1.4e-07 / 4.8e-07 |
-| HRR_F_H | 12201.9 ± 105.4 | 9087.6 ± 103.2 | 6034.1 ± 46.8 | 1.34 ± 0.02 | **2.02** ± 0.02 | 1.77 | 1.70 | 1.95 | 2.1e-07 / 1.6e-06 | 1.9e-07 / 1.3e-06 |
-| HRR_G_G | 12979.5 ± 299.3 | 10062.2 ± 37.7 | 7354.8 ± 45.9 | 1.29 ± 0.03 | **1.76** ± 0.04 | 1.52 | 1.65 | 1.61 | 1.2e-07 / 1.0e-06 | 1.1e-07 / 1.1e-06 |
-| HRR_H_F | 12107.5 ± 130.2 | 9220.0 ± 48.9 | 6195.5 ± 94.5 | 1.31 ± 0.02 | **1.95** ± 0.04 | 1.61 | 1.87 | 1.97 | 1.3e-07 / 1.8e-06 | 1.1e-07 / 1.2e-06 |
-| HRR_I_D | 11290.4 ± 91.9 | 7670.5 ± 106.5 | 4458.3 ± 31.9 | 1.47 ± 0.02 | **2.53** ± 0.03 | 1.95 | 2.02 | 2.53 | 9.9e-08 / 7.1e-07 | 9.6e-08 / 6.4e-07 |
-| HRR_J_P | 5995.2 ± 127.3 | 6037.5 ± 142.7 | 3309.2 ± 38.8 | 0.99 ± 0.03 | **1.81** ± 0.04 | 1.64 | 1.74 | 1.83 | 9.5e-08 / 2.8e-07 | 9.6e-08 / 2.8e-07 |
-| HRR_P_J | 6034.2 ± 265.1 | 5833.1 ± 64.3 | 3271.5 ± 58.7 | 1.03 ± 0.05 | **1.84** ± 0.09 | 1.68 | 1.77 | 1.87 | 1.7e-07 / 2.6e-07 | 1.5e-07 / 2.2e-07 |
-| HRR_P_P_SAMECENTER | 89.9 ± 6.9 | 88.2 ± 7.1 | 105.4 ± 8.0 | 1.02 ± 0.11 | **0.85** ± 0.09 | 1.02 | 1.01 | 0.88 | 9.7e-08 / 7.6e-08 | 9.7e-08 / 7.6e-08 |
-| HRR_D_P_SAMECENTER | 154.2 ± 2.6 | 149.4 ± 3.3 | 139.1 ± 4.5 | 1.03 ± 0.03 | **1.11** ± 0.04 | 1.03 | 1.02 | 1.11 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
-| HRR_P_D_SAMECENTER | 151.2 ± 3.7 | 150.8 ± 3.2 | 138.7 ± 6.2 | 1.00 ± 0.03 | **1.09** ± 0.06 | 1.00 | 1.03 | 1.08 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
-| HRR_D_D_SAMECENTER | 238.3 ± 13.9 | 230.0 ± 17.6 | 225.6 ± 5.9 | 1.04 ± 0.10 | **1.06** ± 0.07 | 1.01 | 1.00 | 1.05 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
-| HRR_F_P_SAMECENTER | 227.7 ± 11.3 | 219.4 ± 18.1 | 209.2 ± 7.6 | 1.04 ± 0.10 | **1.09** ± 0.07 | 1.00 | 1.00 | 1.08 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
-| HRR_P_F_SAMECENTER | 227.3 ± 6.9 | 223.7 ± 3.8 | 213.3 ± 6.4 | 1.02 ± 0.04 | **1.07** ± 0.05 | 0.99 | 0.99 | 1.04 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
-| HRR_D_F_SAMECENTER | 437.2 ± 16.5 | 425.3 ± 7.9 | 381.9 ± 6.1 | 1.03 ± 0.04 | **1.14** ± 0.05 | 1.06 | 1.05 | 1.15 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
-| HRR_F_D_SAMECENTER | 442.5 ± 25.1 | 424.9 ± 15.8 | 386.1 ± 11.8 | 1.04 ± 0.07 | **1.15** ± 0.07 | 1.06 | 1.05 | 1.14 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
-| HRR_G_P_SAMECENTER | 391.3 ± 31.7 | 389.8 ± 42.6 | 338.2 ± 1.9 | 1.00 ± 0.14 | **1.16** ± 0.09 | 0.99 | 0.98 | 1.15 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
-| HRR_P_G_SAMECENTER | 359.0 ± 5.9 | 363.1 ± 9.1 | 336.2 ± 6.5 | 0.99 ± 0.03 | **1.07** ± 0.03 | 0.99 | 0.98 | 1.08 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
-| HRR_D_G_SAMECENTER | 800.8 ± 2.3 | 808.1 ± 8.6 | 754.1 ± 5.2 | 0.99 ± 0.01 | **1.06** ± 0.01 | 0.97 | 1.00 | 1.05 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| HRR_F_F_SAMECENTER | 869.2 ± 23.5 | 863.0 ± 13.8 | 824.2 ± 11.6 | 1.01 ± 0.03 | **1.05** ± 0.03 | 1.00 | 1.02 | 1.04 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| HRR_G_D_SAMECENTER | 816.3 ± 15.3 | 799.5 ± 10.2 | 761.1 ± 9.1 | 1.02 ± 0.02 | **1.07** ± 0.02 | 1.00 | 1.01 | 1.07 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| HRR_H_P_SAMECENTER | 638.3 ± 15.6 | 643.7 ± 27.2 | 579.7 ± 10.4 | 0.99 ± 0.05 | **1.10** ± 0.03 | 0.98 | 1.01 | 1.11 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| HRR_P_H_SAMECENTER | 633.1 ± 9.3 | 624.9 ± 16.4 | 575.9 ± 7.2 | 1.01 ± 0.03 | **1.10** ± 0.02 | 0.98 | 1.02 | 1.10 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
-| HRR_D_H_SAMECENTER | 1455.3 ± 34.0 | 1457.0 ± 19.7 | 1277.8 ± 6.6 | 1.00 ± 0.03 | **1.14** ± 0.03 | 0.99 | 1.08 | 1.13 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| HRR_F_G_SAMECENTER | 1579.7 ± 65.8 | 1605.7 ± 50.0 | 1659.6 ± 17.0 | 0.98 ± 0.05 | **0.95** ± 0.04 | 0.97 | 1.07 | 0.95 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| HRR_G_F_SAMECENTER | 1575.5 ± 21.0 | 1593.4 ± 15.2 | 1670.0 ± 109.5 | 0.99 ± 0.02 | **0.94** ± 0.06 | 0.97 | 1.11 | 1.00 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| HRR_H_D_SAMECENTER | 1460.9 ± 32.6 | 1465.9 ± 22.0 | 1259.1 ± 8.3 | 1.00 ± 0.03 | **1.16** ± 0.03 | 0.99 | 1.10 | 1.16 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| HRR_I_P_SAMECENTER | 1209.5 ± 31.0 | 1224.9 ± 14.3 | 968.1 ± 12.1 | 0.99 ± 0.03 | **1.25** ± 0.04 | 0.97 | 1.08 | 1.26 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| HRR_P_I_SAMECENTER | 1237.4 ± 17.3 | 1302.9 ± 124.0 | 962.5 ± 8.0 | 0.95 ± 0.09 | **1.29** ± 0.02 | 0.98 | 1.09 | 1.28 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| HRR_D_I_SAMECENTER | 2289.9 ± 28.6 | 2313.1 ± 24.8 | 1861.9 ± 28.7 | 0.99 ± 0.02 | **1.23** ± 0.02 | 1.12 | 1.25 | 1.22 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
-| HRR_F_H_SAMECENTER | 3197.4 ± 33.6 | 3225.0 ± 119.2 | 2139.3 ± 176.1 | 0.99 ± 0.04 | **1.49** ± 0.12 | 1.17 | 1.30 | 1.49 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
-| HRR_G_G_SAMECENTER | 3325.7 ± 40.1 | 3102.6 ± 34.3 | 2512.8 ± 432.6 | 1.07 ± 0.02 | **1.32** ± 0.23 | 1.22 | 1.31 | 1.52 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
-| HRR_H_F_SAMECENTER | 3125.8 ± 54.3 | 3155.4 ± 324.2 | 2121.3 ± 114.1 | 0.99 ± 0.10 | **1.47** ± 0.08 | 1.15 | 1.28 | 1.48 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
-| HRR_I_D_SAMECENTER | 2258.2 ± 42.4 | 2267.8 ± 35.4 | 1864.8 ± 6.6 | 1.00 ± 0.02 | **1.21** ± 0.02 | 1.12 | 1.24 | 1.20 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
-| HRR_J_P_SAMECENTER | 1880.1 ± 18.9 | 1931.8 ± 29.5 | 1500.4 ± 27.7 | 0.97 ± 0.02 | **1.25** ± 0.03 | 1.13 | 1.23 | 1.26 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
-| HRR_P_J_SAMECENTER | 1914.5 ± 53.7 | 1909.1 ± 63.4 | 1499.6 ± 16.1 | 1.00 ± 0.04 | **1.28** ± 0.04 | 1.14 | 1.26 | 1.27 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
+| VRR_P_S | 53.5 ± 4.4 | 50.4 ± 4.1 | 50.3 ± 2.9 | 1.06 ± 0.12 | **1.06** ± 0.11 | 1.06 | 1.06 | 1.00 | 6.0e-08 / 5.2e-08 | 6.0e-08 / 5.2e-08 |
+| VRR_S_P | 56.7 ± 0.8 | 52.4 ± 0.6 | 52.7 ± 0.7 | 1.08 ± 0.02 | **1.08** ± 0.02 | 1.06 | 1.08 | 1.00 | 6.3e-08 / 5.7e-08 | 6.3e-08 / 5.7e-08 |
+| VRR_D_S | 72.4 ± 7.1 | 70.2 ± 5.8 | 69.0 ± 7.2 | 1.03 ± 0.13 | **1.05** ± 0.15 | 1.03 | 1.06 | 0.94 | 8.7e-08 / 5.3e-08 | 9.2e-08 / 6.8e-08 |
+| VRR_P_P | 107.7 ± 5.8 | 88.7 ± 4.6 | 89.5 ± 5.0 | 1.21 ± 0.09 | **1.20** ± 0.09 | 1.21 | 1.22 | 1.02 | 8.1e-08 / 8.6e-08 | 8.8e-08 / 1.0e-07 |
+| VRR_S_D | 72.9 ± 5.2 | 73.0 ± 4.2 | 71.1 ± 6.6 | 1.00 ± 0.09 | **1.03** ± 0.12 | 1.01 | 1.04 | 0.94 | 8.2e-08 / 6.8e-08 | 5.5e-08 / 8.0e-08 |
+| VRR_D_P | 303.0 ± 7.4 | 211.4 ± 5.5 | 203.2 ± 7.8 | 1.43 ± 0.05 | **1.49** ± 0.07 | 1.50 | 1.49 | 1.33 | 8.2e-08 / 9.9e-08 | 9.9e-08 / 1.4e-07 |
+| VRR_F_S | 160.2 ± 1.1 | 162.5 ± 1.7 | 142.1 ± 1.0 | 0.99 ± 0.01 | **1.13** ± 0.01 | 1.12 | 1.12 | 1.12 | 1.3e-07 / 9.3e-08 | 1.3e-07 / 9.6e-08 |
+| VRR_P_D | 278.1 ± 7.6 | 209.6 ± 6.4 | 214.0 ± 3.9 | 1.33 ± 0.05 | **1.30** ± 0.04 | 1.30 | 1.32 | 1.20 | 9.3e-08 / 1.5e-07 | 7.4e-08 / 1.5e-07 |
+| VRR_S_F | 160.3 ± 1.9 | 162.0 ± 0.7 | 140.6 ± 0.4 | 0.99 ± 0.01 | **1.14** ± 0.01 | 1.10 | 1.09 | 1.12 | 8.1e-08 / 1.1e-07 | 8.1e-08 / 1.1e-07 |
+| VRR_D_D | 1213.0 ± 58.1 | 900.1 ± 39.3 | 595.1 ± 38.0 | 1.35 ± 0.09 | **2.04** ± 0.16 | 1.80 | 2.01 | 2.06 | 7.6e-08 / 1.8e-07 | 5.3e-08 / 3.7e-07 |
+| VRR_F_P | 978.8 ± 26.8 | 501.3 ± 9.2 | 405.9 ± 8.9 | 1.95 ± 0.06 | **2.41** ± 0.08 | 2.30 | 2.40 | 2.43 | 1.3e-07 / 1.7e-07 | 7.2e-08 / 2.3e-07 |
+| VRR_G_S | 353.6 ± 2.4 | 367.6 ± 3.9 | 283.9 ± 0.9 | 0.96 ± 0.01 | **1.25** ± 0.01 | 1.27 | 1.27 | 1.22 | 9.1e-08 / 1.3e-07 | 9.1e-08 / 1.3e-07 |
+| VRR_P_F | 862.8 ± 34.5 | 548.8 ± 23.1 | 458.2 ± 22.4 | 1.57 ± 0.09 | **1.88** ± 0.12 | 1.72 | 1.86 | 1.89 | 7.4e-08 / 1.5e-07 | 7.8e-08 / 1.7e-07 |
+| VRR_S_G | 356.2 ± 3.8 | 365.9 ± 2.6 | 283.1 ± 3.8 | 0.97 ± 0.01 | **1.26** ± 0.02 | 1.27 | 1.27 | 1.24 | 9.2e-08 / 8.2e-08 | 5.7e-08 / 1.1e-07 |
+| VRR_D_F | 3054.2 ± 50.7 | 1773.5 ± 56.9 | 1343.2 ± 32.4 | 1.72 ± 0.06 | **2.27** ± 0.07 | 2.16 | 2.16 | 2.24 | 1.1e-07 / 2.2e-07 | 8.1e-08 / 5.2e-07 |
+| VRR_F_D | 3339.0 ± 20.6 | 1835.3 ± 44.5 | 1098.0 ± 10.2 | 1.82 ± 0.05 | **3.04** ± 0.03 | 2.65 | 2.93 | 3.04 | 1.4e-07 / 1.9e-07 | 8.2e-08 / 5.4e-07 |
+| VRR_G_P | 2418.9 ± 33.3 | 1145.6 ± 24.9 | 750.9 ± 5.3 | 2.11 ± 0.05 | **3.22** ± 0.05 | 2.89 | 3.22 | 3.21 | 1.3e-07 / 1.2e-07 | 8.5e-08 / 2.4e-07 |
+| VRR_H_S | 786.7 ± 46.6 | 766.4 ± 10.6 | 543.2 ± 10.2 | 1.03 ± 0.06 | **1.45** ± 0.09 | 1.46 | 1.45 | 1.46 | 7.2e-08 / 1.3e-07 | 7.1e-08 / 1.1e-07 |
+| VRR_P_G | 1965.5 ± 64.4 | 1219.8 ± 70.6 | 990.6 ± 34.6 | 1.61 ± 0.11 | **1.98** ± 0.09 | 1.81 | 1.98 | 1.98 | 1.1e-07 / 1.9e-07 | 1.1e-07 / 1.6e-07 |
+| VRR_S_H | 786.2 ± 22.2 | 766.6 ± 5.2 | 535.2 ± 4.5 | 1.03 ± 0.03 | **1.47** ± 0.04 | 1.47 | 1.45 | 1.48 | 8.7e-08 / 1.0e-07 | 8.6e-08 / 1.4e-07 |
+| VRR_D_G | 7158.9 ± 2428.0 | 3345.6 ± 64.8 | 2937.6 ± 76.9 | 2.14 ± 0.73 | **2.44** ± 0.83 | 2.42 | 2.42 | 2.41 | 8.6e-08 / 2.4e-07 | 9.9e-08 / 6.9e-07 |
+| VRR_F_F | 8156.8 ± 206.2 | 4662.3 ± 42.0 | 2728.5 ± 65.5 | 1.75 ± 0.05 | **2.99** ± 0.10 | 3.09 | 2.96 | 2.98 | 1.3e-07 / 2.8e-07 | 8.1e-08 / 6.7e-07 |
+| VRR_G_D | 7988.1 ± 446.6 | 3291.4 ± 48.5 | 2076.4 ± 39.2 | 2.43 ± 0.14 | **3.85** ± 0.23 | 3.62 | 3.78 | 3.68 | 1.1e-07 / 2.3e-07 | 1.0e-07 / 5.0e-07 |
+| VRR_H_P | 6191.5 ± 2527.3 | 2119.9 ± 33.4 | 1197.4 ± 11.0 | 2.92 ± 1.19 | **5.17** ± 2.11 | 4.36 | 5.13 | 5.21 | 8.5e-08 / 2.0e-07 | 8.5e-08 / 2.6e-07 |
+| VRR_I_S | 1508.1 ± 19.9 | 1482.1 ± 24.3 | 856.1 ± 6.0 | 1.02 ± 0.02 | **1.76** ± 0.03 | 1.63 | 1.77 | 1.76 | 1.2e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_P_H | 3786.6 ± 95.0 | 2104.1 ± 44.9 | 1665.6 ± 86.4 | 1.80 ± 0.06 | **2.27** ± 0.13 | 2.07 | 2.32 | 2.33 | 1.4e-07 / 1.6e-07 | 1.8e-07 / 1.7e-07 |
+| VRR_S_I | 1542.0 ± 20.5 | 1508.8 ± 16.3 | 858.8 ± 3.4 | 1.02 ± 0.02 | **1.80** ± 0.02 | 1.65 | 1.81 | 1.79 | 1.5e-07 / 1.5e-07 | 1.8e-07 / 1.3e-07 |
+| VRR_D_H | 13417.0 ± 87.9 | 5033.8 ± 84.6 | 5048.6 ± 61.9 | 2.67 ± 0.05 | **2.66** ± 0.04 | 2.63 | 2.65 | 2.66 | 7.3e-08 / 2.6e-07 | 9.2e-08 / 4.5e-07 |
+| VRR_F_G | 19745.3 ± 420.3 | 10129.0 ± 361.2 | 5063.1 ± 338.3 | 1.95 ± 0.08 | **3.90** ± 0.27 | 3.91 | 3.93 | 3.89 | 1.3e-07 / 3.4e-07 | 1.6e-07 / 9.8e-07 |
+| VRR_G_F | 23599.0 ± 55.4 | 10668.3 ± 40.7 | 4138.5 ± 47.9 | 2.21 ± 0.01 | **5.70** ± 0.07 | 5.61 | 5.68 | 5.70 | 1.3e-07 / 4.3e-07 | 1.7e-07 / 1.1e-06 |
+| VRR_H_D | 20088.9 ± 158.5 | 5167.9 ± 136.9 | 3265.1 ± 86.7 | 3.89 ± 0.11 | **6.15** ± 0.17 | 5.81 | 6.15 | 6.21 | 8.8e-08 / 3.4e-07 | 1.2e-07 / 7.1e-07 |
+| VRR_I_P | 12173.0 ± 28.2 | 3611.8 ± 35.4 | 1991.1 ± 35.1 | 3.37 ± 0.03 | **6.11** ± 0.11 | 5.31 | 6.03 | 6.15 | 9.1e-08 / 2.2e-07 | 1.2e-07 / 3.5e-07 |
+| VRR_J_S | 2813.0 ± 19.2 | 2738.9 ± 30.8 | 1349.4 ± 3.2 | 1.03 ± 0.01 | **2.08** ± 0.02 | 1.80 | 2.10 | 2.09 | 1.1e-07 / 2.1e-07 | 1.1e-07 / 1.6e-07 |
+| VRR_P_I | 7323.8 ± 1339.3 | 3789.5 ± 116.8 | 2552.9 ± 20.1 | 1.93 ± 0.36 | **2.87** ± 0.53 | 2.57 | 2.85 | 2.87 | 7.8e-08 / 2.0e-07 | 1.3e-07 / 2.1e-07 |
+| VRR_S_J | 2904.1 ± 51.6 | 2862.1 ± 45.8 | 1351.9 ± 8.3 | 1.01 ± 0.02 | **2.15** ± 0.04 | 1.85 | 2.14 | 2.15 | 1.0e-07 / 1.1e-07 | 1.0e-07 / 1.7e-07 |
+| VRR_D_I | 24846.3 ± 54.1 | 8542.1 ± 385.1 | 7750.2 ± 425.6 | 2.91 ± 0.13 | **3.21** ± 0.18 | 3.25 | 3.28 | 2.57 | 1.1e-07 / 3.7e-07 | 1.4e-07 / 2.6e-07 |
+| VRR_F_H | 38610.5 ± 752.3 | 16399.7 ± 439.3 | 10412.8 ± 971.0 | 2.35 ± 0.08 | **3.71** ± 0.35 | 4.02 | 4.00 | 3.86 | 1.2e-07 / 4.9e-07 | 1.1e-07 / 1.2e-06 |
+| VRR_G_G | 45348.8 ± 95.3 | 26272.2 ± 1018.4 | 7737.5 ± 80.8 | 1.73 ± 0.07 | **5.86** ± 0.06 | 5.64 | 4.92 | 5.87 | 1.6e-07 / 7.3e-07 | 9.4e-08 / 1.4e-06 |
+| VRR_H_F | 44251.6 ± 206.8 | 17197.2 ± 1611.0 | 6277.7 ± 81.0 | 2.57 ± 0.24 | **7.05** ± 0.10 | 6.81 | 7.01 | 6.52 | 1.2e-07 / 8.0e-07 | 1.0e-07 / 1.3e-06 |
+| VRR_I_D | 37745.5 ± 56.7 | 10312.5 ± 3987.1 | 4546.0 ± 42.8 | 3.66 ± 1.42 | **8.30** ± 0.08 | 7.50 | 8.17 | 8.01 | 9.6e-08 / 4.4e-07 | 9.6e-08 / 4.9e-07 |
+| VRR_J_P | 20633.5 ± 37.8 | 5749.3 ± 48.2 | 2952.0 ± 38.2 | 3.59 ± 0.03 | **6.99** ± 0.09 | 5.96 | 6.86 | 6.99 | 6.8e-08 / 2.4e-07 | 8.9e-08 / 2.2e-07 |
+| VRR_K_S | 4569.6 ± 63.7 | 4467.2 ± 46.8 | 1974.9 ± 17.1 | 1.02 ± 0.02 | **2.31** ± 0.04 | 2.07 | 2.27 | 2.31 | 1.3e-07 / 2.8e-07 | 7.2e-08 / 1.9e-07 |
+| VRR_P_J | 13563.9 ± 34.7 | 5890.3 ± 53.9 | 3761.9 ± 167.1 | 2.30 ± 0.02 | **3.61** ± 0.16 | 3.22 | 3.69 | 3.71 | 1.1e-07 / 1.7e-07 | 1.1e-07 / 2.2e-07 |
+| VRR_S_K | 4571.8 ± 93.6 | 4376.4 ± 21.8 | 1995.2 ± 6.1 | 1.04 ± 0.02 | **2.29** ± 0.05 | 1.93 | 2.30 | 2.31 | 1.4e-07 / 1.6e-07 | 1.1e-07 / 1.4e-07 |
+| VRR_P_S_SAMECENTER | 45.5 ± 3.9 | 45.4 ± 3.6 | 46.0 ± 3.9 | 1.00 ± 0.12 | **0.99** ± 0.12 | 0.98 | 0.99 | 1.00 | 3.9e-08 / 3.7e-08 | 3.9e-08 / 3.7e-08 |
+| VRR_S_P_SAMECENTER | 45.8 ± 4.0 | 46.9 ± 2.7 | 44.6 ± 4.6 | 0.98 ± 0.10 | **1.03** ± 0.14 | 0.99 | 0.99 | 1.03 | 3.9e-08 / 3.7e-08 | 3.9e-08 / 3.7e-08 |
+| VRR_D_S_SAMECENTER | 68.7 ± 6.3 | 71.3 ± 7.3 | 68.0 ± 6.6 | 0.96 ± 0.13 | **1.01** ± 0.13 | 0.98 | 1.00 | 0.98 | 9.7e-08 / 7.6e-08 | 9.7e-08 / 7.6e-08 |
+| VRR_P_P_SAMECENTER | 87.2 ± 5.7 | 83.8 ± 8.4 | 82.3 ± 6.0 | 1.04 ± 0.12 | **1.06** ± 0.10 | 1.00 | 1.01 | 0.89 | 9.7e-08 / 7.6e-08 | 9.7e-08 / 7.6e-08 |
+| VRR_S_D_SAMECENTER | 73.7 ± 6.5 | 73.2 ± 5.9 | 72.9 ± 5.9 | 1.01 ± 0.12 | **1.01** ± 0.12 | 1.01 | 1.01 | 0.98 | 9.7e-08 / 7.6e-08 | 9.7e-08 / 7.6e-08 |
+| VRR_D_P_SAMECENTER | 131.0 ± 8.0 | 146.9 ± 21.4 | 145.5 ± 13.3 | 0.89 ± 0.14 | **0.90** ± 0.10 | 0.90 | 0.89 | 0.83 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
+| VRR_F_S_SAMECENTER | 114.7 ± 7.4 | 113.1 ± 3.9 | 112.8 ± 5.5 | 1.01 ± 0.07 | **1.02** ± 0.08 | 1.00 | 0.99 | 0.92 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
+| VRR_P_D_SAMECENTER | 132.1 ± 6.1 | 137.8 ± 9.3 | 140.5 ± 8.7 | 0.96 ± 0.08 | **0.94** ± 0.07 | 0.96 | 0.94 | 0.82 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
+| VRR_S_F_SAMECENTER | 101.6 ± 2.9 | 103.2 ± 1.9 | 104.1 ± 2.6 | 0.98 ± 0.03 | **0.98** ± 0.04 | 0.99 | 0.99 | 0.93 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
+| VRR_D_D_SAMECENTER | 284.7 ± 28.5 | 283.2 ± 20.3 | 291.4 ± 32.1 | 1.01 ± 0.12 | **0.98** ± 0.15 | 1.01 | 1.00 | 0.93 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
+| VRR_F_P_SAMECENTER | 233.5 ± 21.6 | 236.4 ± 19.1 | 230.2 ± 15.4 | 0.99 ± 0.12 | **1.01** ± 0.12 | 0.98 | 0.99 | 0.87 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
+| VRR_G_S_SAMECENTER | 145.5 ± 6.6 | 147.2 ± 6.3 | 135.1 ± 8.4 | 0.99 ± 0.06 | **1.08** ± 0.08 | 1.02 | 1.02 | 0.79 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
+| VRR_P_F_SAMECENTER | 233.3 ± 21.1 | 242.0 ± 22.6 | 229.7 ± 23.9 | 0.96 ± 0.13 | **1.02** ± 0.14 | 1.02 | 1.01 | 0.87 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
+| VRR_S_G_SAMECENTER | 145.4 ± 11.0 | 141.3 ± 4.8 | 133.2 ± 9.6 | 1.03 ± 0.09 | **1.09** ± 0.11 | 1.04 | 1.05 | 0.81 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
+| VRR_D_F_SAMECENTER | 537.3 ± 30.1 | 528.3 ± 20.0 | 551.2 ± 37.5 | 1.02 ± 0.07 | **0.97** ± 0.09 | 1.02 | 0.99 | 0.98 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
+| VRR_F_D_SAMECENTER | 531.3 ± 35.3 | 527.9 ± 27.5 | 540.0 ± 21.6 | 1.01 ± 0.08 | **0.98** ± 0.08 | 1.00 | 0.97 | 0.99 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
+| VRR_G_P_SAMECENTER | 369.4 ± 34.5 | 375.2 ± 37.0 | 401.8 ± 36.0 | 0.98 ± 0.13 | **0.92** ± 0.12 | 0.98 | 0.89 | 0.92 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
+| VRR_H_S_SAMECENTER | 241.6 ± 31.0 | 228.5 ± 29.0 | 229.1 ± 22.5 | 1.06 ± 0.19 | **1.05** ± 0.17 | 1.01 | 1.02 | 0.88 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
+| VRR_P_G_SAMECENTER | 371.4 ± 11.2 | 363.6 ± 15.2 | 404.0 ± 15.8 | 1.02 ± 0.05 | **0.92** ± 0.05 | 1.03 | 0.88 | 0.93 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
+| VRR_S_H_SAMECENTER | 233.1 ± 8.4 | 222.7 ± 13.5 | 224.9 ± 10.5 | 1.05 ± 0.07 | **1.04** ± 0.06 | 1.00 | 1.01 | 0.87 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
+| VRR_D_G_SAMECENTER | 970.8 ± 24.8 | 992.5 ± 35.1 | 950.7 ± 19.7 | 0.98 ± 0.04 | **1.02** ± 0.03 | 0.97 | 1.01 | 1.02 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| VRR_F_F_SAMECENTER | 1113.7 ± 26.8 | 1138.2 ± 29.8 | 1077.5 ± 53.6 | 0.98 ± 0.03 | **1.03** ± 0.06 | 1.00 | 1.03 | 1.03 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| VRR_G_D_SAMECENTER | 963.6 ± 25.0 | 999.2 ± 26.7 | 956.6 ± 43.7 | 0.96 ± 0.04 | **1.01** ± 0.05 | 0.96 | 0.98 | 1.01 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| VRR_H_P_SAMECENTER | 709.2 ± 23.8 | 709.6 ± 11.8 | 680.6 ± 27.3 | 1.00 ± 0.04 | **1.04** ± 0.05 | 0.98 | 1.00 | 1.04 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| VRR_I_S_SAMECENTER | 384.8 ± 6.5 | 387.3 ± 5.1 | 371.6 ± 4.9 | 0.99 ± 0.02 | **1.04** ± 0.02 | 1.01 | 1.04 | 1.04 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| VRR_P_H_SAMECENTER | 729.6 ± 26.2 | 746.4 ± 33.6 | 673.8 ± 27.9 | 0.98 ± 0.06 | **1.08** ± 0.06 | 0.92 | 1.06 | 1.08 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| VRR_S_I_SAMECENTER | 378.4 ± 11.2 | 394.2 ± 6.8 | 372.2 ± 3.4 | 0.96 ± 0.03 | **1.02** ± 0.03 | 0.99 | 1.01 | 1.02 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| VRR_D_H_SAMECENTER | 1708.5 ± 30.3 | 1713.9 ± 30.2 | 1678.8 ± 32.2 | 1.00 ± 0.02 | **1.02** ± 0.03 | 0.99 | 1.01 | 1.02 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_F_G_SAMECENTER | 1958.2 ± 40.9 | 1963.8 ± 34.6 | 1944.0 ± 69.2 | 1.00 ± 0.03 | **1.01** ± 0.04 | 0.99 | 1.01 | 1.01 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_G_F_SAMECENTER | 1989.4 ± 70.3 | 1974.8 ± 55.3 | 1929.0 ± 77.5 | 1.01 ± 0.05 | **1.03** ± 0.06 | 0.99 | 0.99 | 1.03 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_H_D_SAMECENTER | 1688.0 ± 52.4 | 1705.6 ± 59.4 | 1756.8 ± 103.6 | 0.99 ± 0.05 | **0.96** ± 0.06 | 1.00 | 0.98 | 0.99 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_I_P_SAMECENTER | 1225.4 ± 47.2 | 1239.7 ± 34.7 | 1186.3 ± 22.9 | 0.99 ± 0.05 | **1.03** ± 0.04 | 0.99 | 1.03 | 1.04 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_J_S_SAMECENTER | 830.8 ± 24.9 | 826.7 ± 26.8 | 688.5 ± 19.6 | 1.01 ± 0.04 | **1.21** ± 0.05 | 1.01 | 1.19 | 1.21 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_P_I_SAMECENTER | 1218.5 ± 19.3 | 1245.5 ± 22.4 | 1146.1 ± 34.3 | 0.98 ± 0.02 | **1.06** ± 0.04 | 1.00 | 1.04 | 1.06 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_S_J_SAMECENTER | 819.5 ± 46.1 | 829.8 ± 44.3 | 695.6 ± 50.0 | 0.99 ± 0.08 | **1.18** ± 0.11 | 1.00 | 1.18 | 1.20 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_D_I_SAMECENTER | 2779.2 ± 52.8 | 2766.9 ± 54.8 | 2682.9 ± 26.7 | 1.00 ± 0.03 | **1.04** ± 0.02 | 0.99 | 1.04 | 1.03 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
+| VRR_F_H_SAMECENTER | 3351.3 ± 350.3 | 3172.1 ± 58.9 | 3351.4 ± 37.7 | 1.06 ± 0.11 | **1.00** ± 0.11 | 1.05 | 1.00 | 0.99 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
+| VRR_G_G_SAMECENTER | 3311.0 ± 85.8 | 3310.4 ± 77.9 | 3233.4 ± 15.9 | 1.00 ± 0.04 | **1.02** ± 0.03 | 0.99 | 1.02 | 1.01 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
+| VRR_H_F_SAMECENTER | 3186.2 ± 17.6 | 3137.3 ± 34.7 | 3113.4 ± 52.8 | 1.02 ± 0.01 | **1.02** ± 0.02 | 1.00 | 1.02 | 1.01 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
+| VRR_I_D_SAMECENTER | 2789.8 ± 31.8 | 2802.9 ± 36.4 | 2678.3 ± 24.0 | 1.00 ± 0.02 | **1.04** ± 0.02 | 1.00 | 1.05 | 1.04 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
+| VRR_J_P_SAMECENTER | 2028.1 ± 28.5 | 2062.8 ± 33.9 | 2009.7 ± 39.1 | 0.98 ± 0.02 | **1.01** ± 0.02 | 0.98 | 1.01 | 1.00 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
+| VRR_K_S_SAMECENTER | 1387.5 ± 42.4 | 1428.4 ± 53.5 | 979.1 ± 12.5 | 0.97 ± 0.05 | **1.42** ± 0.05 | 1.26 | 1.40 | 1.43 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
+| VRR_P_J_SAMECENTER | 2125.6 ± 63.9 | 2147.4 ± 59.9 | 1988.4 ± 54.8 | 0.99 ± 0.04 | **1.07** ± 0.04 | 0.97 | 1.07 | 1.07 | 9.7e-08 / 2.5e-07 | 9.7e-08 / 2.5e-07 |
+| VRR_S_K_SAMECENTER | 1410.5 ± 32.9 | 1491.2 ± 110.6 | 982.9 ± 18.8 | 0.95 ± 0.07 | **1.44** ± 0.04 | 1.27 | 1.41 | 1.44 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
+| HRR_P_P | 130.2 ± 7.4 | 106.4 ± 3.8 | 114.9 ± 5.2 | 1.22 ± 0.08 | **1.13** ± 0.08 | 1.22 | 1.22 | 1.13 | 6.8e-08 / 1.3e-07 | 8.6e-08 / 1.3e-07 |
+| HRR_D_P | 237.9 ± 4.5 | 230.1 ± 3.8 | 210.0 ± 5.8 | 1.03 ± 0.03 | **1.13** ± 0.04 | 1.08 | 1.07 | 1.13 | 1.4e-07 / 1.3e-07 | 1.4e-07 / 1.3e-07 |
+| HRR_P_D | 256.6 ± 17.6 | 230.2 ± 5.1 | 210.8 ± 2.8 | 1.11 ± 0.08 | **1.22** ± 0.09 | 1.16 | 1.16 | 1.22 | 1.2e-07 / 2.6e-07 | 1.2e-07 / 2.3e-07 |
+| HRR_D_D | 889.3 ± 23.3 | 697.6 ± 18.9 | 480.3 ± 6.7 | 1.27 ± 0.05 | **1.85** ± 0.05 | 1.54 | 1.52 | 1.87 | 9.4e-08 / 2.7e-07 | 6.6e-08 / 3.7e-07 |
+| HRR_F_P | 552.0 ± 24.1 | 533.3 ± 7.2 | 409.3 ± 5.7 | 1.04 ± 0.05 | **1.35** ± 0.06 | 1.23 | 1.22 | 1.37 | 1.1e-07 / 2.0e-07 | 1.1e-07 / 3.1e-07 |
+| HRR_P_F | 559.0 ± 22.7 | 522.6 ± 7.8 | 426.3 ± 14.3 | 1.07 ± 0.05 | **1.31** ± 0.07 | 1.28 | 1.27 | 1.35 | 1.1e-07 / 2.3e-07 | 1.5e-07 / 2.3e-07 |
+| HRR_D_F | 1542.2 ± 34.7 | 1605.1 ± 35.8 | 1000.4 ± 31.8 | 0.96 ± 0.03 | **1.54** ± 0.06 | 1.19 | 1.17 | 1.56 | 1.3e-07 / 5.9e-07 | 1.2e-07 / 8.7e-07 |
+| HRR_F_D | 1480.8 ± 34.3 | 1592.9 ± 44.4 | 968.2 ± 11.6 | 0.93 ± 0.03 | **1.53** ± 0.04 | 1.16 | 1.14 | 1.54 | 8.5e-08 / 3.3e-07 | 7.3e-08 / 4.8e-07 |
+| HRR_G_P | 1204.9 ± 13.8 | 1239.1 ± 15.7 | 718.7 ± 5.7 | 0.97 ± 0.02 | **1.68** ± 0.02 | 1.36 | 1.38 | 1.68 | 1.1e-07 / 2.4e-07 | 8.4e-08 / 2.4e-07 |
+| HRR_P_G | 1162.8 ± 35.6 | 1188.4 ± 19.0 | 738.8 ± 6.1 | 0.98 ± 0.03 | **1.57** ± 0.05 | 1.35 | 1.37 | 1.57 | 9.9e-08 / 1.9e-07 | 8.3e-08 / 2.5e-07 |
+| HRR_D_G | 3066.3 ± 193.9 | 2730.5 ± 45.1 | 1718.6 ± 33.0 | 1.12 ± 0.07 | **1.78** ± 0.12 | 1.39 | 1.54 | 1.78 | 2.1e-07 / 5.0e-07 | 2.3e-07 / 5.5e-07 |
+| HRR_F_F | 3293.6 ± 57.1 | 3116.3 ± 34.8 | 1928.2 ± 45.5 | 1.06 ± 0.02 | **1.71** ± 0.05 | 1.32 | 1.48 | 1.72 | 9.9e-08 / 5.6e-07 | 1.3e-07 / 6.6e-07 |
+| HRR_G_D | 2854.9 ± 40.6 | 2711.8 ± 35.5 | 1701.2 ± 25.6 | 1.05 ± 0.02 | **1.68** ± 0.03 | 1.34 | 1.47 | 1.67 | 1.1e-07 / 4.9e-07 | 9.5e-08 / 4.7e-07 |
+| HRR_H_P | 2241.0 ± 96.5 | 2198.2 ± 38.2 | 1229.4 ± 29.9 | 1.02 ± 0.05 | **1.82** ± 0.09 | 1.40 | 1.49 | 1.83 | 1.3e-07 / 2.8e-07 | 9.6e-08 / 3.1e-07 |
+| HRR_P_H | 2223.6 ± 33.2 | 2193.0 ± 36.0 | 1342.5 ± 38.7 | 1.01 ± 0.02 | **1.66** ± 0.05 | 1.39 | 1.47 | 1.66 | 1.3e-07 / 2.4e-07 | 1.8e-07 / 2.6e-07 |
+| HRR_D_H | 4893.0 ± 78.1 | 4539.4 ± 46.7 | 3222.5 ± 24.9 | 1.08 ± 0.02 | **1.52** ± 0.03 | 1.36 | 1.40 | 1.52 | 1.6e-07 / 6.2e-07 | 1.6e-07 / 6.8e-07 |
+| HRR_F_G | 8163.9 ± 420.7 | 6360.5 ± 886.9 | 4041.9 ± 26.8 | 1.28 ± 0.19 | **2.02** ± 0.10 | 1.70 | 1.82 | 2.03 | 1.6e-07 / 1.5e-06 | 1.6e-07 / 1.5e-06 |
+| HRR_G_F | 8296.6 ± 311.1 | 5747.7 ± 142.6 | 3591.6 ± 40.8 | 1.44 ± 0.06 | **2.31** ± 0.09 | 1.84 | 1.99 | 2.14 | 2.3e-07 / 7.7e-07 | 2.3e-07 / 7.4e-07 |
+| HRR_H_D | 4682.5 ± 48.2 | 4508.6 ± 105.5 | 3001.5 ± 80.9 | 1.04 ± 0.03 | **1.56** ± 0.05 | 1.38 | 1.44 | 1.57 | 1.4e-07 / 7.3e-07 | 2.4e-07 / 4.7e-07 |
+| HRR_I_P | 3758.1 ± 57.2 | 3689.6 ± 50.0 | 1923.8 ± 36.0 | 1.02 ± 0.02 | **1.95** ± 0.05 | 1.50 | 1.66 | 1.95 | 1.3e-07 / 3.1e-07 | 1.3e-07 / 2.9e-07 |
+| HRR_P_I | 3723.8 ± 23.7 | 3598.4 ± 31.0 | 2145.8 ± 15.7 | 1.03 ± 0.01 | **1.74** ± 0.02 | 1.52 | 1.65 | 1.67 | 1.3e-07 / 2.4e-07 | 1.3e-07 / 3.4e-07 |
+| HRR_D_I | 10940.5 ± 184.3 | 8344.4 ± 66.8 | 5188.0 ± 676.5 | 1.31 ± 0.02 | **2.11** ± 0.28 | 1.78 | 1.85 | 2.24 | 1.8e-07 / 5.4e-07 | 1.4e-07 / 4.8e-07 |
+| HRR_F_H | 12180.9 ± 126.4 | 9880.4 ± 1466.9 | 6241.0 ± 105.7 | 1.23 ± 0.18 | **1.95** ± 0.04 | 1.77 | 1.84 | 1.96 | 2.1e-07 / 1.6e-06 | 1.9e-07 / 1.3e-06 |
+| HRR_G_G | 15669.4 ± 3619.9 | 10042.9 ± 125.3 | 7365.9 ± 49.6 | 1.56 ± 0.36 | **2.13** ± 0.49 | 1.87 | 1.95 | 2.08 | 1.2e-07 / 1.0e-06 | 1.1e-07 / 1.1e-06 |
+| HRR_H_F | 12252.2 ± 157.1 | 9157.5 ± 266.9 | 6186.4 ± 89.4 | 1.34 ± 0.04 | **1.98** ± 0.04 | 1.83 | 1.92 | 1.95 | 1.3e-07 / 1.8e-06 | 1.1e-07 / 1.2e-06 |
+| HRR_I_D | 11130.9 ± 57.9 | 7716.9 ± 95.8 | 5406.3 ± 1310.5 | 1.44 ± 0.02 | **2.06** ± 0.50 | 1.87 | 1.97 | 2.47 | 9.9e-08 / 7.1e-07 | 9.6e-08 / 6.4e-07 |
+| HRR_J_P | 6008.4 ± 80.1 | 6096.4 ± 108.5 | 3418.7 ± 249.0 | 0.99 ± 0.02 | **1.76** ± 0.13 | 1.57 | 1.73 | 1.82 | 9.5e-08 / 2.8e-07 | 9.6e-08 / 2.8e-07 |
+| HRR_P_J | 6003.9 ± 97.3 | 5930.9 ± 55.1 | 3277.7 ± 46.0 | 1.01 ± 0.02 | **1.83** ± 0.04 | 1.66 | 1.71 | 1.81 | 1.7e-07 / 2.6e-07 | 1.5e-07 / 2.2e-07 |
+| HRR_P_P_SAMECENTER | 92.3 ± 5.4 | 91.3 ± 5.7 | 109.2 ± 5.9 | 1.01 ± 0.09 | **0.85** ± 0.07 | 1.02 | 1.02 | 0.87 | 9.7e-08 / 7.6e-08 | 9.7e-08 / 7.6e-08 |
+| HRR_D_P_SAMECENTER | 154.5 ± 7.0 | 149.8 ± 5.1 | 141.7 ± 6.0 | 1.03 ± 0.06 | **1.09** ± 0.07 | 1.00 | 0.99 | 1.09 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
+| HRR_P_D_SAMECENTER | 155.4 ± 5.1 | 156.9 ± 10.4 | 140.0 ± 5.9 | 0.99 ± 0.07 | **1.11** ± 0.06 | 1.02 | 1.03 | 1.10 | 5.7e-08 / 9.2e-08 | 5.7e-08 / 9.2e-08 |
+| HRR_D_D_SAMECENTER | 233.7 ± 3.9 | 230.1 ± 10.3 | 221.5 ± 5.8 | 1.02 ± 0.05 | **1.05** ± 0.03 | 0.99 | 0.99 | 1.04 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
+| HRR_F_P_SAMECENTER | 224.1 ± 7.0 | 210.7 ± 4.8 | 211.1 ± 7.2 | 1.06 ± 0.04 | **1.06** ± 0.05 | 0.99 | 1.01 | 1.07 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
+| HRR_P_F_SAMECENTER | 226.7 ± 8.6 | 214.9 ± 6.5 | 207.0 ± 4.7 | 1.05 ± 0.05 | **1.10** ± 0.05 | 1.00 | 1.00 | 1.08 | 8.9e-08 / 1.7e-07 | 8.9e-08 / 1.7e-07 |
+| HRR_D_F_SAMECENTER | 441.9 ± 21.2 | 434.7 ± 17.3 | 384.0 ± 8.8 | 1.02 ± 0.06 | **1.15** ± 0.06 | 1.05 | 1.04 | 1.15 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
+| HRR_F_D_SAMECENTER | 436.2 ± 9.9 | 420.4 ± 9.6 | 384.2 ± 14.1 | 1.04 ± 0.03 | **1.14** ± 0.05 | 1.06 | 1.05 | 1.14 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
+| HRR_G_P_SAMECENTER | 371.5 ± 15.4 | 371.0 ± 10.5 | 338.4 ± 10.1 | 1.00 ± 0.05 | **1.10** ± 0.06 | 0.93 | 0.99 | 1.10 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
+| HRR_P_G_SAMECENTER | 363.6 ± 14.4 | 367.1 ± 13.8 | 333.9 ± 6.7 | 0.99 ± 0.05 | **1.09** ± 0.05 | 0.98 | 0.97 | 1.10 | 8.8e-08 / 1.6e-07 | 8.8e-08 / 1.6e-07 |
+| HRR_D_G_SAMECENTER | 794.0 ± 8.0 | 801.7 ± 10.9 | 755.9 ± 7.6 | 0.99 ± 0.02 | **1.05** ± 0.01 | 0.98 | 1.01 | 1.05 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| HRR_F_F_SAMECENTER | 872.0 ± 46.2 | 854.0 ± 17.8 | 820.4 ± 18.8 | 1.02 ± 0.06 | **1.06** ± 0.06 | 1.01 | 1.03 | 1.06 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| HRR_G_D_SAMECENTER | 809.4 ± 20.6 | 797.6 ± 13.0 | 748.9 ± 4.7 | 1.01 ± 0.03 | **1.08** ± 0.03 | 1.00 | 1.02 | 1.08 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| HRR_H_P_SAMECENTER | 642.6 ± 15.5 | 643.6 ± 17.4 | 578.6 ± 5.9 | 1.00 ± 0.04 | **1.11** ± 0.03 | 1.00 | 1.00 | 1.12 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| HRR_P_H_SAMECENTER | 628.5 ± 9.0 | 637.9 ± 24.6 | 573.0 ± 5.6 | 0.99 ± 0.04 | **1.10** ± 0.02 | 0.99 | 1.01 | 1.09 | 1.0e-07 / 1.9e-07 | 1.0e-07 / 2.4e-07 |
+| HRR_D_H_SAMECENTER | 1443.1 ± 39.4 | 1457.1 ± 24.1 | 1264.1 ± 16.5 | 0.99 ± 0.03 | **1.14** ± 0.03 | 0.98 | 1.04 | 1.14 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| HRR_F_G_SAMECENTER | 1560.1 ± 28.4 | 1601.7 ± 12.9 | 1665.1 ± 20.0 | 0.97 ± 0.02 | **0.94** ± 0.02 | 0.98 | 1.12 | 0.94 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| HRR_G_F_SAMECENTER | 1569.7 ± 39.8 | 1597.7 ± 36.5 | 1593.1 ± 16.9 | 0.98 ± 0.03 | **0.99** ± 0.03 | 0.97 | 1.11 | 0.98 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| HRR_H_D_SAMECENTER | 1441.3 ± 8.4 | 1446.3 ± 19.4 | 1265.3 ± 25.6 | 1.00 ± 0.01 | **1.14** ± 0.02 | 1.00 | 1.09 | 1.14 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| HRR_I_P_SAMECENTER | 1239.9 ± 34.1 | 1259.4 ± 27.7 | 970.9 ± 17.5 | 0.98 ± 0.03 | **1.28** ± 0.04 | 0.97 | 1.08 | 1.29 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| HRR_P_I_SAMECENTER | 1246.0 ± 54.1 | 1244.4 ± 42.9 | 966.1 ± 16.9 | 1.00 ± 0.06 | **1.29** ± 0.06 | 0.99 | 1.09 | 1.29 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| HRR_D_I_SAMECENTER | 2301.4 ± 171.7 | 2244.2 ± 22.5 | 1863.8 ± 39.9 | 1.03 ± 0.08 | **1.23** ± 0.10 | 1.15 | 1.27 | 1.24 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
+| HRR_F_H_SAMECENTER | 3413.8 ± 123.6 | 3375.1 ± 174.2 | 2289.4 ± 258.2 | 1.01 ± 0.06 | **1.49** ± 0.18 | 1.26 | 1.40 | 1.59 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
+| HRR_G_G_SAMECENTER | 3465.1 ± 225.0 | 3238.0 ± 67.2 | 2162.7 ± 101.6 | 1.07 ± 0.07 | **1.60** ± 0.13 | 1.27 | 1.36 | 1.61 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
+| HRR_H_F_SAMECENTER | 3097.7 ± 82.7 | 3040.6 ± 188.2 | 2096.8 ± 133.6 | 1.02 ± 0.07 | **1.48** ± 0.10 | 1.15 | 1.28 | 1.48 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
+| HRR_I_D_SAMECENTER | 2245.3 ± 33.8 | 2242.2 ± 37.9 | 1850.3 ± 32.6 | 1.00 ± 0.02 | **1.21** ± 0.03 | 1.12 | 1.24 | 1.21 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
+| HRR_J_P_SAMECENTER | 1887.4 ± 22.1 | 1947.9 ± 49.5 | 1484.7 ± 10.8 | 0.97 ± 0.03 | **1.27** ± 0.02 | 1.13 | 1.24 | 1.27 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
+| HRR_P_J_SAMECENTER | 1915.8 ± 16.8 | 1920.3 ± 30.1 | 1488.8 ± 25.6 | 1.00 ± 0.02 | **1.29** ± 0.02 | 1.15 | 1.26 | 1.29 | 9.7e-08 / 2.5e-07 | 1.1e-07 / 3.8e-07 |
 
 #### GCC 15.2.1, float, nprim = 10
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 53.2 ± 1.0 | 54.1 ± 0.4 | 54.6 ± 1.2 | 0.98 ± 0.02 | **0.97** ± 0.03 | 1.01 | 1.00 | 0.98 | 1.2e-07 / 6.9e-08 | 1.2e-07 / 6.9e-08 |
-| VRR_P_S | 394.1 ± 34.5 | 414.9 ± 97.5 | 328.9 ± 33.1 | 0.95 ± 0.24 | **1.20** ± 0.16 | 0.97 | 1.15 | 1.10 | 1.2e-07 / 1.7e-07 | 1.2e-07 / 1.7e-07 |
-| VRR_S_P | 406.2 ± 89.8 | 390.4 ± 57.9 | 326.9 ± 25.8 | 1.04 ± 0.28 | **1.24** ± 0.29 | 1.03 | 1.19 | 1.13 | 1.4e-07 / 1.3e-07 | 1.4e-07 / 1.3e-07 |
-| VRR_D_S | 691.8 ± 155.7 | 674.2 ± 93.1 | 602.4 ± 6.8 | 1.03 ± 0.27 | **1.15** ± 0.26 | 1.01 | 1.14 | 1.06 | 1.9e-07 / 1.7e-07 | 1.1e-07 / 1.7e-07 |
-| VRR_P_P | 879.7 ± 145.1 | 821.3 ± 163.0 | 723.2 ± 3.5 | 1.07 ± 0.28 | **1.22** ± 0.20 | 1.07 | 1.23 | 1.16 | 1.6e-07 / 1.7e-07 | 1.6e-07 / 2.4e-07 |
-| VRR_S_D | 680.9 ± 149.3 | 634.5 ± 137.9 | 640.5 ± 42.9 | 1.07 ± 0.33 | **1.06** ± 0.24 | 1.01 | 1.13 | 1.05 | 1.6e-07 / 1.4e-07 | 1.6e-07 / 1.4e-07 |
-| VRR_D_P | 1683.1 ± 35.6 | 1379.8 ± 99.8 | 1314.7 ± 89.8 | 1.22 ± 0.09 | **1.28** ± 0.09 | 1.21 | 1.26 | 1.26 | 1.3e-07 / 2.1e-07 | 1.5e-07 / 2.0e-07 |
-| VRR_F_S | 1122.4 ± 168.9 | 1076.9 ± 133.0 | 1062.8 ± 87.6 | 1.04 ± 0.20 | **1.06** ± 0.18 | 1.03 | 1.07 | 1.14 | 1.4e-07 / 1.2e-07 | 1.4e-07 / 1.2e-07 |
-| VRR_P_D | 1550.1 ± 48.9 | 1320.6 ± 126.2 | 1491.3 ± 137.8 | 1.17 ± 0.12 | **1.04** ± 0.10 | 1.10 | 1.15 | 1.20 | 1.2e-07 / 2.7e-07 | 1.3e-07 / 2.5e-07 |
-| VRR_S_F | 1090.4 ± 83.2 | 1182.4 ± 59.1 | 999.7 ± 28.5 | 0.92 ± 0.08 | **1.09** ± 0.09 | 0.98 | 1.19 | 1.18 | 1.5e-07 / 1.1e-07 | 1.1e-07 / 1.1e-07 |
-| VRR_D_D | 6457.3 ± 451.4 | 4697.7 ± 343.6 | 2937.4 ± 31.8 | 1.37 ± 0.14 | **2.20** ± 0.16 | 1.60 | 1.96 | 2.16 | 1.4e-07 / 2.0e-07 | 1.4e-07 / 2.2e-07 |
-| VRR_F_P | 5684.8 ± 807.9 | 2638.5 ± 35.2 | 2107.1 ± 45.1 | 2.15 ± 0.31 | **2.70** ± 0.39 | 2.47 | 2.68 | 2.71 | 2.0e-07 / 2.0e-07 | 1.1e-07 / 1.9e-07 |
-| VRR_G_S | 1948.7 ± 41.2 | 1974.9 ± 46.2 | 1891.7 ± 258.6 | 0.99 ± 0.03 | **1.03** ± 0.14 | 1.24 | 1.06 | 1.25 | 1.1e-07 / 1.5e-07 | 9.7e-08 / 1.5e-07 |
-| VRR_P_F | 4565.8 ± 500.0 | 3059.0 ± 109.0 | 2438.8 ± 108.2 | 1.49 ± 0.17 | **1.87** ± 0.22 | 1.63 | 1.91 | 1.89 | 1.7e-07 / 1.9e-07 | 1.4e-07 / 1.3e-07 |
-| VRR_S_G | 2046.7 ± 117.5 | 2058.6 ± 95.6 | 1747.6 ± 98.6 | 0.99 ± 0.07 | **1.17** ± 0.09 | 1.25 | 1.30 | 1.28 | 1.8e-07 / 1.4e-07 | 1.7e-07 / 1.3e-07 |
-| VRR_D_F | 15710.9 ± 225.7 | 9972.3 ± 134.4 | 6420.9 ± 289.6 | 1.58 ± 0.03 | **2.45** ± 0.12 | 1.83 | 2.05 | 2.46 | 2.2e-07 / 1.9e-07 | 1.8e-07 / 2.1e-07 |
-| VRR_F_D | 17316.7 ± 371.8 | 10604.5 ± 372.1 | 5632.7 ± 145.4 | 1.63 ± 0.07 | **3.07** ± 0.10 | 2.12 | 2.41 | 3.04 | 2.3e-07 / 2.1e-07 | 2.6e-07 / 2.1e-07 |
-| VRR_G_P | 13497.6 ± 496.7 | 6054.5 ± 336.3 | 4142.2 ± 1.4 | 2.23 ± 0.15 | **3.26** ± 0.12 | 2.85 | 3.14 | 2.94 | 2.2e-07 / 1.7e-07 | 1.4e-07 / 1.7e-07 |
-| VRR_H_S | 4015.4 ± 67.3 | 3916.3 ± 34.4 | 3134.9 ± 345.0 | 1.03 ± 0.02 | **1.28** ± 0.14 | 1.39 | 1.35 | 1.33 | 1.7e-07 / 1.9e-07 | 9.1e-08 / 1.5e-07 |
-| VRR_P_G | 10541.2 ± 450.9 | 6996.0 ± 273.8 | 4678.4 ± 199.7 | 1.51 ± 0.09 | **2.25** ± 0.14 | 1.72 | 2.14 | 2.25 | 2.2e-07 / 1.7e-07 | 2.2e-07 / 2.2e-07 |
-| VRR_S_H | 4167.6 ± 298.7 | 3868.7 ± 51.1 | 3057.8 ± 55.0 | 1.08 ± 0.08 | **1.36** ± 0.10 | 1.46 | 1.37 | 1.37 | 2.9e-07 / 1.4e-07 | 2.0e-07 / 1.4e-07 |
-| VRR_D_G | 34367.0 ± 729.3 | 21794.3 ± 105.2 | 15851.7 ± 366.0 | 1.58 ± 0.03 | **2.17** ± 0.07 | 1.76 | 1.74 | 2.14 | 1.2e-07 / 2.0e-07 | 1.1e-07 / 2.4e-07 |
-| VRR_F_F | 43279.4 ± 614.8 | 29579.1 ± 1149.7 | 14575.4 ± 442.5 | 1.46 ± 0.06 | **2.97** ± 0.10 | 2.41 | 2.42 | 3.04 | 1.8e-07 / 3.3e-07 | 9.2e-08 / 2.8e-07 |
-| VRR_G_D | 42147.5 ± 1333.5 | 22336.0 ± 321.6 | 12078.7 ± 436.2 | 1.89 ± 0.07 | **3.49** ± 0.17 | 2.47 | 2.76 | 3.43 | 1.3e-07 / 2.4e-07 | 1.0e-07 / 3.0e-07 |
-| VRR_H_P | 27581.8 ± 412.7 | 11256.8 ± 234.9 | 6615.7 ± 157.5 | 2.45 ± 0.06 | **4.17** ± 0.12 | 3.15 | 3.54 | 4.00 | 1.6e-07 / 2.2e-07 | 1.0e-07 / 2.7e-07 |
-| VRR_I_S | 8286.5 ± 61.7 | 7862.4 ± 438.2 | 4628.4 ± 285.1 | 1.05 ± 0.06 | **1.79** ± 0.11 | 1.65 | 1.84 | 1.78 | 1.0e-07 / 1.1e-07 | 9.5e-08 / 1.5e-07 |
-| VRR_P_H | 21469.0 ± 288.1 | 12742.6 ± 163.9 | 7684.0 ± 67.2 | 1.68 ± 0.03 | **2.79** ± 0.04 | 1.94 | 2.20 | 2.71 | 1.3e-07 / 1.5e-07 | 1.2e-07 / 1.5e-07 |
-| VRR_S_I | 8825.9 ± 547.7 | 7813.8 ± 84.3 | 5015.7 ± 242.6 | 1.13 ± 0.07 | **1.76** ± 0.14 | 1.72 | 1.91 | 1.86 | 1.3e-07 / 1.7e-07 | 1.2e-07 / 2.2e-07 |
-| VRR_D_H | 72859.8 ± 631.9 | 32379.8 ± 339.1 | 29278.4 ± 141.7 | 2.25 ± 0.03 | **2.49** ± 0.02 | 1.94 | 2.45 | 2.50 | 1.7e-07 / 2.2e-07 | 2.1e-07 / 2.0e-07 |
-| VRR_F_G | 101049.7 ± 1593.6 | 68208.3 ± 17874.6 | 20465.8 ± 546.7 | 1.48 ± 0.39 | **4.94** ± 0.15 | 3.44 | 3.37 | 4.88 | 1.6e-07 / 2.4e-07 | 1.0e-07 / 3.2e-07 |
-| VRR_G_F | 138225.9 ± 22591.3 | 58688.1 ± 624.4 | 17567.5 ± 987.9 | 2.36 ± 0.39 | **7.87** ± 1.36 | 5.28 | 5.40 | 8.00 | 1.3e-07 / 3.2e-07 | 1.2e-07 / 3.7e-07 |
-| VRR_H_D | 108251.5 ± 853.4 | 31901.3 ± 549.7 | 17655.6 ± 95.6 | 3.39 ± 0.06 | **6.13** ± 0.06 | 4.83 | 5.09 | 6.11 | 1.5e-07 / 3.5e-07 | 2.8e-07 / 3.6e-07 |
-| VRR_I_P | 63428.1 ± 373.1 | 23251.2 ± 239.1 | 13174.2 ± 780.6 | 2.73 ± 0.03 | **4.81** ± 0.29 | 3.90 | 4.18 | 4.88 | 9.5e-08 / 2.4e-07 | 6.7e-08 / 2.9e-07 |
-| VRR_J_S | 14179.9 ± 356.8 | 14824.2 ± 169.0 | 7342.6 ± 367.4 | 0.96 ± 0.03 | **1.93** ± 0.11 | 1.63 | 1.96 | 1.91 | 8.9e-08 / 1.6e-07 | 9.3e-08 / 1.6e-07 |
-| VRR_P_I | 37354.2 ± 800.9 | 23889.6 ± 575.9 | 14657.9 ± 386.7 | 1.56 ± 0.05 | **2.55** ± 0.09 | 1.97 | 2.11 | 2.52 | 1.3e-07 / 2.1e-07 | 1.9e-07 / 2.1e-07 |
-| VRR_S_J | 14787.8 ± 569.6 | 15010.9 ± 279.3 | 7406.0 ± 95.9 | 0.99 ± 0.04 | **2.00** ± 0.08 | 1.76 | 2.04 | 1.99 | 1.8e-07 / 1.7e-07 | 1.8e-07 / 1.8e-07 |
-| VRR_D_I | 125277.1 ± 816.4 | 50901.1 ± 3187.1 | 28945.4 ± 558.6 | 2.46 ± 0.15 | **4.33** ± 0.09 | 2.82 | 2.85 | 4.11 | 8.6e-08 / 2.1e-07 | 9.4e-08 / 2.5e-07 |
-| VRR_F_H | 196569.0 ± 1642.2 | 96585.9 ± 15474.2 | 58486.2 ± 15127.7 | 2.04 ± 0.33 | **3.36** ± 0.87 | 3.56 | 3.73 | 3.94 | 9.1e-08 / 2.7e-07 | 1.4e-07 / 3.1e-07 |
-| VRR_G_G | 220946.4 ± 602.1 | 135934.5 ± 614.8 | 33857.5 ± 1002.7 | 1.63 ± 0.01 | **6.53** ± 0.19 | 4.76 | 4.88 | 6.58 | 1.3e-07 / 3.0e-07 | 1.6e-07 / 3.4e-07 |
-| VRR_H_F | 225177.3 ± 1097.8 | 88082.1 ± 1590.7 | 25891.9 ± 1539.1 | 2.56 ± 0.05 | **8.70** ± 0.52 | 6.00 | 6.03 | 8.33 | 7.1e-08 / 3.3e-07 | 2.1e-07 / 3.9e-07 |
-| VRR_I_D | 195184.6 ± 435.0 | 48885.8 ± 2964.1 | 21309.7 ± 764.0 | 3.99 ± 0.24 | **9.16** ± 0.33 | 6.29 | 6.81 | 9.09 | 9.7e-08 / 4.1e-07 | 2.2e-07 / 4.9e-07 |
-| VRR_J_P | 105575.3 ± 59.8 | 36092.9 ± 588.8 | 17115.8 ± 289.1 | 2.93 ± 0.05 | **6.17** ± 0.10 | 4.61 | 4.97 | 5.94 | 1.9e-07 / 2.7e-07 | 1.9e-07 / 2.6e-07 |
-| VRR_K_S | 23781.6 ± 841.7 | 25344.5 ± 498.7 | 10719.6 ± 324.8 | 0.94 ± 0.04 | **2.22** ± 0.10 | 1.81 | 1.91 | 2.21 | 1.2e-07 / 1.8e-07 | 1.2e-07 / 2.4e-07 |
-| VRR_P_J | 71246.9 ± 440.0 | 36675.8 ± 274.3 | 22543.0 ± 164.4 | 1.94 ± 0.02 | **3.16** ± 0.03 | 2.53 | 2.97 | 3.28 | 8.9e-08 / 1.8e-07 | 8.6e-08 / 3.1e-07 |
-| VRR_S_K | 24670.6 ± 1642.9 | 25985.3 ± 584.1 | 11026.5 ± 489.7 | 0.95 ± 0.07 | **2.24** ± 0.18 | 1.90 | 2.05 | 2.33 | 1.1e-07 / 1.4e-07 | 1.0e-07 / 1.6e-07 |
-| VRR_S_S_SAMECENTER | 55.4 ± 0.4 | 55.6 ± 0.6 | 55.2 ± 0.4 | 1.00 ± 0.01 | **1.00** ± 0.01 | 1.01 | 1.01 | 1.00 | 1.2e-07 / 6.9e-08 | 1.2e-07 / 6.9e-08 |
-| VRR_P_S_SAMECENTER | 336.8 ± 35.6 | 348.7 ± 43.0 | 313.6 ± 8.2 | 0.97 ± 0.16 | **1.07** ± 0.12 | 0.93 | 1.05 | 1.07 | 1.1e-07 / 9.0e-08 | 1.1e-07 / 9.0e-08 |
-| VRR_S_P_SAMECENTER | 370.1 ± 76.5 | 372.1 ± 88.7 | 316.4 ± 6.7 | 0.99 ± 0.31 | **1.17** ± 0.24 | 1.01 | 1.13 | 1.17 | 1.1e-07 / 9.0e-08 | 1.1e-07 / 9.0e-08 |
-| VRR_D_S_SAMECENTER | 646.7 ± 128.0 | 651.6 ± 131.7 | 601.5 ± 28.2 | 0.99 ± 0.28 | **1.08** ± 0.22 | 0.98 | 1.08 | 1.06 | 1.3e-07 / 1.8e-07 | 1.3e-07 / 1.8e-07 |
-| VRR_P_P_SAMECENTER | 793.0 ± 221.7 | 791.2 ± 137.9 | 719.9 ± 34.8 | 1.00 ± 0.33 | **1.10** ± 0.31 | 0.88 | 1.02 | 1.08 | 1.3e-07 / 1.8e-07 | 1.3e-07 / 1.8e-07 |
-| VRR_S_D_SAMECENTER | 645.7 ± 142.1 | 646.7 ± 74.7 | 597.3 ± 33.9 | 1.00 ± 0.25 | **1.08** ± 0.25 | 0.95 | 1.04 | 1.04 | 1.3e-07 / 1.8e-07 | 1.3e-07 / 1.8e-07 |
-| VRR_D_P_SAMECENTER | 1150.3 ± 138.9 | 1343.0 ± 109.7 | 1437.8 ± 58.5 | 0.86 ± 0.12 | **0.80** ± 0.10 | 0.78 | 0.83 | 0.87 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
-| VRR_F_S_SAMECENTER | 1071.3 ± 54.6 | 1163.0 ± 149.9 | 1066.4 ± 76.1 | 0.92 ± 0.13 | **1.00** ± 0.09 | 0.90 | 0.96 | 0.99 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
-| VRR_P_D_SAMECENTER | 1116.2 ± 278.5 | 1288.8 ± 411.2 | 1374.5 ± 88.0 | 0.87 ± 0.35 | **0.81** ± 0.21 | 0.77 | 0.84 | 0.80 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
-| VRR_S_F_SAMECENTER | 1045.8 ± 64.0 | 1061.4 ± 188.3 | 1061.2 ± 81.5 | 0.99 ± 0.18 | **0.99** ± 0.10 | 0.99 | 1.05 | 0.98 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
-| VRR_D_D_SAMECENTER | 1813.9 ± 180.8 | 1921.2 ± 161.3 | 1899.8 ± 38.5 | 0.94 ± 0.12 | **0.95** ± 0.10 | 0.99 | 1.03 | 0.97 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
-| VRR_F_P_SAMECENTER | 1790.5 ± 51.7 | 1955.0 ± 97.2 | 1845.0 ± 132.0 | 0.92 ± 0.05 | **0.97** ± 0.07 | 0.97 | 0.98 | 0.88 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
-| VRR_G_S_SAMECENTER | 1391.7 ± 47.6 | 1471.2 ± 194.6 | 1397.1 ± 52.2 | 0.95 ± 0.13 | **1.00** ± 0.05 | 0.93 | 0.98 | 0.94 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
-| VRR_P_F_SAMECENTER | 1522.3 ± 84.2 | 1551.7 ± 35.7 | 1839.3 ± 216.0 | 0.98 ± 0.06 | **0.83** ± 0.11 | 0.99 | 0.99 | 0.85 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
-| VRR_S_G_SAMECENTER | 1442.2 ± 239.1 | 1476.6 ± 248.5 | 1427.1 ± 70.8 | 0.98 ± 0.23 | **1.01** ± 0.17 | 0.93 | 0.98 | 1.02 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
-| VRR_D_F_SAMECENTER | 4110.8 ± 296.9 | 3589.1 ± 123.4 | 2751.8 ± 58.4 | 1.15 ± 0.09 | **1.49** ± 0.11 | 1.09 | 1.13 | 1.22 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_F_D_SAMECENTER | 4168.2 ± 707.4 | 3953.1 ± 496.5 | 3391.9 ± 103.6 | 1.05 ± 0.22 | **1.23** ± 0.21 | 1.09 | 1.00 | 1.36 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_G_P_SAMECENTER | 2432.4 ± 147.5 | 2655.8 ± 238.4 | 2326.1 ± 242.9 | 0.92 ± 0.10 | **1.05** ± 0.13 | 0.98 | 0.94 | 0.93 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_H_S_SAMECENTER | 1916.9 ± 127.2 | 2158.3 ± 163.8 | 1887.9 ± 163.2 | 0.89 ± 0.09 | **1.02** ± 0.11 | 0.91 | 0.86 | 0.97 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_P_G_SAMECENTER | 2648.7 ± 366.1 | 2548.0 ± 43.6 | 2186.4 ± 52.7 | 1.04 ± 0.14 | **1.21** ± 0.17 | 1.12 | 0.93 | 1.19 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_S_H_SAMECENTER | 1746.9 ± 175.2 | 1838.2 ± 187.5 | 1753.4 ± 243.3 | 0.95 ± 0.14 | **1.00** ± 0.17 | 0.87 | 0.91 | 1.02 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_D_G_SAMECENTER | 9271.8 ± 288.2 | 9254.4 ± 152.3 | 6910.8 ± 186.3 | 1.00 ± 0.04 | **1.34** ± 0.06 | 1.05 | 0.99 | 1.31 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| VRR_F_F_SAMECENTER | 10586.8 ± 908.3 | 10567.0 ± 329.6 | 7155.8 ± 20.3 | 1.00 ± 0.09 | **1.48** ± 0.13 | 0.96 | 1.01 | 1.39 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| VRR_G_D_SAMECENTER | 9155.4 ± 935.0 | 9882.1 ± 443.2 | 7033.5 ± 105.4 | 0.93 ± 0.10 | **1.30** ± 0.13 | 1.00 | 0.95 | 1.28 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| VRR_H_P_SAMECENTER | 5186.0 ± 571.6 | 5277.8 ± 312.0 | 3791.4 ± 104.6 | 0.98 ± 0.12 | **1.37** ± 0.16 | 0.87 | 1.11 | 1.42 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| VRR_I_S_SAMECENTER | 2300.7 ± 321.5 | 2621.2 ± 246.2 | 2222.0 ± 240.5 | 0.88 ± 0.15 | **1.04** ± 0.18 | 0.75 | 1.01 | 1.04 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| VRR_P_H_SAMECENTER | 5294.8 ± 176.0 | 5520.9 ± 86.5 | 3648.7 ± 94.8 | 0.96 ± 0.04 | **1.45** ± 0.06 | 0.89 | 1.11 | 1.44 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| VRR_S_I_SAMECENTER | 2343.5 ± 224.2 | 3002.7 ± 247.4 | 2297.5 ± 209.2 | 0.78 ± 0.10 | **1.02** ± 0.13 | 0.75 | 1.01 | 1.04 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| VRR_D_H_SAMECENTER | 14546.1 ± 727.6 | 14960.8 ± 529.7 | 9580.0 ± 819.8 | 0.97 ± 0.06 | **1.52** ± 0.15 | 0.97 | 0.97 | 1.54 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.8e-07 |
-| VRR_F_G_SAMECENTER | 16345.0 ± 469.0 | 16308.6 ± 283.5 | 7926.1 ± 382.1 | 1.00 ± 0.03 | **2.06** ± 0.12 | 1.01 | 1.00 | 1.92 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.4e-07 |
-| VRR_G_F_SAMECENTER | 16380.7 ± 411.1 | 15942.4 ± 137.4 | 7852.3 ± 88.2 | 1.03 ± 0.03 | **2.09** ± 0.06 | 1.01 | 1.03 | 1.99 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.4e-07 |
-| VRR_H_D_SAMECENTER | 15315.2 ± 623.4 | 14935.3 ± 567.1 | 9448.9 ± 502.5 | 1.03 ± 0.06 | **1.62** ± 0.11 | 1.05 | 1.02 | 1.60 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.8e-07 |
-| VRR_I_P_SAMECENTER | 10804.4 ± 127.8 | 10235.5 ± 288.0 | 7969.2 ± 395.2 | 1.06 ± 0.03 | **1.36** ± 0.07 | 1.00 | 0.97 | 1.32 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.8e-07 |
-| VRR_J_S_SAMECENTER | 4979.2 ± 496.4 | 4417.3 ± 84.9 | 3601.0 ± 165.1 | 1.13 ± 0.11 | **1.38** ± 0.15 | 1.09 | 1.27 | 1.34 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
-| VRR_P_I_SAMECENTER | 11001.8 ± 260.3 | 11168.1 ± 660.2 | 8016.1 ± 103.0 | 0.99 ± 0.06 | **1.37** ± 0.04 | 1.01 | 1.00 | 1.33 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.8e-07 |
-| VRR_S_J_SAMECENTER | 4618.5 ± 289.5 | 4251.4 ± 357.8 | 3684.6 ± 263.7 | 1.09 ± 0.11 | **1.25** ± 0.12 | 1.05 | 1.14 | 1.28 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
-| VRR_D_I_SAMECENTER | 21084.1 ± 656.1 | 20865.4 ± 587.8 | 11241.1 ± 513.2 | 1.01 ± 0.04 | **1.88** ± 0.10 | 1.03 | 1.06 | 1.89 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
-| VRR_F_H_SAMECENTER | 22896.2 ± 293.3 | 23048.3 ± 488.5 | 13275.0 ± 322.0 | 0.99 ± 0.02 | **1.72** ± 0.05 | 1.01 | 0.98 | 1.78 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
-| VRR_G_G_SAMECENTER | 23658.6 ± 480.3 | 24243.8 ± 527.2 | 14072.3 ± 1702.1 | 0.98 ± 0.03 | **1.68** ± 0.21 | 0.99 | 1.03 | 1.68 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
-| VRR_H_F_SAMECENTER | 23134.5 ± 377.9 | 23187.9 ± 578.1 | 13195.5 ± 331.3 | 1.00 ± 0.03 | **1.75** ± 0.05 | 1.00 | 1.03 | 1.79 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
-| VRR_I_D_SAMECENTER | 20652.3 ± 125.0 | 20429.8 ± 208.2 | 10927.3 ± 117.7 | 1.01 ± 0.01 | **1.89** ± 0.02 | 1.01 | 1.04 | 1.77 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
-| VRR_J_P_SAMECENTER | 17157.8 ± 801.3 | 17912.0 ± 900.6 | 11807.9 ± 283.3 | 0.96 ± 0.07 | **1.45** ± 0.08 | 1.02 | 1.00 | 1.46 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
-| VRR_K_S_SAMECENTER | 7968.0 ± 110.5 | 8476.3 ± 144.1 | 5681.4 ± 52.3 | 0.94 ± 0.02 | **1.40** ± 0.02 | 1.08 | 1.33 | 1.39 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
-| VRR_P_J_SAMECENTER | 17567.1 ± 742.4 | 17853.5 ± 763.0 | 11817.2 ± 933.7 | 0.98 ± 0.06 | **1.49** ± 0.13 | 1.03 | 1.04 | 1.52 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
-| VRR_S_K_SAMECENTER | 8002.1 ± 572.9 | 8679.7 ± 549.5 | 5948.6 ± 185.2 | 0.92 ± 0.09 | **1.35** ± 0.11 | 1.06 | 1.27 | 1.39 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
-| HRR_P_P | 825.2 ± 154.9 | 735.3 ± 177.4 | 764.1 ± 44.0 | 1.12 ± 0.34 | **1.08** ± 0.21 | 1.10 | 1.22 | 1.02 | 1.4e-07 / 2.7e-07 | 1.4e-07 / 2.7e-07 |
-| HRR_D_P | 1252.0 ± 115.7 | 1257.6 ± 140.8 | 1331.7 ± 38.1 | 1.00 ± 0.14 | **0.94** ± 0.09 | 0.98 | 1.02 | 0.88 | 1.6e-07 / 2.1e-07 | 1.2e-07 / 2.1e-07 |
-| HRR_P_D | 1364.6 ± 93.2 | 1345.3 ± 142.5 | 1341.2 ± 42.6 | 1.01 ± 0.13 | **1.02** ± 0.08 | 1.01 | 1.08 | 0.93 | 1.4e-07 / 6.4e-07 | 1.4e-07 / 6.4e-07 |
-| HRR_D_D | 3810.0 ± 177.9 | 3308.7 ± 342.7 | 2455.0 ± 118.5 | 1.15 ± 0.13 | **1.55** ± 0.10 | 1.37 | 1.50 | 1.57 | 1.5e-07 / 2.3e-07 | 1.5e-07 / 3.9e-07 |
-| HRR_F_P | 2537.2 ± 90.6 | 2459.6 ± 196.1 | 2313.2 ± 247.0 | 1.03 ± 0.09 | **1.10** ± 0.12 | 1.09 | 1.14 | 1.20 | 1.5e-07 / 3.8e-07 | 1.2e-07 / 3.8e-07 |
-| HRR_P_F | 2766.2 ± 321.6 | 2690.1 ± 187.0 | 2216.5 ± 18.6 | 1.03 ± 0.14 | **1.25** ± 0.15 | 1.23 | 1.23 | 1.24 | 2.1e-07 / 7.3e-07 | 1.9e-07 / 5.1e-07 |
-| HRR_D_F | 6893.8 ± 486.4 | 7094.7 ± 385.9 | 4042.9 ± 97.5 | 0.97 ± 0.09 | **1.71** ± 0.13 | 1.17 | 1.36 | 1.64 | 4.0e-07 / 1.9e-06 | 4.7e-07 / 1.4e-06 |
-| HRR_F_D | 6864.5 ± 243.0 | 6619.3 ± 112.4 | 4050.7 ± 56.7 | 1.04 ± 0.04 | **1.69** ± 0.06 | 1.23 | 1.40 | 1.67 | 1.7e-07 / 5.8e-07 | 1.8e-07 / 4.3e-07 |
-| HRR_G_P | 5837.9 ± 277.1 | 5991.2 ± 143.6 | 3658.6 ± 128.2 | 0.97 ± 0.05 | **1.60** ± 0.09 | 1.29 | 1.46 | 1.56 | 1.5e-07 / 4.2e-07 | 1.5e-07 / 2.6e-07 |
-| HRR_P_G | 5765.1 ± 183.9 | 5830.1 ± 109.5 | 3530.8 ± 134.1 | 0.99 ± 0.04 | **1.63** ± 0.08 | 1.34 | 1.48 | 1.58 | 2.7e-07 / 5.7e-07 | 2.7e-07 / 5.7e-07 |
-| HRR_D_G | 14043.7 ± 363.5 | 13725.5 ± 697.0 | 6850.7 ± 193.3 | 1.02 ± 0.06 | **2.05** ± 0.08 | 1.23 | 1.50 | 2.02 | 2.7e-07 / 9.9e-07 | 2.0e-07 / 8.9e-07 |
-| HRR_F_F | 16059.8 ± 449.6 | 16897.2 ± 706.2 | 9436.7 ± 237.9 | 0.95 ± 0.05 | **1.70** ± 0.06 | 1.18 | 1.46 | 1.67 | 1.3e-07 / 6.7e-07 | 1.3e-07 / 3.3e-07 |
-| HRR_G_D | 13483.6 ± 561.0 | 14011.2 ± 497.0 | 6881.7 ± 175.6 | 0.96 ± 0.05 | **1.96** ± 0.10 | 1.27 | 1.43 | 1.94 | 1.4e-07 / 8.3e-07 | 1.5e-07 / 4.2e-07 |
-| HRR_H_P | 10792.4 ± 445.2 | 10579.0 ± 186.9 | 5869.4 ± 57.4 | 1.02 ± 0.05 | **1.84** ± 0.08 | 1.32 | 1.61 | 1.84 | 9.7e-08 / 5.2e-07 | 1.1e-07 / 3.8e-07 |
-| HRR_P_H | 11304.4 ± 637.0 | 10575.5 ± 368.4 | 5970.5 ± 177.8 | 1.07 ± 0.07 | **1.89** ± 0.12 | 1.36 | 1.60 | 1.85 | 1.6e-07 / 5.2e-07 | 1.6e-07 / 5.2e-07 |
-| HRR_D_H | 24877.4 ± 318.1 | 23786.4 ± 1095.5 | 13770.8 ± 326.5 | 1.05 ± 0.05 | **1.81** ± 0.05 | 1.28 | 1.25 | 1.76 | 2.6e-07 / 9.5e-07 | 2.5e-07 / 9.5e-07 |
-| HRR_F_G | 28965.5 ± 539.4 | 26908.1 ± 538.8 | 14595.6 ± 339.1 | 1.08 ± 0.03 | **1.98** ± 0.06 | 1.27 | 1.33 | 2.00 | 4.3e-07 / 2.8e-06 | 2.6e-07 / 3.2e-06 |
-| HRR_G_F | 29851.5 ± 218.3 | 25838.9 ± 744.9 | 14246.4 ± 231.6 | 1.16 ± 0.03 | **2.10** ± 0.04 | 1.34 | 1.45 | 2.11 | 1.1e-07 / 8.6e-07 | 8.4e-08 / 4.8e-07 |
-| HRR_H_D | 24046.8 ± 1429.1 | 23624.0 ± 1241.2 | 13535.6 ± 42.3 | 1.02 ± 0.08 | **1.78** ± 0.11 | 1.23 | 1.33 | 1.74 | 8.2e-08 / 7.8e-07 | 8.1e-08 / 6.1e-07 |
-| HRR_I_P | 19899.3 ± 288.0 | 20259.6 ± 804.6 | 9258.6 ± 189.6 | 0.98 ± 0.04 | **2.15** ± 0.05 | 1.46 | 1.62 | 2.13 | 7.6e-08 / 5.2e-07 | 8.4e-08 / 4.0e-07 |
-| HRR_P_I | 20401.6 ± 1934.2 | 21034.7 ± 1507.6 | 9695.5 ± 581.0 | 0.97 ± 0.12 | **2.10** ± 0.24 | 1.48 | 1.70 | 2.13 | 2.5e-07 / 5.3e-07 | 2.0e-07 / 4.1e-07 |
-| HRR_D_I | 41666.3 ± 459.2 | 37369.0 ± 169.4 | 23079.7 ± 7471.0 | 1.11 ± 0.01 | **1.81** ± 0.58 | 1.51 | 1.58 | 2.15 | 1.1e-07 / 6.8e-07 | 1.6e-07 / 6.8e-07 |
-| HRR_F_H | 43209.6 ± 556.6 | 40506.4 ± 1074.1 | 18020.1 ± 1723.5 | 1.07 ± 0.03 | **2.40** ± 0.23 | 1.41 | 1.36 | 2.50 | 1.8e-07 / 2.3e-06 | 2.3e-07 / 3.0e-06 |
-| HRR_G_G | 45133.5 ± 1447.9 | 43528.1 ± 1310.7 | 18364.5 ± 457.8 | 1.04 ± 0.05 | **2.46** ± 0.10 | 1.34 | 1.38 | 2.28 | 8.3e-08 / 5.5e-07 | 7.0e-08 / 4.1e-07 |
-| HRR_H_F | 43407.5 ± 555.7 | 40360.4 ± 579.4 | 18102.2 ± 1452.3 | 1.08 ± 0.02 | **2.40** ± 0.19 | 1.39 | 1.43 | 2.29 | 1.6e-07 / 8.6e-07 | 1.3e-07 / 5.4e-07 |
-| HRR_I_D | 41036.1 ± 344.3 | 36607.1 ± 673.4 | 18164.5 ± 509.3 | 1.12 ± 0.02 | **2.26** ± 0.07 | 1.51 | 1.57 | 2.28 | 1.1e-07 / 6.9e-07 | 1.0e-07 / 7.0e-07 |
-| HRR_J_P | 32711.1 ± 696.0 | 33068.8 ± 499.5 | 16667.0 ± 473.8 | 0.99 ± 0.03 | **1.96** ± 0.07 | 1.49 | 1.61 | 1.90 | 1.3e-07 / 5.9e-07 | 1.3e-07 / 6.7e-07 |
-| HRR_P_J | 32635.3 ± 150.3 | 31798.9 ± 855.6 | 15847.2 ± 298.6 | 1.03 ± 0.03 | **2.06** ± 0.04 | 1.55 | 1.63 | 2.02 | 1.4e-07 / 3.5e-07 | 1.0e-07 / 2.4e-07 |
-| HRR_P_P_SAMECENTER | 649.5 ± 134.9 | 652.2 ± 67.5 | 673.1 ± 22.4 | 1.00 ± 0.23 | **0.96** ± 0.20 | 0.93 | 1.02 | 0.96 | 1.3e-07 / 1.8e-07 | 1.3e-07 / 1.8e-07 |
-| HRR_D_P_SAMECENTER | 1232.0 ± 140.3 | 1197.1 ± 243.2 | 943.8 ± 37.9 | 1.03 ± 0.24 | **1.31** ± 0.16 | 0.99 | 1.05 | 1.17 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
-| HRR_P_D_SAMECENTER | 1236.7 ± 148.6 | 1232.0 ± 142.1 | 963.8 ± 42.4 | 1.00 ± 0.17 | **1.28** ± 0.16 | 0.99 | 1.06 | 1.21 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
-| HRR_D_D_SAMECENTER | 1603.1 ± 194.7 | 1607.1 ± 93.9 | 1426.2 ± 6.5 | 1.00 ± 0.13 | **1.12** ± 0.14 | 0.93 | 0.96 | 1.11 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
-| HRR_F_P_SAMECENTER | 1515.8 ± 50.5 | 1477.3 ± 93.7 | 1445.9 ± 38.7 | 1.03 ± 0.07 | **1.05** ± 0.04 | 0.93 | 0.99 | 1.05 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
-| HRR_P_F_SAMECENTER | 1536.7 ± 222.9 | 1546.1 ± 208.1 | 1366.9 ± 12.6 | 0.99 ± 0.20 | **1.12** ± 0.16 | 0.96 | 0.99 | 1.07 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
-| HRR_D_F_SAMECENTER | 2336.9 ± 275.4 | 2304.0 ± 282.4 | 2154.4 ± 290.1 | 1.01 ± 0.17 | **1.08** ± 0.19 | 1.04 | 1.05 | 1.07 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| HRR_F_D_SAMECENTER | 2126.7 ± 261.7 | 2265.3 ± 211.7 | 2061.9 ± 30.3 | 0.94 ± 0.15 | **1.03** ± 0.13 | 0.92 | 1.00 | 0.98 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| HRR_G_P_SAMECENTER | 2000.2 ± 176.7 | 2037.3 ± 209.7 | 2098.2 ± 146.5 | 0.98 ± 0.13 | **0.95** ± 0.11 | 0.86 | 0.91 | 0.91 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| HRR_P_G_SAMECENTER | 1950.5 ± 64.3 | 1997.3 ± 202.1 | 2029.4 ± 25.1 | 0.98 ± 0.10 | **0.96** ± 0.03 | 0.87 | 0.96 | 0.93 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
-| HRR_D_G_SAMECENTER | 3256.6 ± 48.3 | 3454.7 ± 102.3 | 3207.8 ± 116.0 | 0.94 ± 0.03 | **1.02** ± 0.04 | 0.88 | 1.04 | 1.03 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| HRR_F_F_SAMECENTER | 3534.2 ± 36.6 | 3562.3 ± 84.5 | 3323.5 ± 97.3 | 0.99 ± 0.03 | **1.06** ± 0.03 | 0.97 | 1.04 | 1.05 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| HRR_G_D_SAMECENTER | 3386.5 ± 32.9 | 3525.5 ± 138.5 | 3257.2 ± 109.6 | 0.96 ± 0.04 | **1.04** ± 0.04 | 0.95 | 1.03 | 1.02 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| HRR_H_P_SAMECENTER | 3213.9 ± 24.3 | 3181.0 ± 138.0 | 2973.6 ± 45.1 | 1.01 ± 0.04 | **1.08** ± 0.02 | 0.92 | 1.14 | 1.05 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| HRR_P_H_SAMECENTER | 3208.3 ± 162.5 | 3160.3 ± 141.2 | 3010.0 ± 97.8 | 1.02 ± 0.07 | **1.07** ± 0.06 | 0.97 | 1.13 | 1.03 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
-| HRR_D_H_SAMECENTER | 5603.1 ± 666.2 | 5731.8 ± 375.1 | 4829.0 ± 205.3 | 0.98 ± 0.13 | **1.16** ± 0.15 | 1.02 | 1.12 | 1.14 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
-| HRR_F_G_SAMECENTER | 5700.7 ± 663.3 | 6102.4 ± 160.1 | 5036.3 ± 176.3 | 0.93 ± 0.11 | **1.13** ± 0.14 | 0.97 | 1.15 | 1.10 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
-| HRR_G_F_SAMECENTER | 5511.5 ± 97.0 | 6166.5 ± 264.6 | 5100.6 ± 87.9 | 0.89 ± 0.04 | **1.08** ± 0.03 | 0.98 | 1.11 | 1.09 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
-| HRR_H_D_SAMECENTER | 5738.0 ± 684.9 | 5498.7 ± 205.7 | 4799.0 ± 153.9 | 1.04 ± 0.13 | **1.20** ± 0.15 | 1.00 | 1.19 | 1.20 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
-| HRR_I_P_SAMECENTER | 5128.6 ± 233.5 | 5268.7 ± 360.1 | 4419.8 ± 121.0 | 0.97 ± 0.08 | **1.16** ± 0.06 | 0.86 | 1.07 | 1.13 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
-| HRR_P_I_SAMECENTER | 5179.6 ± 166.2 | 5415.6 ± 334.5 | 4321.6 ± 48.7 | 0.96 ± 0.07 | **1.20** ± 0.04 | 0.90 | 1.04 | 1.14 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
-| HRR_D_I_SAMECENTER | 9523.2 ± 229.4 | 10625.3 ± 304.6 | 7040.1 ± 318.9 | 0.90 ± 0.03 | **1.35** ± 0.07 | 1.18 | 1.27 | 1.38 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
-| HRR_F_H_SAMECENTER | 9988.2 ± 281.4 | 11197.8 ± 127.6 | 7276.1 ± 363.4 | 0.89 ± 0.03 | **1.37** ± 0.08 | 1.11 | 1.21 | 1.34 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
-| HRR_G_G_SAMECENTER | 9952.1 ± 350.8 | 11075.9 ± 267.3 | 7528.4 ± 425.2 | 0.90 ± 0.04 | **1.32** ± 0.09 | 1.01 | 1.22 | 1.36 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
-| HRR_H_F_SAMECENTER | 9784.1 ± 172.4 | 11375.8 ± 884.7 | 7013.6 ± 281.6 | 0.86 ± 0.07 | **1.40** ± 0.06 | 1.09 | 1.19 | 1.40 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
-| HRR_I_D_SAMECENTER | 9289.9 ± 232.1 | 10144.5 ± 161.7 | 6923.7 ± 234.2 | 0.92 ± 0.03 | **1.34** ± 0.06 | 1.11 | 1.27 | 1.28 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
-| HRR_J_P_SAMECENTER | 8956.9 ± 60.3 | 10412.3 ± 294.0 | 6570.1 ± 159.4 | 0.86 ± 0.02 | **1.36** ± 0.03 | 1.21 | 1.26 | 1.38 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
-| HRR_P_J_SAMECENTER | 9032.8 ± 382.1 | 9990.8 ± 358.2 | 6430.7 ± 206.2 | 0.90 ± 0.05 | **1.40** ± 0.07 | 1.20 | 1.26 | 1.37 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
+| VRR_P_S | 394.3 ± 68.2 | 357.0 ± 40.4 | 331.4 ± 24.7 | 1.10 ± 0.23 | **1.19** ± 0.22 | 1.08 | 1.07 | 1.02 | 1.2e-07 / 1.7e-07 | 1.2e-07 / 1.7e-07 |
+| VRR_S_P | 384.2 ± 74.8 | 355.1 ± 78.5 | 333.9 ± 7.8 | 1.08 ± 0.32 | **1.15** ± 0.23 | 1.08 | 1.09 | 1.01 | 1.4e-07 / 1.3e-07 | 1.4e-07 / 1.3e-07 |
+| VRR_D_S | 647.6 ± 91.5 | 628.1 ± 97.6 | 587.7 ± 55.2 | 1.03 ± 0.22 | **1.10** ± 0.19 | 1.00 | 0.99 | 0.95 | 1.9e-07 / 1.7e-07 | 1.1e-07 / 1.7e-07 |
+| VRR_P_P | 898.4 ± 148.2 | 770.8 ± 132.3 | 751.6 ± 111.6 | 1.17 ± 0.28 | **1.20** ± 0.27 | 1.10 | 1.11 | 1.10 | 1.6e-07 / 1.7e-07 | 1.6e-07 / 2.4e-07 |
+| VRR_S_D | 636.7 ± 105.9 | 636.7 ± 103.0 | 588.8 ± 35.1 | 1.00 ± 0.23 | **1.08** ± 0.19 | 0.96 | 0.99 | 0.92 | 1.6e-07 / 1.4e-07 | 1.6e-07 / 1.4e-07 |
+| VRR_D_P | 1761.7 ± 118.9 | 1334.6 ± 86.1 | 1387.6 ± 64.2 | 1.32 ± 0.12 | **1.27** ± 0.10 | 1.32 | 1.34 | 1.26 | 1.3e-07 / 2.1e-07 | 1.5e-07 / 2.0e-07 |
+| VRR_F_S | 1104.4 ± 96.0 | 1138.0 ± 85.3 | 1063.1 ± 123.4 | 0.97 ± 0.11 | **1.04** ± 0.15 | 1.10 | 1.01 | 1.07 | 1.4e-07 / 1.2e-07 | 1.4e-07 / 1.2e-07 |
+| VRR_P_D | 1502.7 ± 43.0 | 1310.6 ± 19.0 | 1435.0 ± 52.4 | 1.15 ± 0.04 | **1.05** ± 0.05 | 1.11 | 1.08 | 1.15 | 1.2e-07 / 2.7e-07 | 1.3e-07 / 2.5e-07 |
+| VRR_S_F | 1137.3 ± 145.1 | 1187.3 ± 110.4 | 1037.1 ± 156.6 | 0.96 ± 0.15 | **1.10** ± 0.22 | 1.04 | 1.03 | 1.06 | 1.5e-07 / 1.1e-07 | 1.1e-07 / 1.1e-07 |
+| VRR_D_D | 6112.1 ± 257.4 | 4668.2 ± 345.7 | 2986.9 ± 82.7 | 1.31 ± 0.11 | **2.05** ± 0.10 | 1.59 | 1.83 | 2.03 | 1.4e-07 / 2.0e-07 | 1.4e-07 / 2.2e-07 |
+| VRR_F_P | 4964.6 ± 303.5 | 2695.8 ± 94.7 | 2150.2 ± 46.7 | 1.84 ± 0.13 | **2.31** ± 0.15 | 2.12 | 2.24 | 2.31 | 2.0e-07 / 2.0e-07 | 1.1e-07 / 1.9e-07 |
+| VRR_G_S | 2023.4 ± 131.3 | 1974.6 ± 84.0 | 1959.7 ± 241.2 | 1.02 ± 0.08 | **1.03** ± 0.14 | 1.24 | 1.16 | 1.22 | 1.1e-07 / 1.5e-07 | 9.7e-08 / 1.5e-07 |
+| VRR_P_F | 4339.1 ± 233.4 | 2969.2 ± 81.7 | 2370.6 ± 126.5 | 1.46 ± 0.09 | **1.83** ± 0.14 | 1.57 | 1.84 | 1.77 | 1.7e-07 / 1.9e-07 | 1.4e-07 / 1.3e-07 |
+| VRR_S_G | 2025.7 ± 128.4 | 1960.0 ± 81.2 | 1733.1 ± 97.4 | 1.03 ± 0.08 | **1.17** ± 0.10 | 1.28 | 1.30 | 1.27 | 1.8e-07 / 1.4e-07 | 1.7e-07 / 1.3e-07 |
+| VRR_D_F | 16183.8 ± 331.7 | 9729.9 ± 505.9 | 6440.4 ± 141.5 | 1.66 ± 0.09 | **2.51** ± 0.08 | 1.98 | 2.13 | 2.51 | 2.2e-07 / 1.9e-07 | 1.8e-07 / 2.1e-07 |
+| VRR_F_D | 17300.0 ± 551.6 | 10606.3 ± 704.1 | 5603.8 ± 142.2 | 1.63 ± 0.12 | **3.09** ± 0.13 | 2.21 | 2.36 | 3.07 | 2.3e-07 / 2.1e-07 | 2.6e-07 / 2.1e-07 |
+| VRR_G_P | 12980.9 ± 520.9 | 6314.9 ± 343.0 | 4492.5 ± 316.5 | 2.06 ± 0.14 | **2.89** ± 0.23 | 2.67 | 3.11 | 3.01 | 2.2e-07 / 1.7e-07 | 1.4e-07 / 1.7e-07 |
+| VRR_H_S | 3991.1 ± 298.1 | 4020.1 ± 101.8 | 3368.9 ± 237.8 | 0.99 ± 0.08 | **1.18** ± 0.12 | 1.33 | 1.31 | 1.34 | 1.7e-07 / 1.9e-07 | 9.1e-08 / 1.5e-07 |
+| VRR_P_G | 10577.1 ± 806.0 | 6892.9 ± 660.2 | 4632.2 ± 162.9 | 1.53 ± 0.19 | **2.28** ± 0.19 | 1.77 | 2.10 | 2.29 | 2.2e-07 / 1.7e-07 | 2.2e-07 / 2.2e-07 |
+| VRR_S_H | 4066.4 ± 169.7 | 3971.5 ± 90.2 | 3208.5 ± 392.4 | 1.02 ± 0.05 | **1.27** ± 0.16 | 1.44 | 1.39 | 1.37 | 2.9e-07 / 1.4e-07 | 2.0e-07 / 1.4e-07 |
+| VRR_D_G | 34957.3 ± 2422.9 | 22346.1 ± 950.2 | 16211.7 ± 351.9 | 1.56 ± 0.13 | **2.16** ± 0.16 | 1.87 | 1.85 | 2.17 | 1.2e-07 / 2.0e-07 | 1.1e-07 / 2.4e-07 |
+| VRR_F_F | 42793.0 ± 393.4 | 29015.6 ± 864.2 | 14428.3 ± 272.9 | 1.47 ± 0.05 | **2.97** ± 0.06 | 2.38 | 2.37 | 2.91 | 1.8e-07 / 3.3e-07 | 9.2e-08 / 2.8e-07 |
+| VRR_G_D | 43589.1 ± 4010.8 | 22060.8 ± 653.9 | 12377.5 ± 657.5 | 1.98 ± 0.19 | **3.52** ± 0.37 | 2.60 | 2.82 | 3.58 | 1.3e-07 / 2.4e-07 | 1.0e-07 / 3.0e-07 |
+| VRR_H_P | 28336.2 ± 2482.3 | 11488.3 ± 246.2 | 6618.4 ± 248.1 | 2.47 ± 0.22 | **4.28** ± 0.41 | 3.20 | 3.66 | 4.18 | 1.6e-07 / 2.2e-07 | 1.0e-07 / 2.7e-07 |
+| VRR_I_S | 8502.3 ± 294.1 | 7782.4 ± 215.9 | 4698.9 ± 230.0 | 1.09 ± 0.05 | **1.81** ± 0.11 | 1.67 | 1.87 | 1.83 | 1.0e-07 / 1.1e-07 | 9.5e-08 / 1.5e-07 |
+| VRR_P_H | 21488.5 ± 1164.3 | 12636.3 ± 416.1 | 7646.9 ± 287.0 | 1.70 ± 0.11 | **2.81** ± 0.19 | 1.96 | 2.22 | 2.74 | 1.3e-07 / 1.5e-07 | 1.2e-07 / 1.5e-07 |
+| VRR_S_I | 8326.9 ± 443.2 | 7766.8 ± 327.3 | 4636.7 ± 68.2 | 1.07 ± 0.07 | **1.80** ± 0.10 | 1.47 | 1.80 | 1.79 | 1.3e-07 / 1.7e-07 | 1.2e-07 / 2.2e-07 |
+| VRR_D_H | 72330.6 ± 906.2 | 31846.8 ± 981.2 | 29471.8 ± 405.6 | 2.27 ± 0.08 | **2.45** ± 0.05 | 2.34 | 2.41 | 2.07 | 1.7e-07 / 2.2e-07 | 2.1e-07 / 2.0e-07 |
+| VRR_F_G | 100281.1 ± 737.9 | 57414.1 ± 614.3 | 21568.4 ± 1890.2 | 1.75 ± 0.02 | **4.65** ± 0.41 | 3.34 | 3.32 | 4.89 | 1.6e-07 / 2.4e-07 | 1.0e-07 / 3.2e-07 |
+| VRR_G_F | 123762.3 ± 927.3 | 58135.3 ± 879.4 | 17035.9 ± 777.3 | 2.13 ± 0.04 | **7.26** ± 0.34 | 4.85 | 4.82 | 7.02 | 1.3e-07 / 3.2e-07 | 1.2e-07 / 3.7e-07 |
+| VRR_H_D | 108409.0 ± 809.9 | 32449.4 ± 612.5 | 23410.0 ± 12888.2 | 3.34 ± 0.07 | **4.63** ± 2.55 | 4.88 | 5.04 | 6.09 | 1.5e-07 / 3.5e-07 | 2.8e-07 / 3.6e-07 |
+| VRR_I_P | 64058.0 ± 970.8 | 22620.6 ± 777.3 | 13095.1 ± 809.6 | 2.83 ± 0.11 | **4.89** ± 0.31 | 4.02 | 4.27 | 5.03 | 9.5e-08 / 2.4e-07 | 6.7e-08 / 2.9e-07 |
+| VRR_J_S | 14190.4 ± 189.2 | 14804.6 ± 310.4 | 7246.8 ± 97.9 | 0.96 ± 0.02 | **1.96** ± 0.04 | 1.62 | 1.92 | 1.94 | 8.9e-08 / 1.6e-07 | 9.3e-08 / 1.6e-07 |
+| VRR_P_I | 36426.6 ± 1563.5 | 23728.8 ± 618.8 | 15002.5 ± 407.8 | 1.54 ± 0.08 | **2.43** ± 0.12 | 1.91 | 2.05 | 2.41 | 1.3e-07 / 2.1e-07 | 1.9e-07 / 2.1e-07 |
+| VRR_S_J | 14402.9 ± 605.7 | 14933.7 ± 293.8 | 7351.0 ± 156.4 | 0.96 ± 0.04 | **1.96** ± 0.09 | 1.70 | 2.00 | 1.98 | 1.8e-07 / 1.7e-07 | 1.8e-07 / 1.8e-07 |
+| VRR_D_I | 125412.6 ± 393.6 | 49287.6 ± 3319.5 | 30587.4 ± 795.6 | 2.54 ± 0.17 | **4.10** ± 0.11 | 2.76 | 2.84 | 4.10 | 8.6e-08 / 2.1e-07 | 9.4e-08 / 2.5e-07 |
+| VRR_F_H | 196133.0 ± 567.8 | 87708.0 ± 491.6 | 49163.9 ± 749.8 | 2.24 ± 0.01 | **3.99** ± 0.06 | 3.57 | 3.70 | 3.98 | 9.1e-08 / 2.7e-07 | 1.4e-07 / 3.1e-07 |
+| VRR_G_G | 221023.4 ± 522.5 | 140616.8 ± 8236.4 | 33861.8 ± 1541.2 | 1.57 ± 0.09 | **6.53** ± 0.30 | 4.86 | 4.75 | 6.80 | 1.3e-07 / 3.0e-07 | 1.6e-07 / 3.4e-07 |
+| VRR_H_F | 225300.8 ± 868.6 | 87810.0 ± 1559.5 | 25925.5 ± 1317.1 | 2.57 ± 0.05 | **8.69** ± 0.44 | 5.86 | 5.95 | 8.32 | 7.1e-08 / 3.3e-07 | 2.1e-07 / 3.9e-07 |
+| VRR_I_D | 195467.3 ± 232.3 | 66849.6 ± 38431.0 | 21731.6 ± 1558.9 | 2.92 ± 1.68 | **8.99** ± 0.65 | 6.34 | 6.87 | 8.85 | 9.7e-08 / 4.1e-07 | 2.2e-07 / 4.9e-07 |
+| VRR_J_P | 105363.8 ± 268.3 | 36154.8 ± 932.7 | 17852.9 ± 553.7 | 2.91 ± 0.08 | **5.90** ± 0.18 | 4.60 | 4.91 | 5.92 | 1.9e-07 / 2.7e-07 | 1.9e-07 / 2.6e-07 |
+| VRR_K_S | 23410.8 ± 514.2 | 25324.7 ± 759.6 | 10863.0 ± 475.9 | 0.92 ± 0.03 | **2.16** ± 0.11 | 1.77 | 1.97 | 2.17 | 1.2e-07 / 1.8e-07 | 1.2e-07 / 2.4e-07 |
+| VRR_P_J | 71623.1 ± 553.2 | 36690.4 ± 418.7 | 21829.4 ± 658.1 | 1.95 ± 0.03 | **3.28** ± 0.10 | 2.71 | 2.94 | 3.23 | 8.9e-08 / 1.8e-07 | 8.6e-08 / 3.1e-07 |
+| VRR_S_K | 23005.4 ± 558.6 | 25570.9 ± 587.5 | 10713.2 ± 217.1 | 0.90 ± 0.03 | **2.15** ± 0.07 | 1.75 | 1.87 | 2.13 | 1.1e-07 / 1.4e-07 | 1.0e-07 / 1.6e-07 |
+| VRR_P_S_SAMECENTER | 349.2 ± 69.9 | 330.4 ± 44.9 | 310.6 ± 5.6 | 1.06 ± 0.26 | **1.12** ± 0.23 | 1.05 | 1.02 | 1.04 | 1.1e-07 / 9.0e-08 | 1.1e-07 / 9.0e-08 |
+| VRR_S_P_SAMECENTER | 350.6 ± 76.5 | 354.8 ± 52.8 | 310.9 ± 9.4 | 0.99 ± 0.26 | **1.13** ± 0.25 | 1.04 | 0.99 | 1.03 | 1.1e-07 / 9.0e-08 | 1.1e-07 / 9.0e-08 |
+| VRR_D_S_SAMECENTER | 624.0 ± 75.0 | 637.3 ± 94.7 | 620.4 ± 27.7 | 0.98 ± 0.19 | **1.01** ± 0.13 | 0.95 | 0.93 | 0.91 | 1.3e-07 / 1.8e-07 | 1.3e-07 / 1.8e-07 |
+| VRR_P_P_SAMECENTER | 788.6 ± 118.1 | 793.4 ± 144.3 | 790.4 ± 60.6 | 0.99 ± 0.23 | **1.00** ± 0.17 | 0.94 | 0.99 | 0.94 | 1.3e-07 / 1.8e-07 | 1.3e-07 / 1.8e-07 |
+| VRR_S_D_SAMECENTER | 642.2 ± 90.0 | 644.2 ± 117.0 | 640.0 ± 43.2 | 1.00 ± 0.23 | **1.00** ± 0.16 | 0.96 | 0.97 | 0.91 | 1.3e-07 / 1.8e-07 | 1.3e-07 / 1.8e-07 |
+| VRR_D_P_SAMECENTER | 1127.1 ± 63.0 | 1338.6 ± 160.6 | 1481.4 ± 59.6 | 0.84 ± 0.11 | **0.76** ± 0.05 | 0.76 | 0.76 | 0.78 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
+| VRR_F_S_SAMECENTER | 1141.2 ± 125.6 | 1166.2 ± 111.2 | 1189.4 ± 84.8 | 0.98 ± 0.14 | **0.96** ± 0.13 | 0.99 | 0.97 | 0.94 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
+| VRR_P_D_SAMECENTER | 1075.9 ± 155.3 | 1157.2 ± 175.0 | 1433.9 ± 114.7 | 0.93 ± 0.19 | **0.75** ± 0.12 | 0.78 | 0.74 | 0.74 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
+| VRR_S_F_SAMECENTER | 1118.8 ± 120.8 | 1158.6 ± 88.6 | 1188.8 ± 98.4 | 0.97 ± 0.13 | **0.94** ± 0.13 | 0.94 | 0.90 | 0.89 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
+| VRR_D_D_SAMECENTER | 1768.1 ± 196.6 | 1915.7 ± 194.9 | 1952.4 ± 60.9 | 0.92 ± 0.14 | **0.91** ± 0.10 | 0.97 | 0.99 | 0.92 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
+| VRR_F_P_SAMECENTER | 1590.9 ± 86.6 | 1707.1 ± 38.3 | 1862.2 ± 126.8 | 0.93 ± 0.05 | **0.85** ± 0.07 | 0.89 | 0.98 | 0.84 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
+| VRR_G_S_SAMECENTER | 1425.7 ± 136.1 | 1317.9 ± 74.8 | 1492.3 ± 141.3 | 1.08 ± 0.12 | **0.96** ± 0.13 | 1.00 | 1.01 | 0.98 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
+| VRR_P_F_SAMECENTER | 1622.9 ± 276.0 | 1602.9 ± 271.7 | 1888.0 ± 151.0 | 1.01 ± 0.24 | **0.86** ± 0.16 | 1.03 | 1.04 | 0.89 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
+| VRR_S_G_SAMECENTER | 1381.5 ± 101.8 | 1371.3 ± 37.1 | 1455.7 ± 138.1 | 1.01 ± 0.08 | **0.95** ± 0.11 | 0.98 | 0.95 | 0.97 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
+| VRR_D_F_SAMECENTER | 4163.1 ± 240.0 | 3692.7 ± 160.6 | 3371.2 ± 325.7 | 1.13 ± 0.08 | **1.23** ± 0.14 | 1.11 | 1.07 | 1.30 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_F_D_SAMECENTER | 4074.3 ± 287.0 | 3792.9 ± 285.9 | 2887.6 ± 99.3 | 1.07 ± 0.11 | **1.41** ± 0.11 | 1.03 | 0.97 | 1.34 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_G_P_SAMECENTER | 2326.1 ± 54.3 | 2624.1 ± 220.8 | 2193.0 ± 35.4 | 0.89 ± 0.08 | **1.06** ± 0.03 | 0.96 | 0.89 | 1.04 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_H_S_SAMECENTER | 2100.3 ± 475.1 | 2101.3 ± 444.5 | 2162.5 ± 417.8 | 1.00 ± 0.31 | **0.97** ± 0.29 | 0.91 | 0.94 | 1.01 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_P_G_SAMECENTER | 2478.0 ± 172.2 | 2560.6 ± 279.8 | 2801.3 ± 323.0 | 0.97 ± 0.13 | **0.88** ± 0.12 | 1.08 | 0.89 | 1.04 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_S_H_SAMECENTER | 1814.1 ± 219.4 | 1850.2 ± 184.8 | 1858.7 ± 249.2 | 0.98 ± 0.15 | **0.98** ± 0.18 | 0.94 | 0.88 | 1.02 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_D_G_SAMECENTER | 9783.7 ± 270.4 | 9333.8 ± 443.7 | 7177.1 ± 540.1 | 1.05 ± 0.06 | **1.36** ± 0.11 | 1.03 | 1.01 | 1.33 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| VRR_F_F_SAMECENTER | 10529.9 ± 644.7 | 9851.0 ± 695.6 | 7662.5 ± 406.9 | 1.07 ± 0.10 | **1.37** ± 0.11 | 1.00 | 0.95 | 1.41 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| VRR_G_D_SAMECENTER | 8897.5 ± 478.4 | 9678.4 ± 601.9 | 7083.4 ± 370.5 | 0.92 ± 0.08 | **1.26** ± 0.09 | 0.95 | 0.88 | 1.23 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| VRR_H_P_SAMECENTER | 5497.0 ± 351.0 | 5246.9 ± 241.0 | 3739.2 ± 113.1 | 1.05 ± 0.08 | **1.47** ± 0.10 | 0.92 | 1.11 | 1.46 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| VRR_I_S_SAMECENTER | 2419.8 ± 425.2 | 2279.6 ± 291.6 | 2069.6 ± 109.5 | 1.06 ± 0.23 | **1.17** ± 0.21 | 0.93 | 1.20 | 1.15 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| VRR_P_H_SAMECENTER | 5633.3 ± 225.7 | 5396.5 ± 239.5 | 3724.2 ± 193.2 | 1.04 ± 0.06 | **1.51** ± 0.10 | 0.88 | 1.12 | 1.51 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| VRR_S_I_SAMECENTER | 2251.7 ± 119.4 | 2364.5 ± 139.3 | 2075.0 ± 75.4 | 0.95 ± 0.08 | **1.09** ± 0.07 | 0.84 | 1.11 | 1.05 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| VRR_D_H_SAMECENTER | 15228.7 ± 369.3 | 14997.4 ± 220.8 | 9090.2 ± 314.8 | 1.02 ± 0.03 | **1.68** ± 0.07 | 1.03 | 1.02 | 1.62 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.8e-07 |
+| VRR_F_G_SAMECENTER | 16019.2 ± 317.0 | 15756.8 ± 203.5 | 8075.1 ± 131.6 | 1.02 ± 0.02 | **1.98** ± 0.05 | 1.01 | 0.99 | 1.98 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.4e-07 |
+| VRR_G_F_SAMECENTER | 16514.5 ± 617.5 | 16284.8 ± 435.3 | 8246.9 ± 555.6 | 1.01 ± 0.05 | **2.00** ± 0.15 | 1.01 | 1.04 | 1.95 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.4e-07 |
+| VRR_H_D_SAMECENTER | 14537.2 ± 155.5 | 14500.0 ± 251.7 | 9748.0 ± 718.7 | 1.00 ± 0.02 | **1.49** ± 0.11 | 1.05 | 0.98 | 1.58 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.8e-07 |
+| VRR_I_P_SAMECENTER | 10755.0 ± 316.6 | 10484.3 ± 570.6 | 7891.0 ± 233.5 | 1.03 ± 0.06 | **1.36** ± 0.06 | 1.02 | 1.01 | 1.35 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.8e-07 |
+| VRR_J_S_SAMECENTER | 4946.5 ± 214.4 | 4592.1 ± 370.4 | 4151.2 ± 534.9 | 1.08 ± 0.10 | **1.19** ± 0.16 | 1.05 | 1.24 | 1.25 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
+| VRR_P_I_SAMECENTER | 10841.2 ± 340.9 | 11498.1 ± 397.9 | 7986.5 ± 378.1 | 0.94 ± 0.04 | **1.36** ± 0.08 | 0.97 | 1.02 | 1.34 | 9.2e-08 / 2.2e-07 | 9.2e-08 / 1.8e-07 |
+| VRR_S_J_SAMECENTER | 4809.3 ± 450.1 | 4479.7 ± 230.0 | 3908.9 ± 398.4 | 1.07 ± 0.11 | **1.23** ± 0.17 | 1.03 | 1.27 | 1.19 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
+| VRR_D_I_SAMECENTER | 21242.9 ± 437.6 | 21220.2 ± 576.4 | 11305.7 ± 308.1 | 1.00 ± 0.03 | **1.88** ± 0.06 | 1.00 | 1.04 | 1.66 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
+| VRR_F_H_SAMECENTER | 23128.2 ± 596.1 | 23218.3 ± 488.2 | 13965.1 ± 1458.1 | 1.00 ± 0.03 | **1.66** ± 0.18 | 1.02 | 0.99 | 1.74 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
+| VRR_G_G_SAMECENTER | 23398.7 ± 625.2 | 23794.7 ± 278.3 | 13572.2 ± 1083.3 | 0.98 ± 0.03 | **1.72** ± 0.15 | 1.01 | 1.03 | 1.65 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
+| VRR_H_F_SAMECENTER | 23229.6 ± 297.0 | 23078.3 ± 234.9 | 14068.0 ± 1513.0 | 1.01 ± 0.02 | **1.65** ± 0.18 | 1.01 | 1.05 | 1.58 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
+| VRR_I_D_SAMECENTER | 21193.1 ± 250.5 | 21153.6 ± 204.8 | 11677.9 ± 983.2 | 1.00 ± 0.02 | **1.81** ± 0.15 | 1.01 | 1.06 | 1.83 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
+| VRR_J_P_SAMECENTER | 16987.9 ± 460.0 | 17484.1 ± 608.1 | 11192.6 ± 352.1 | 0.97 ± 0.04 | **1.52** ± 0.06 | 1.04 | 1.00 | 1.49 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
+| VRR_K_S_SAMECENTER | 7646.1 ± 226.0 | 8488.1 ± 485.3 | 5649.9 ± 215.3 | 0.90 ± 0.06 | **1.35** ± 0.07 | 1.12 | 1.21 | 1.31 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
+| VRR_P_J_SAMECENTER | 17972.7 ± 273.4 | 18213.3 ± 197.6 | 11698.4 ± 637.5 | 0.99 ± 0.02 | **1.54** ± 0.09 | 1.06 | 1.04 | 1.54 | 1.3e-07 / 3.3e-07 | 1.4e-07 / 3.3e-07 |
+| VRR_S_K_SAMECENTER | 7911.6 ± 477.7 | 8755.0 ± 511.5 | 5705.8 ± 205.4 | 0.90 ± 0.08 | **1.39** ± 0.10 | 1.14 | 1.28 | 1.34 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
+| HRR_P_P | 803.9 ± 108.7 | 712.7 ± 101.1 | 814.9 ± 43.8 | 1.13 ± 0.22 | **0.99** ± 0.14 | 1.08 | 1.12 | 0.92 | 1.4e-07 / 2.7e-07 | 1.4e-07 / 2.7e-07 |
+| HRR_D_P | 1299.4 ± 113.4 | 1251.6 ± 85.4 | 1375.3 ± 56.9 | 1.04 ± 0.11 | **0.94** ± 0.09 | 1.05 | 1.05 | 0.90 | 1.6e-07 / 2.1e-07 | 1.2e-07 / 2.1e-07 |
+| HRR_P_D | 1278.6 ± 91.2 | 1276.5 ± 150.9 | 1441.1 ± 184.4 | 1.00 ± 0.14 | **0.89** ± 0.13 | 1.05 | 1.04 | 0.89 | 1.4e-07 / 6.4e-07 | 1.4e-07 / 6.4e-07 |
+| HRR_D_D | 3776.2 ± 51.5 | 3258.3 ± 121.8 | 2427.1 ± 80.4 | 1.16 ± 0.05 | **1.56** ± 0.06 | 1.32 | 1.53 | 1.52 | 1.5e-07 / 2.3e-07 | 1.5e-07 / 3.9e-07 |
+| HRR_F_P | 2633.3 ± 196.9 | 2418.1 ± 103.5 | 2200.3 ± 118.9 | 1.09 ± 0.09 | **1.20** ± 0.11 | 1.18 | 1.17 | 1.21 | 1.5e-07 / 3.8e-07 | 1.2e-07 / 3.8e-07 |
+| HRR_P_F | 2563.1 ± 230.8 | 2543.2 ± 195.9 | 2405.2 ± 116.3 | 1.01 ± 0.12 | **1.07** ± 0.11 | 1.14 | 1.24 | 1.14 | 2.1e-07 / 7.3e-07 | 1.9e-07 / 5.1e-07 |
+| HRR_D_F | 6839.7 ± 468.2 | 6872.1 ± 282.5 | 4034.0 ± 163.2 | 1.00 ± 0.08 | **1.70** ± 0.13 | 1.15 | 1.34 | 1.67 | 4.0e-07 / 1.9e-06 | 4.7e-07 / 1.4e-06 |
+| HRR_F_D | 6779.6 ± 184.3 | 6826.3 ± 214.3 | 4027.8 ± 120.6 | 0.99 ± 0.04 | **1.68** ± 0.07 | 1.21 | 1.40 | 1.65 | 1.7e-07 / 5.8e-07 | 1.8e-07 / 4.3e-07 |
+| HRR_G_P | 5717.8 ± 386.2 | 6319.5 ± 93.9 | 3589.5 ± 124.1 | 0.90 ± 0.06 | **1.59** ± 0.12 | 1.34 | 1.44 | 1.52 | 1.5e-07 / 4.2e-07 | 1.5e-07 / 2.6e-07 |
+| HRR_P_G | 5862.8 ± 421.8 | 6243.6 ± 164.6 | 3665.7 ± 102.6 | 0.94 ± 0.07 | **1.60** ± 0.12 | 1.37 | 1.51 | 1.56 | 2.7e-07 / 5.7e-07 | 2.7e-07 / 5.7e-07 |
+| HRR_D_G | 14948.1 ± 1237.7 | 13914.9 ± 341.8 | 6800.3 ± 107.1 | 1.07 ± 0.09 | **2.20** ± 0.19 | 1.36 | 1.63 | 2.21 | 2.7e-07 / 9.9e-07 | 2.0e-07 / 8.9e-07 |
+| HRR_F_F | 16168.2 ± 591.8 | 16830.7 ± 398.6 | 9590.7 ± 748.8 | 0.96 ± 0.04 | **1.69** ± 0.15 | 1.22 | 1.51 | 1.68 | 1.3e-07 / 6.7e-07 | 1.3e-07 / 3.3e-07 |
+| HRR_G_D | 14125.5 ± 421.5 | 13797.9 ± 660.3 | 6756.3 ± 71.1 | 1.02 ± 0.06 | **2.09** ± 0.07 | 1.31 | 1.51 | 2.10 | 1.4e-07 / 8.3e-07 | 1.5e-07 / 4.2e-07 |
+| HRR_H_P | 10625.1 ± 489.0 | 10779.9 ± 512.1 | 5849.1 ± 126.8 | 0.99 ± 0.07 | **1.82** ± 0.09 | 1.32 | 1.55 | 1.80 | 9.7e-08 / 5.2e-07 | 1.1e-07 / 3.8e-07 |
+| HRR_P_H | 10800.1 ± 409.3 | 10974.5 ± 248.1 | 6108.8 ± 233.2 | 0.98 ± 0.04 | **1.77** ± 0.10 | 1.28 | 1.53 | 1.75 | 1.6e-07 / 5.2e-07 | 1.6e-07 / 5.2e-07 |
+| HRR_D_H | 25195.1 ± 422.9 | 23055.8 ± 1114.5 | 14061.7 ± 942.6 | 1.09 ± 0.06 | **1.79** ± 0.12 | 1.34 | 1.25 | 1.85 | 2.6e-07 / 9.5e-07 | 2.5e-07 / 9.5e-07 |
+| HRR_F_G | 29547.9 ± 536.0 | 29214.9 ± 5030.9 | 14504.2 ± 506.6 | 1.01 ± 0.18 | **2.04** ± 0.08 | 1.35 | 1.39 | 1.97 | 4.3e-07 / 2.8e-06 | 2.6e-07 / 3.2e-06 |
+| HRR_G_F | 29840.9 ± 406.3 | 26261.5 ± 687.9 | 14556.4 ± 426.0 | 1.14 ± 0.03 | **2.05** ± 0.07 | 1.36 | 1.39 | 2.02 | 1.1e-07 / 8.6e-07 | 8.4e-08 / 4.8e-07 |
+| HRR_H_D | 24477.4 ± 481.4 | 24407.0 ± 1093.3 | 13226.6 ± 826.4 | 1.00 ± 0.05 | **1.85** ± 0.12 | 1.21 | 1.34 | 1.84 | 8.2e-08 / 7.8e-07 | 8.1e-08 / 6.1e-07 |
+| HRR_I_P | 19649.4 ± 535.1 | 19802.3 ± 666.0 | 9519.3 ± 163.3 | 0.99 ± 0.04 | **2.06** ± 0.07 | 1.46 | 1.56 | 2.08 | 7.6e-08 / 5.2e-07 | 8.4e-08 / 4.0e-07 |
+| HRR_P_I | 19350.1 ± 634.7 | 20636.3 ± 1287.6 | 9597.4 ± 418.7 | 0.94 ± 0.07 | **2.02** ± 0.11 | 1.45 | 1.62 | 2.01 | 2.5e-07 / 5.3e-07 | 2.0e-07 / 4.1e-07 |
+| HRR_D_I | 41195.8 ± 464.5 | 37545.7 ± 600.2 | 18913.9 ± 1570.9 | 1.10 ± 0.02 | **2.18** ± 0.18 | 1.49 | 1.53 | 2.25 | 1.1e-07 / 6.8e-07 | 1.6e-07 / 6.8e-07 |
+| HRR_F_H | 44384.2 ± 522.3 | 41562.0 ± 1648.7 | 17804.0 ± 1423.5 | 1.07 ± 0.04 | **2.49** ± 0.20 | 1.44 | 1.45 | 2.58 | 1.8e-07 / 2.3e-06 | 2.3e-07 / 3.0e-06 |
+| HRR_G_G | 48228.9 ± 3316.8 | 42846.5 ± 863.9 | 18788.7 ± 682.1 | 1.13 ± 0.08 | **2.57** ± 0.20 | 1.45 | 1.49 | 2.52 | 8.3e-08 / 5.5e-07 | 7.0e-08 / 4.1e-07 |
+| HRR_H_F | 43473.3 ± 839.2 | 41025.2 ± 917.9 | 18153.0 ± 1254.5 | 1.06 ± 0.03 | **2.39** ± 0.17 | 1.41 | 1.43 | 2.40 | 1.6e-07 / 8.6e-07 | 1.3e-07 / 5.4e-07 |
+| HRR_I_D | 41557.3 ± 477.5 | 37146.3 ± 612.3 | 23904.9 ± 11601.8 | 1.12 ± 0.02 | **1.74** ± 0.84 | 1.55 | 1.57 | 2.28 | 1.1e-07 / 6.9e-07 | 1.0e-07 / 7.0e-07 |
+| HRR_J_P | 32259.6 ± 1264.3 | 32563.9 ± 271.5 | 16343.8 ± 738.5 | 0.99 ± 0.04 | **1.97** ± 0.12 | 1.49 | 1.58 | 1.88 | 1.3e-07 / 5.9e-07 | 1.3e-07 / 6.7e-07 |
+| HRR_P_J | 33062.7 ± 767.7 | 33002.0 ± 633.3 | 15889.9 ± 615.4 | 1.00 ± 0.03 | **2.08** ± 0.09 | 1.53 | 1.67 | 2.06 | 1.4e-07 / 3.5e-07 | 1.0e-07 / 2.4e-07 |
+| HRR_P_P_SAMECENTER | 665.7 ± 93.7 | 670.0 ± 92.5 | 697.4 ± 30.7 | 0.99 ± 0.20 | **0.95** ± 0.14 | 1.00 | 0.98 | 0.92 | 1.3e-07 / 1.8e-07 | 1.3e-07 / 1.8e-07 |
+| HRR_D_P_SAMECENTER | 1168.3 ± 122.9 | 1158.9 ± 142.3 | 984.4 ± 62.5 | 1.01 ± 0.16 | **1.19** ± 0.15 | 0.95 | 0.94 | 1.07 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
+| HRR_P_D_SAMECENTER | 1189.1 ± 184.4 | 1202.6 ± 108.3 | 994.8 ± 56.8 | 0.99 ± 0.18 | **1.20** ± 0.20 | 1.01 | 0.99 | 1.13 | 1.2e-07 / 1.4e-07 | 1.2e-07 / 1.4e-07 |
+| HRR_D_D_SAMECENTER | 1560.5 ± 63.4 | 1416.3 ± 98.3 | 1436.5 ± 51.2 | 1.10 ± 0.09 | **1.09** ± 0.06 | 1.03 | 1.01 | 1.05 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
+| HRR_F_P_SAMECENTER | 1562.9 ± 148.3 | 1467.5 ± 99.2 | 1439.5 ± 62.5 | 1.07 ± 0.12 | **1.09** ± 0.11 | 1.04 | 1.03 | 1.01 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
+| HRR_P_F_SAMECENTER | 1538.5 ± 84.6 | 1556.7 ± 208.8 | 1449.5 ± 106.6 | 0.99 ± 0.14 | **1.06** ± 0.10 | 1.04 | 1.01 | 0.96 | 1.5e-07 / 2.5e-07 | 1.5e-07 / 2.5e-07 |
+| HRR_D_F_SAMECENTER | 2207.8 ± 165.8 | 2219.3 ± 95.5 | 2153.0 ± 120.7 | 0.99 ± 0.09 | **1.03** ± 0.10 | 0.98 | 0.92 | 0.95 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| HRR_F_D_SAMECENTER | 2185.8 ± 146.5 | 2185.3 ± 136.4 | 2175.1 ± 128.2 | 1.00 ± 0.09 | **1.00** ± 0.09 | 1.00 | 0.98 | 0.93 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| HRR_G_P_SAMECENTER | 2048.7 ± 139.9 | 1945.5 ± 183.2 | 2128.1 ± 106.3 | 1.05 ± 0.12 | **0.96** ± 0.08 | 0.95 | 0.95 | 0.94 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| HRR_P_G_SAMECENTER | 2144.3 ± 206.0 | 2146.8 ± 197.8 | 2029.4 ± 86.4 | 1.00 ± 0.13 | **1.06** ± 0.11 | 0.93 | 0.96 | 0.97 | 1.0e-07 / 1.5e-07 | 1.0e-07 / 1.5e-07 |
+| HRR_D_G_SAMECENTER | 3352.7 ± 129.2 | 3398.7 ± 198.8 | 3179.7 ± 87.4 | 0.99 ± 0.07 | **1.05** ± 0.05 | 0.90 | 1.04 | 1.02 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| HRR_F_F_SAMECENTER | 3373.7 ± 225.5 | 3493.4 ± 233.2 | 3341.1 ± 164.2 | 0.97 ± 0.09 | **1.01** ± 0.08 | 0.96 | 1.04 | 1.00 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| HRR_G_D_SAMECENTER | 3291.7 ± 248.0 | 3330.2 ± 110.6 | 3195.5 ± 81.4 | 0.99 ± 0.08 | **1.03** ± 0.08 | 0.97 | 1.05 | 1.01 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| HRR_H_P_SAMECENTER | 3309.7 ± 313.3 | 3226.3 ± 253.0 | 3047.3 ± 108.7 | 1.03 ± 0.13 | **1.09** ± 0.11 | 0.97 | 1.11 | 1.04 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| HRR_P_H_SAMECENTER | 3237.7 ± 165.9 | 3177.3 ± 186.0 | 3014.6 ± 144.6 | 1.02 ± 0.08 | **1.07** ± 0.08 | 1.02 | 1.15 | 1.05 | 8.3e-08 / 3.0e-07 | 9.7e-08 / 3.0e-07 |
+| HRR_D_H_SAMECENTER | 5604.2 ± 271.1 | 5727.6 ± 313.2 | 4832.7 ± 178.6 | 0.98 ± 0.07 | **1.16** ± 0.07 | 0.97 | 1.10 | 1.11 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
+| HRR_F_G_SAMECENTER | 5643.8 ± 262.4 | 5869.3 ± 218.8 | 5165.0 ± 200.5 | 0.96 ± 0.06 | **1.09** ± 0.07 | 1.01 | 1.06 | 1.04 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
+| HRR_G_F_SAMECENTER | 5763.5 ± 227.6 | 5913.6 ± 349.2 | 4989.7 ± 117.7 | 0.97 ± 0.07 | **1.16** ± 0.05 | 1.05 | 1.18 | 1.14 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
+| HRR_H_D_SAMECENTER | 5353.9 ± 273.9 | 5392.5 ± 255.8 | 4686.2 ± 127.8 | 0.99 ± 0.07 | **1.14** ± 0.07 | 0.99 | 1.09 | 1.11 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
+| HRR_I_P_SAMECENTER | 5227.5 ± 233.1 | 5358.3 ± 347.0 | 4491.2 ± 126.1 | 0.98 ± 0.08 | **1.16** ± 0.06 | 0.95 | 1.09 | 1.15 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
+| HRR_P_I_SAMECENTER | 5247.6 ± 45.7 | 5382.7 ± 158.8 | 4522.0 ± 112.2 | 0.97 ± 0.03 | **1.16** ± 0.03 | 0.95 | 1.01 | 1.13 | 9.2e-08 / 1.8e-07 | 9.2e-08 / 1.8e-07 |
+| HRR_D_I_SAMECENTER | 8938.7 ± 268.0 | 10270.3 ± 70.9 | 7184.4 ± 286.6 | 0.87 ± 0.03 | **1.24** ± 0.06 | 1.17 | 1.22 | 1.28 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
+| HRR_F_H_SAMECENTER | 10099.9 ± 521.1 | 11289.9 ± 441.7 | 7409.7 ± 503.9 | 0.89 ± 0.06 | **1.36** ± 0.12 | 1.21 | 1.26 | 1.38 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
+| HRR_G_G_SAMECENTER | 10175.1 ± 520.7 | 11025.7 ± 579.6 | 7156.3 ± 313.4 | 0.92 ± 0.07 | **1.42** ± 0.10 | 1.08 | 1.23 | 1.41 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
+| HRR_H_F_SAMECENTER | 9616.1 ± 44.4 | 10883.9 ± 346.1 | 7043.5 ± 132.5 | 0.88 ± 0.03 | **1.37** ± 0.03 | 1.11 | 1.18 | 1.37 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
+| HRR_I_D_SAMECENTER | 9062.6 ± 483.3 | 10209.6 ± 577.5 | 6923.7 ± 130.5 | 0.89 ± 0.07 | **1.31** ± 0.07 | 1.16 | 1.27 | 1.30 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
+| HRR_J_P_SAMECENTER | 8915.3 ± 398.5 | 10104.7 ± 228.3 | 6420.0 ± 58.9 | 0.88 ± 0.04 | **1.39** ± 0.06 | 1.19 | 1.23 | 1.38 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
+| HRR_P_J_SAMECENTER | 8959.7 ± 161.4 | 10035.7 ± 300.0 | 6752.6 ± 491.5 | 0.89 ± 0.03 | **1.33** ± 0.10 | 1.21 | 1.24 | 1.39 | 1.3e-07 / 3.3e-07 | 2.6e-07 / 3.5e-07 |
 
 ### 7.2 clang 22.1.8
 
@@ -1510,915 +1617,904 @@ timings (every repeat) in `results/zen5/sweep_{gcc,clang}.tsv.gz`.
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 9.2 ± 0.2 | 8.9 ± 0.7 | 8.6 ± 0.4 | 1.03 ± 0.09 | **1.06** ± 0.05 | 1.01 | 1.07 | 1.04 | 0.0e+00 / 0.0e+00 | 0.0e+00 / 0.0e+00 |
-| VRR_P_S | 46.2 ± 1.3 | 46.9 ± 4.6 | 44.9 ± 1.2 | 0.98 ± 0.10 | **1.03** ± 0.04 | 0.87 | 0.98 | 1.00 | 1.2e-16 / 7.7e-17 | 1.2e-16 / 7.7e-17 |
-| VRR_S_P | 52.3 ± 5.2 | 49.2 ± 3.7 | 48.7 ± 3.6 | 1.06 ± 0.13 | **1.07** ± 0.13 | 1.07 | 1.07 | 1.02 | 9.6e-17 / 1.4e-16 | 9.6e-17 / 1.4e-16 |
-| VRR_D_S | 63.1 ± 6.5 | 65.7 ± 6.3 | 61.7 ± 6.2 | 0.96 ± 0.14 | **1.02** ± 0.15 | 0.97 | 0.97 | 0.94 | 9.6e-17 / 1.3e-16 | 9.6e-17 / 1.3e-16 |
-| VRR_P_P | 92.9 ± 1.2 | 76.0 ± 7.8 | 72.8 ± 2.0 | 1.22 ± 0.13 | **1.28** ± 0.04 | 1.18 | 1.22 | 0.86 | 1.1e-16 / 2.0e-16 | 1.1e-16 / 2.0e-16 |
-| VRR_S_D | 62.7 ± 8.4 | 60.7 ± 8.6 | 60.7 ± 8.7 | 1.03 ± 0.20 | **1.03** ± 0.20 | 1.03 | 1.03 | 0.94 | 1.9e-16 / 2.4e-16 | 1.9e-16 / 2.4e-16 |
-| VRR_D_P | 417.3 ± 128.6 | 184.1 ± 2.0 | 173.9 ± 1.0 | 2.27 ± 0.70 | **2.40** ± 0.74 | 2.39 | 2.39 | 2.10 | 1.1e-16 / 1.9e-16 | 1.1e-16 / 1.9e-16 |
-| VRR_F_S | 147.1 ± 6.6 | 148.7 ± 7.8 | 125.1 ± 0.6 | 0.99 ± 0.07 | **1.18** ± 0.05 | 1.16 | 1.16 | 1.16 | 1.2e-16 / 1.8e-16 | 1.2e-16 / 1.8e-16 |
-| VRR_P_D | 357.9 ± 8.7 | 191.1 ± 3.1 | 188.3 ± 2.3 | 1.87 ± 0.06 | **1.90** ± 0.05 | 1.90 | 1.87 | 1.84 | 1.4e-16 / 2.3e-16 | 1.4e-16 / 2.3e-16 |
-| VRR_S_F | 156.2 ± 15.1 | 152.4 ± 6.6 | 131.7 ± 7.4 | 1.02 ± 0.11 | **1.19** ± 0.13 | 1.20 | 1.22 | 1.19 | 1.1e-16 / 3.1e-16 | 1.2e-16 / 2.9e-16 |
-| VRR_D_D | 1444.8 ± 164.4 | 630.7 ± 34.9 | 443.7 ± 9.1 | 2.29 ± 0.29 | **3.26** ± 0.38 | 2.36 | 3.31 | 3.28 | 2.1e-16 / 3.3e-16 | 2.0e-16 / 2.9e-16 |
-| VRR_F_P | 1271.2 ± 36.8 | 407.9 ± 3.7 | 342.2 ± 1.7 | 3.12 ± 0.09 | **3.71** ± 0.11 | 3.46 | 3.72 | 3.71 | 1.8e-16 / 2.2e-16 | 1.2e-16 / 2.2e-16 |
-| VRR_G_S | 337.0 ± 6.3 | 304.5 ± 0.7 | 253.1 ± 0.5 | 1.11 ± 0.02 | **1.33** ± 0.02 | 1.33 | 1.33 | 1.34 | 1.0e-16 / 2.4e-16 | 1.4e-16 / 2.4e-16 |
-| VRR_P_F | 994.5 ± 222.7 | 433.5 ± 27.8 | 453.3 ± 71.6 | 2.29 ± 0.53 | **2.19** ± 0.60 | 2.43 | 2.36 | 2.18 | 1.4e-16 / 5.1e-16 | 1.8e-16 / 3.8e-16 |
-| VRR_S_G | 355.0 ± 20.3 | 320.7 ± 6.0 | 264.3 ± 17.1 | 1.11 ± 0.07 | **1.34** ± 0.12 | 1.34 | 1.34 | 1.36 | 1.4e-16 / 4.6e-16 | 1.4e-16 / 3.7e-16 |
-| VRR_D_F | 3156.4 ± 185.2 | 2246.3 ± 83.2 | 1590.1 ± 22.5 | 1.41 ± 0.10 | **1.98** ± 0.12 | 1.70 | 2.04 | 1.98 | 2.8e-16 / 4.4e-16 | 5.1e-16 / 4.5e-16 |
-| VRR_F_D | 3884.1 ± 38.1 | 1906.4 ± 60.1 | 1208.1 ± 90.3 | 2.04 ± 0.07 | **3.22** ± 0.24 | 2.36 | 3.28 | 3.19 | 1.7e-16 / 2.8e-16 | 3.8e-16 / 1.7e-16 |
-| VRR_G_P | 2437.7 ± 169.5 | 1221.4 ± 35.5 | 642.3 ± 21.5 | 2.00 ± 0.15 | **3.80** ± 0.29 | 2.80 | 3.89 | 3.78 | 1.4e-16 / 2.0e-16 | 3.0e-16 / 1.7e-16 |
-| VRR_H_S | 723.7 ± 80.6 | 605.8 ± 15.3 | 479.6 ± 4.1 | 1.19 ± 0.14 | **1.51** ± 0.17 | 1.52 | 1.51 | 1.52 | 1.0e-16 / 1.8e-16 | 1.8e-16 / 1.8e-16 |
-| VRR_P_G | 2072.7 ± 67.5 | 1022.1 ± 33.8 | 996.0 ± 51.3 | 2.03 ± 0.09 | **2.08** ± 0.13 | 2.11 | 2.06 | 2.08 | 3.1e-16 / 4.8e-16 | 2.2e-16 / 4.4e-16 |
-| VRR_S_H | 704.3 ± 33.2 | 598.0 ± 7.2 | 474.1 ± 1.3 | 1.18 ± 0.06 | **1.49** ± 0.07 | 1.48 | 1.48 | 1.48 | 2.9e-16 / 4.0e-16 | 1.7e-16 / 4.0e-16 |
-| VRR_D_G | 5732.1 ± 366.4 | 4220.8 ± 217.7 | 3021.0 ± 193.2 | 1.36 ± 0.11 | **1.90** ± 0.17 | 1.40 | 1.82 | 1.88 | 1.9e-16 / 5.4e-16 | 1.4e-16 / 7.3e-16 |
-| VRR_F_F | 7800.8 ± 128.9 | 5076.0 ± 111.0 | 2887.4 ± 76.7 | 1.54 ± 0.04 | **2.70** ± 0.08 | 1.76 | 2.90 | 2.72 | 1.2e-16 / 3.5e-16 | 1.9e-16 / 3.3e-16 |
-| VRR_G_D | 7397.7 ± 446.2 | 3594.5 ± 15.9 | 2062.8 ± 119.5 | 2.06 ± 0.12 | **3.59** ± 0.30 | 1.95 | 3.60 | 3.63 | 1.4e-16 / 3.8e-16 | 1.6e-16 / 2.6e-16 |
-| VRR_H_P | 4980.8 ± 47.4 | 2204.7 ± 41.5 | 1320.3 ± 20.9 | 2.26 ± 0.05 | **3.77** ± 0.07 | 2.74 | 3.92 | 3.78 | 1.6e-16 / 2.0e-16 | 2.2e-16 / 1.7e-16 |
-| VRR_I_S | 1234.8 ± 68.9 | 1044.3 ± 10.3 | 738.9 ± 5.7 | 1.18 ± 0.07 | **1.67** ± 0.09 | 1.65 | 1.70 | 1.68 | 2.9e-16 / 1.7e-16 | 1.9e-16 / 3.1e-16 |
-| VRR_P_H | 3332.9 ± 344.2 | 2269.0 ± 195.3 | 1592.6 ± 122.6 | 1.47 ± 0.20 | **2.09** ± 0.27 | 1.69 | 2.13 | 2.10 | 1.3e-16 / 4.7e-16 | 1.2e-16 / 4.7e-16 |
-| VRR_S_I | 1319.0 ± 29.3 | 1076.5 ± 9.3 | 749.5 ± 7.7 | 1.23 ± 0.03 | **1.76** ± 0.04 | 1.70 | 1.76 | 1.77 | 1.2e-16 / 4.9e-16 | 1.4e-16 / 4.9e-16 |
-| VRR_D_H | 11533.9 ± 105.3 | 7499.6 ± 453.1 | 5540.7 ± 247.0 | 1.54 ± 0.09 | **2.08** ± 0.09 | 1.65 | 2.15 | 2.08 | 2.7e-16 / 5.3e-16 | 2.6e-16 / 5.3e-16 |
-| VRR_F_G | 15315.7 ± 307.8 | 12382.7 ± 264.2 | 5151.0 ± 323.7 | 1.24 ± 0.04 | **2.97** ± 0.20 | 1.73 | 3.20 | 2.97 | 2.4e-16 / 5.5e-16 | 4.9e-16 / 8.0e-16 |
-| VRR_G_F | 17198.9 ± 85.9 | 9146.4 ± 668.6 | 3822.9 ± 185.9 | 1.88 ± 0.14 | **4.50** ± 0.22 | 2.18 | 4.28 | 4.52 | 3.1e-16 / 3.5e-16 | 3.5e-16 / 5.1e-16 |
-| VRR_H_D | 16107.2 ± 52.6 | 6142.6 ± 235.5 | 2967.8 ± 42.0 | 2.62 ± 0.10 | **5.43** ± 0.08 | 2.79 | 5.13 | 5.40 | 2.0e-16 / 3.3e-16 | 2.8e-16 / 2.2e-16 |
-| VRR_I_P | 9800.2 ± 133.8 | 3772.6 ± 301.5 | 1961.6 ± 15.0 | 2.60 ± 0.21 | **5.00** ± 0.08 | 2.77 | 4.81 | 5.02 | 2.3e-16 / 2.9e-16 | 2.3e-16 / 1.9e-16 |
-| VRR_J_S | 2236.4 ± 188.6 | 1896.9 ± 80.3 | 1192.5 ± 21.7 | 1.18 ± 0.11 | **1.88** ± 0.16 | 1.68 | 1.88 | 1.88 | 1.5e-16 / 3.4e-16 | 1.4e-16 / 2.5e-16 |
-| VRR_P_I | 5853.0 ± 306.6 | 3837.9 ± 53.1 | 2589.0 ± 73.7 | 1.53 ± 0.08 | **2.26** ± 0.13 | 1.63 | 2.30 | 2.26 | 2.9e-16 / 5.6e-16 | 1.7e-16 / 4.6e-16 |
-| VRR_S_J | 2184.4 ± 37.3 | 1843.6 ± 10.9 | 1177.3 ± 14.1 | 1.18 ± 0.02 | **1.86** ± 0.04 | 1.67 | 1.89 | 1.88 | 1.6e-16 / 5.2e-16 | 1.5e-16 / 5.2e-16 |
-| VRR_D_I | 18836.0 ± 500.9 | 10903.8 ± 140.7 | 6985.3 ± 229.3 | 1.73 ± 0.05 | **2.70** ± 0.11 | 1.71 | 2.48 | 2.69 | 3.0e-16 / 6.0e-16 | 1.3e-16 / 4.6e-16 |
-| VRR_F_H | 31208.8 ± 7799.3 | 19119.4 ± 580.8 | 8332.7 ± 546.5 | 1.63 ± 0.41 | **3.75** ± 0.97 | 2.21 | 3.58 | 3.74 | 2.9e-16 / 5.4e-16 | 2.1e-16 / 1.5e-15 |
-| VRR_G_G | 32204.4 ± 273.1 | 21139.3 ± 625.2 | 7036.9 ± 611.4 | 1.52 ± 0.05 | **4.58** ± 0.40 | 2.29 | 4.36 | 4.56 | 2.0e-16 / 4.4e-16 | 2.3e-16 / 9.4e-16 |
-| VRR_H_F | 34274.7 ± 367.7 | 15344.5 ± 272.2 | 6339.9 ± 191.9 | 2.23 ± 0.05 | **5.41** ± 0.17 | 2.79 | 5.70 | 5.37 | 2.1e-16 / 3.3e-16 | 2.4e-16 / 3.7e-16 |
-| VRR_I_D | 28568.6 ± 452.6 | 9523.7 ± 772.3 | 4468.2 ± 235.3 | 3.00 ± 0.25 | **6.39** ± 0.35 | 3.06 | 6.36 | 6.39 | 2.1e-16 / 4.3e-16 | 2.4e-16 / 2.3e-16 |
-| VRR_J_P | 15619.7 ± 210.3 | 5585.4 ± 225.3 | 2860.8 ± 116.3 | 2.80 ± 0.12 | **5.46** ± 0.23 | 3.26 | 5.44 | 5.43 | 1.7e-16 / 3.3e-16 | 2.5e-16 / 2.8e-16 |
-| VRR_K_S | 3582.0 ± 156.7 | 3208.9 ± 53.2 | 1694.7 ± 12.1 | 1.12 ± 0.05 | **2.11** ± 0.09 | 1.76 | 2.12 | 2.12 | 1.8e-16 / 2.4e-16 | 2.4e-16 / 2.4e-16 |
-| VRR_P_J | 10399.0 ± 332.0 | 6252.8 ± 307.0 | 3884.1 ± 252.1 | 1.66 ± 0.10 | **2.68** ± 0.19 | 2.00 | 2.64 | 2.67 | 2.0e-16 / 6.5e-16 | 2.0e-16 / 4.2e-16 |
-| VRR_S_K | 3588.5 ± 214.5 | 3109.3 ± 257.0 | 1698.5 ± 25.7 | 1.15 ± 0.12 | **2.11** ± 0.13 | 1.85 | 2.11 | 2.13 | 3.2e-16 / 5.7e-16 | 2.5e-16 / 5.4e-16 |
-| VRR_S_S_SAMECENTER | 8.6 ± 0.9 | 8.4 ± 0.8 | 8.1 ± 0.3 | 1.02 ± 0.14 | **1.06** ± 0.12 | 1.01 | 1.07 | 1.06 | 0.0e+00 / 0.0e+00 | 0.0e+00 / 0.0e+00 |
-| VRR_P_S_SAMECENTER | 45.0 ± 0.5 | 44.7 ± 0.1 | 45.3 ± 0.8 | 1.01 ± 0.01 | **0.99** ± 0.02 | 1.01 | 1.00 | 1.00 | 5.9e-17 / 6.4e-17 | 5.9e-17 / 6.4e-17 |
-| VRR_S_P_SAMECENTER | 43.1 ± 4.6 | 42.0 ± 4.9 | 42.3 ± 5.0 | 1.03 ± 0.16 | **1.02** ± 0.16 | 1.02 | 1.01 | 0.93 | 5.9e-17 / 6.4e-17 | 5.9e-17 / 6.4e-17 |
-| VRR_D_S_SAMECENTER | 63.9 ± 6.3 | 76.8 ± 12.8 | 64.6 ± 6.3 | 0.83 ± 0.16 | **0.99** ± 0.14 | 0.98 | 0.98 | 0.96 | 9.5e-17 / 2.0e-16 | 9.5e-17 / 2.0e-16 |
-| VRR_P_P_SAMECENTER | 73.5 ± 3.5 | 73.5 ± 5.4 | 73.6 ± 3.6 | 1.00 ± 0.09 | **1.00** ± 0.07 | 1.00 | 1.00 | 0.80 | 9.5e-17 / 2.0e-16 | 9.5e-17 / 2.0e-16 |
-| VRR_S_D_SAMECENTER | 61.5 ± 8.2 | 71.2 ± 7.0 | 60.4 ± 8.3 | 0.86 ± 0.14 | **1.02** ± 0.19 | 0.96 | 1.01 | 0.99 | 9.5e-17 / 2.0e-16 | 9.5e-17 / 2.0e-16 |
-| VRR_D_P_SAMECENTER | 108.1 ± 15.4 | 108.0 ± 13.4 | 120.0 ± 31.3 | 1.00 ± 0.19 | **0.90** ± 0.27 | 1.05 | 1.05 | 0.65 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
-| VRR_F_S_SAMECENTER | 125.2 ± 9.5 | 122.2 ± 7.8 | 127.3 ± 13.9 | 1.03 ± 0.10 | **0.98** ± 0.13 | 1.07 | 1.08 | 1.02 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
-| VRR_P_D_SAMECENTER | 102.6 ± 18.4 | 98.6 ± 13.9 | 102.4 ± 15.1 | 1.04 ± 0.24 | **1.00** ± 0.23 | 0.98 | 0.98 | 0.66 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
-| VRR_S_F_SAMECENTER | 121.3 ± 6.6 | 128.9 ± 25.0 | 118.4 ± 8.7 | 0.94 ± 0.19 | **1.02** ± 0.09 | 1.03 | 1.06 | 1.03 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
-| VRR_D_D_SAMECENTER | 214.0 ± 4.1 | 239.4 ± 27.2 | 239.0 ± 18.2 | 0.89 ± 0.10 | **0.90** ± 0.07 | 0.87 | 0.88 | 0.72 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
-| VRR_F_P_SAMECENTER | 176.9 ± 1.3 | 161.8 ± 5.1 | 155.3 ± 3.8 | 1.09 ± 0.04 | **1.14** ± 0.03 | 1.07 | 1.07 | 0.87 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
-| VRR_G_S_SAMECENTER | 106.8 ± 16.5 | 104.1 ± 7.5 | 96.9 ± 5.8 | 1.03 ± 0.17 | **1.10** ± 0.18 | 1.07 | 1.07 | 0.62 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
-| VRR_P_F_SAMECENTER | 166.2 ± 1.5 | 160.6 ± 2.6 | 160.9 ± 4.1 | 1.03 ± 0.02 | **1.03** ± 0.03 | 1.00 | 1.02 | 0.80 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
-| VRR_S_G_SAMECENTER | 103.0 ± 9.9 | 104.9 ± 3.4 | 94.4 ± 0.5 | 0.98 ± 0.10 | **1.09** ± 0.10 | 1.02 | 1.05 | 0.60 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
-| VRR_D_F_SAMECENTER | 984.4 ± 7.3 | 989.1 ± 13.8 | 962.1 ± 17.5 | 1.00 ± 0.02 | **1.02** ± 0.02 | 0.99 | 1.02 | 1.04 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
-| VRR_F_D_SAMECENTER | 979.9 ± 5.5 | 978.8 ± 14.4 | 963.4 ± 18.4 | 1.00 ± 0.02 | **1.02** ± 0.02 | 1.00 | 1.02 | 1.02 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
-| VRR_G_P_SAMECENTER | 398.5 ± 16.1 | 378.8 ± 7.4 | 371.0 ± 21.9 | 1.05 ± 0.05 | **1.07** ± 0.08 | 1.08 | 1.04 | 1.05 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
-| VRR_H_S_SAMECENTER | 205.4 ± 37.6 | 183.2 ± 19.1 | 201.4 ± 39.1 | 1.12 ± 0.24 | **1.02** ± 0.27 | 1.02 | 1.02 | 0.80 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
-| VRR_P_G_SAMECENTER | 405.4 ± 21.8 | 379.3 ± 2.0 | 374.8 ± 36.7 | 1.07 ± 0.06 | **1.08** ± 0.12 | 1.05 | 1.05 | 1.06 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
-| VRR_S_H_SAMECENTER | 203.0 ± 5.2 | 183.4 ± 14.9 | 185.3 ± 6.6 | 1.11 ± 0.09 | **1.10** ± 0.05 | 1.00 | 1.02 | 0.86 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
-| VRR_D_G_SAMECENTER | 2407.1 ± 147.8 | 2190.9 ± 95.7 | 2269.4 ± 8.6 | 1.10 ± 0.08 | **1.06** ± 0.07 | 1.05 | 1.08 | 1.06 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| VRR_F_F_SAMECENTER | 2642.4 ± 112.4 | 2673.1 ± 54.1 | 2781.8 ± 11.9 | 0.99 ± 0.05 | **0.95** ± 0.04 | 0.97 | 0.95 | 0.95 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| VRR_G_D_SAMECENTER | 2363.4 ± 241.2 | 2264.0 ± 201.3 | 2301.0 ± 4.7 | 1.04 ± 0.14 | **1.03** ± 0.10 | 1.01 | 1.03 | 1.02 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| VRR_H_P_SAMECENTER | 1242.8 ± 86.2 | 1191.4 ± 51.9 | 1134.0 ± 18.2 | 1.04 ± 0.09 | **1.10** ± 0.08 | 1.01 | 1.08 | 1.08 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| VRR_I_S_SAMECENTER | 380.5 ± 61.3 | 357.7 ± 87.8 | 367.3 ± 45.0 | 1.06 ± 0.31 | **1.04** ± 0.21 | 1.14 | 1.04 | 1.04 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| VRR_P_H_SAMECENTER | 1212.4 ± 68.8 | 1314.6 ± 147.8 | 1154.1 ± 12.3 | 0.92 ± 0.12 | **1.05** ± 0.06 | 0.95 | 1.06 | 1.05 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| VRR_S_I_SAMECENTER | 393.8 ± 15.8 | 354.2 ± 82.2 | 385.7 ± 45.4 | 1.11 ± 0.26 | **1.02** ± 0.13 | 1.24 | 1.04 | 1.02 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| VRR_D_H_SAMECENTER | 4380.6 ± 127.6 | 4503.1 ± 146.7 | 3991.2 ± 15.3 | 0.97 ± 0.04 | **1.10** ± 0.03 | 1.01 | 1.07 | 1.10 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
-| VRR_F_G_SAMECENTER | 5567.0 ± 75.8 | 5237.4 ± 63.0 | 5027.5 ± 93.5 | 1.06 ± 0.02 | **1.11** ± 0.03 | 1.07 | 1.11 | 1.10 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
-| VRR_G_F_SAMECENTER | 5495.4 ± 92.8 | 5493.3 ± 546.5 | 4893.0 ± 248.3 | 1.00 ± 0.10 | **1.12** ± 0.06 | 1.04 | 1.11 | 1.12 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
-| VRR_H_D_SAMECENTER | 4345.5 ± 42.8 | 4360.6 ± 142.1 | 3807.9 ± 268.5 | 1.00 ± 0.03 | **1.14** ± 0.08 | 1.03 | 1.16 | 1.14 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
-| VRR_I_P_SAMECENTER | 2410.8 ± 30.4 | 2542.1 ± 220.2 | 1823.6 ± 299.4 | 0.95 ± 0.08 | **1.32** ± 0.22 | 0.96 | 1.38 | 1.33 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
-| VRR_J_S_SAMECENTER | 958.5 ± 29.2 | 895.0 ± 22.4 | 824.3 ± 50.6 | 1.07 ± 0.04 | **1.16** ± 0.08 | 1.01 | 1.19 | 1.14 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
-| VRR_P_I_SAMECENTER | 2502.1 ± 128.0 | 2556.1 ± 234.0 | 1928.9 ± 90.6 | 0.98 ± 0.10 | **1.30** ± 0.09 | 0.99 | 1.25 | 1.29 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
-| VRR_S_J_SAMECENTER | 864.0 ± 96.7 | 763.1 ± 90.4 | 634.3 ± 96.9 | 1.13 ± 0.18 | **1.36** ± 0.26 | 0.94 | 1.22 | 1.33 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
-| VRR_D_I_SAMECENTER | 7221.2 ± 71.3 | 6647.3 ± 488.0 | 6473.6 ± 283.2 | 1.09 ± 0.08 | **1.12** ± 0.05 | 1.06 | 1.16 | 1.12 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
-| VRR_F_H_SAMECENTER | 8429.8 ± 182.4 | 8684.0 ± 964.1 | 9487.8 ± 133.8 | 0.97 ± 0.11 | **0.89** ± 0.02 | 1.02 | 0.90 | 0.89 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
-| VRR_G_G_SAMECENTER | 9067.7 ± 285.6 | 9163.0 ± 82.6 | 9028.3 ± 131.9 | 0.99 ± 0.03 | **1.00** ± 0.03 | 1.01 | 1.01 | 1.00 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
-| VRR_H_F_SAMECENTER | 8490.4 ± 191.3 | 8589.7 ± 329.4 | 8398.7 ± 101.9 | 0.99 ± 0.04 | **1.01** ± 0.03 | 0.99 | 1.05 | 1.01 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
-| VRR_I_D_SAMECENTER | 6728.8 ± 263.4 | 6548.6 ± 38.8 | 5935.9 ± 340.0 | 1.03 ± 0.04 | **1.13** ± 0.08 | 1.00 | 1.18 | 1.13 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
-| VRR_J_P_SAMECENTER | 4216.4 ± 165.6 | 4510.2 ± 408.4 | 3358.5 ± 79.1 | 0.93 ± 0.09 | **1.26** ± 0.06 | 1.00 | 1.25 | 1.25 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
-| VRR_K_S_SAMECENTER | 1814.7 ± 203.2 | 1936.4 ± 147.5 | 858.0 ± 120.6 | 0.94 ± 0.13 | **2.11** ± 0.38 | 1.43 | 2.11 | 2.12 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
-| VRR_P_J_SAMECENTER | 4642.7 ± 377.8 | 3998.6 ± 194.7 | 3289.7 ± 32.3 | 1.16 ± 0.11 | **1.41** ± 0.12 | 1.11 | 1.41 | 1.41 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
-| VRR_S_K_SAMECENTER | 1754.1 ± 211.3 | 1959.4 ± 47.2 | 821.9 ± 74.5 | 0.90 ± 0.11 | **2.13** ± 0.32 | 1.36 | 2.08 | 2.14 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
-| HRR_P_P | 184.5 ± 2.6 | 165.0 ± 2.5 | 123.7 ± 1.4 | 1.12 ± 0.02 | **1.49** ± 0.03 | 1.18 | 1.20 | 1.50 | 1.1e-16 / 9.3e-17 | 1.1e-16 / 9.3e-17 |
-| HRR_D_P | 336.5 ± 3.7 | 334.7 ± 4.9 | 240.4 ± 1.2 | 1.01 ± 0.02 | **1.40** ± 0.02 | 1.07 | 1.08 | 1.39 | 1.4e-16 / 1.9e-16 | 1.1e-16 / 1.9e-16 |
-| HRR_P_D | 321.2 ± 7.5 | 304.8 ± 9.4 | 244.7 ± 4.2 | 1.05 ± 0.04 | **1.31** ± 0.04 | 1.16 | 1.15 | 1.30 | 1.4e-16 / 5.6e-16 | 1.8e-16 / 4.8e-16 |
-| HRR_D_D | 1271.1 ± 92.8 | 831.2 ± 8.7 | 598.5 ± 4.3 | 1.53 ± 0.11 | **2.12** ± 0.16 | 1.66 | 1.50 | 2.16 | 2.2e-16 / 2.9e-16 | 2.0e-16 / 2.0e-16 |
-| HRR_F_P | 1055.3 ± 170.6 | 693.4 ± 4.3 | 523.0 ± 56.9 | 1.52 ± 0.25 | **2.02** ± 0.39 | 1.63 | 1.65 | 2.08 | 1.4e-16 / 2.7e-16 | 2.0e-16 / 1.8e-16 |
-| HRR_P_F | 1085.2 ± 81.0 | 662.2 ± 11.5 | 471.3 ± 5.4 | 1.64 ± 0.13 | **2.30** ± 0.17 | 1.76 | 1.76 | 2.31 | 2.2e-16 / 6.9e-16 | 2.1e-16 / 5.0e-16 |
-| HRR_D_F | 2798.4 ± 405.3 | 2308.7 ± 96.9 | 1583.9 ± 13.3 | 1.21 ± 0.18 | **1.77** ± 0.26 | 1.36 | 1.25 | 1.75 | 2.8e-16 / 2.6e-15 | 2.9e-16 / 4.1e-15 |
-| HRR_F_D | 2806.9 ± 169.5 | 2137.0 ± 100.0 | 1528.0 ± 83.9 | 1.31 ± 0.10 | **1.84** ± 0.15 | 1.43 | 1.34 | 1.82 | 1.7e-16 / 4.3e-16 | 3.8e-16 / 1.7e-16 |
-| HRR_G_P | 1963.4 ± 99.8 | 1362.8 ± 31.4 | 978.5 ± 40.7 | 1.44 ± 0.08 | **2.01** ± 0.13 | 1.63 | 1.40 | 2.02 | 1.4e-16 / 1.7e-16 | 3.0e-16 / 1.7e-16 |
-| HRR_P_G | 1840.9 ± 75.0 | 1401.3 ± 11.8 | 969.1 ± 18.0 | 1.31 ± 0.05 | **1.90** ± 0.09 | 1.49 | 1.37 | 1.90 | 3.1e-16 / 6.7e-16 | 2.2e-16 / 7.3e-16 |
-| HRR_D_G | 5004.6 ± 619.2 | 4482.8 ± 63.6 | 2980.8 ± 147.6 | 1.12 ± 0.14 | **1.68** ± 0.22 | 1.20 | 1.27 | 1.70 | 1.4e-16 / 2.6e-15 | 1.6e-16 / 2.5e-15 |
-| HRR_F_F | 6370.5 ± 121.4 | 5629.7 ± 198.1 | 4179.0 ± 59.5 | 1.13 ± 0.05 | **1.52** ± 0.04 | 1.04 | 1.14 | 1.55 | 1.9e-16 / 7.1e-16 | 1.9e-16 / 3.3e-16 |
-| HRR_G_D | 5460.1 ± 5.3 | 4813.5 ± 1.5 | 2726.2 ± 104.7 | 1.13 ± 0.00 | **2.00** ± 0.08 | 1.27 | 1.37 | 1.98 | 1.9e-16 / 3.3e-16 | 1.4e-16 / 2.6e-16 |
-| HRR_H_P | 3336.6 ± 178.4 | 2819.8 ± 80.9 | 1871.5 ± 7.3 | 1.18 ± 0.07 | **1.78** ± 0.10 | 1.43 | 1.46 | 1.78 | 2.3e-16 / 2.5e-16 | 2.2e-16 / 1.7e-16 |
-| HRR_P_H | 3717.3 ± 5.2 | 2957.4 ± 188.1 | 1853.7 ± 109.4 | 1.26 ± 0.08 | **2.01** ± 0.12 | 1.55 | 1.57 | 2.02 | 1.8e-16 / 8.7e-16 | 1.7e-16 / 4.8e-16 |
-| HRR_D_H | 8219.4 ± 1080.7 | 7986.1 ± 11.9 | 4717.7 ± 54.8 | 1.03 ± 0.14 | **1.74** ± 0.23 | 1.22 | 1.39 | 1.74 | 2.5e-16 / 2.7e-15 | 2.6e-16 / 1.6e-15 |
-| HRR_F_G | 10580.8 ± 202.7 | 9233.8 ± 256.7 | 5822.0 ± 45.3 | 1.15 ± 0.04 | **1.82** ± 0.04 | 1.21 | 1.39 | 1.79 | 2.5e-16 / 1.1e-14 | 3.3e-16 / 8.7e-15 |
-| HRR_G_F | 10404.3 ± 580.5 | 9738.3 ± 138.4 | 7274.4 ± 0.6 | 1.07 ± 0.06 | **1.43** ± 0.08 | 1.00 | 1.10 | 1.44 | 3.3e-16 / 5.4e-16 | 3.7e-16 / 4.6e-16 |
-| HRR_H_D | 9313.3 ± 108.8 | 8224.1 ± 352.4 | 5093.7 ± 172.3 | 1.13 ± 0.05 | **1.83** ± 0.07 | 1.28 | 1.44 | 1.83 | 2.5e-16 / 3.6e-16 | 2.9e-16 / 2.6e-16 |
-| HRR_I_P | 5349.3 ± 102.5 | 4838.2 ± 158.7 | 3151.4 ± 182.0 | 1.11 ± 0.04 | **1.70** ± 0.10 | 1.34 | 1.49 | 1.73 | 2.2e-16 / 2.8e-16 | 1.9e-16 / 1.9e-16 |
-| HRR_P_I | 5960.7 ± 278.5 | 5527.8 ± 108.9 | 2992.6 ± 109.7 | 1.08 ± 0.05 | **1.99** ± 0.12 | 1.38 | 1.48 | 1.97 | 2.0e-16 / 8.2e-16 | 2.0e-16 / 4.6e-16 |
-| HRR_D_I | 13000.7 ± 337.5 | 11969.1 ± 533.4 | 6958.4 ± 53.0 | 1.09 ± 0.06 | **1.87** ± 0.05 | 1.21 | 1.35 | 1.85 | 3.0e-16 / 4.6e-15 | 2.0e-16 / 1.7e-15 |
-| HRR_F_H | 15690.2 ± 970.7 | 14439.9 ± 722.9 | 10283.7 ± 146.2 | 1.09 ± 0.09 | **1.53** ± 0.10 | 0.95 | 1.19 | 1.51 | 2.9e-16 / 1.5e-14 | 2.4e-16 / 5.4e-15 |
-| HRR_G_G | 16349.2 ± 911.9 | 14446.6 ± 268.0 | 11962.1 ± 12.3 | 1.13 ± 0.07 | **1.37** ± 0.08 | 0.93 | 1.09 | 1.39 | 2.0e-16 / 9.4e-16 | 1.9e-16 / 7.7e-16 |
-| HRR_H_F | 17460.3 ± 1285.6 | 15808.9 ± 630.1 | 10995.6 ± 546.9 | 1.10 ± 0.09 | **1.59** ± 0.14 | 1.06 | 1.18 | 1.59 | 2.3e-16 / 4.7e-16 | 2.4e-16 / 3.7e-16 |
-| HRR_I_D | 13285.6 ± 475.6 | 12689.1 ± 419.5 | 7214.9 ± 126.6 | 1.05 ± 0.05 | **1.84** ± 0.07 | 1.19 | 1.35 | 1.78 | 2.4e-16 / 3.1e-16 | 2.4e-16 / 2.3e-16 |
-| HRR_J_P | 8598.3 ± 564.7 | 7950.5 ± 861.1 | 4727.0 ± 80.0 | 1.08 ± 0.14 | **1.82** ± 0.12 | 1.42 | 1.58 | 1.81 | 2.8e-16 / 2.8e-16 | 2.8e-16 / 2.8e-16 |
-| HRR_P_J | 9365.8 ± 233.4 | 8442.0 ± 137.9 | 4627.2 ± 120.7 | 1.11 ± 0.03 | **2.02** ± 0.07 | 1.38 | 1.46 | 2.07 | 4.0e-16 / 7.6e-16 | 2.3e-16 / 4.8e-16 |
-| HRR_P_P_SAMECENTER | 106.5 ± 4.6 | 106.8 ± 2.0 | 107.9 ± 1.3 | 1.00 ± 0.05 | **0.99** ± 0.04 | 1.00 | 1.01 | 0.99 | 9.5e-17 / 2.0e-16 | 9.5e-17 / 2.0e-16 |
-| HRR_D_P_SAMECENTER | 279.4 ± 18.5 | 255.9 ± 11.1 | 175.0 ± 11.1 | 1.09 ± 0.09 | **1.60** ± 0.15 | 1.17 | 1.14 | 1.62 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
-| HRR_P_D_SAMECENTER | 279.5 ± 24.9 | 272.5 ± 29.8 | 171.7 ± 3.8 | 1.03 ± 0.14 | **1.63** ± 0.15 | 1.11 | 1.12 | 1.66 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
-| HRR_D_D_SAMECENTER | 485.9 ± 52.6 | 488.4 ± 36.4 | 364.6 ± 29.1 | 1.00 ± 0.13 | **1.33** ± 0.18 | 1.11 | 1.14 | 1.36 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
-| HRR_F_P_SAMECENTER | 408.2 ± 16.9 | 410.9 ± 17.1 | 280.7 ± 7.1 | 0.99 ± 0.06 | **1.45** ± 0.07 | 1.01 | 1.01 | 1.44 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
-| HRR_P_F_SAMECENTER | 414.4 ± 46.8 | 400.2 ± 18.9 | 288.9 ± 18.9 | 1.04 ± 0.13 | **1.43** ± 0.19 | 1.05 | 1.05 | 1.40 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
-| HRR_D_F_SAMECENTER | 1181.7 ± 29.0 | 1165.5 ± 1.3 | 1102.8 ± 8.2 | 1.01 ± 0.02 | **1.07** ± 0.03 | 1.04 | 1.03 | 1.06 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
-| HRR_F_D_SAMECENTER | 1191.5 ± 36.3 | 1142.8 ± 16.0 | 1096.8 ± 6.8 | 1.04 ± 0.03 | **1.09** ± 0.03 | 1.05 | 1.05 | 1.08 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
-| HRR_G_P_SAMECENTER | 725.1 ± 50.7 | 689.7 ± 15.6 | 620.7 ± 65.9 | 1.05 ± 0.08 | **1.17** ± 0.15 | 1.04 | 1.04 | 1.17 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
-| HRR_P_G_SAMECENTER | 707.7 ± 22.5 | 685.4 ± 4.0 | 673.3 ± 88.0 | 1.03 ± 0.03 | **1.05** ± 0.14 | 1.04 | 1.04 | 1.06 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
-| HRR_D_G_SAMECENTER | 2514.2 ± 41.5 | 2446.1 ± 20.5 | 2425.9 ± 162.5 | 1.03 ± 0.02 | **1.04** ± 0.07 | 1.00 | 0.99 | 1.04 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| HRR_F_F_SAMECENTER | 2870.7 ± 35.6 | 2891.4 ± 62.9 | 2710.5 ± 108.9 | 0.99 ± 0.02 | **1.06** ± 0.04 | 1.00 | 0.99 | 1.06 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| HRR_G_D_SAMECENTER | 2465.5 ± 61.2 | 2485.5 ± 54.1 | 2314.1 ± 92.2 | 0.99 ± 0.03 | **1.07** ± 0.05 | 1.00 | 0.98 | 1.05 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| HRR_H_P_SAMECENTER | 1556.4 ± 28.9 | 1499.6 ± 27.6 | 1374.2 ± 10.9 | 1.04 ± 0.03 | **1.13** ± 0.02 | 1.06 | 0.97 | 1.13 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| HRR_P_H_SAMECENTER | 1587.1 ± 56.0 | 1535.4 ± 68.8 | 1453.2 ± 103.5 | 1.03 ± 0.06 | **1.09** ± 0.09 | 1.03 | 0.97 | 1.09 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
-| HRR_D_H_SAMECENTER | 4600.0 ± 107.4 | 4640.7 ± 30.1 | 4015.0 ± 187.5 | 0.99 ± 0.02 | **1.15** ± 0.06 | 1.00 | 1.07 | 1.15 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
-| HRR_F_G_SAMECENTER | 5624.9 ± 240.5 | 5643.5 ± 96.2 | 5011.7 ± 50.6 | 1.00 ± 0.05 | **1.12** ± 0.05 | 1.02 | 1.05 | 1.13 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
-| HRR_G_F_SAMECENTER | 5577.3 ± 147.6 | 5454.6 ± 165.5 | 5047.9 ± 206.5 | 1.02 ± 0.04 | **1.10** ± 0.05 | 1.03 | 1.06 | 1.10 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
-| HRR_H_D_SAMECENTER | 4613.7 ± 77.4 | 4578.1 ± 46.7 | 4048.0 ± 164.9 | 1.01 ± 0.02 | **1.14** ± 0.05 | 1.02 | 1.06 | 1.13 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
-| HRR_I_P_SAMECENTER | 2793.9 ± 40.5 | 2837.0 ± 35.5 | 2394.4 ± 139.7 | 0.98 ± 0.02 | **1.17** ± 0.07 | 1.05 | 1.07 | 1.16 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
-| HRR_P_I_SAMECENTER | 2851.7 ± 76.5 | 2906.7 ± 85.6 | 2338.3 ± 62.5 | 0.98 ± 0.04 | **1.22** ± 0.05 | 1.07 | 1.14 | 1.22 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
-| HRR_D_I_SAMECENTER | 7183.9 ± 310.3 | 7488.6 ± 235.0 | 5879.6 ± 51.8 | 0.96 ± 0.05 | **1.22** ± 0.05 | 1.08 | 1.16 | 1.23 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
-| HRR_F_H_SAMECENTER | 9140.1 ± 347.5 | 9245.5 ± 214.8 | 8050.3 ± 337.4 | 0.99 ± 0.04 | **1.14** ± 0.06 | 1.09 | 1.14 | 1.13 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
-| HRR_G_G_SAMECENTER | 9870.8 ± 300.8 | 9956.1 ± 99.0 | 8549.5 ± 228.2 | 0.99 ± 0.03 | **1.15** ± 0.05 | 1.08 | 1.14 | 1.15 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
-| HRR_H_F_SAMECENTER | 9094.3 ± 259.6 | 9332.4 ± 68.2 | 7839.3 ± 253.8 | 0.97 ± 0.03 | **1.16** ± 0.05 | 1.07 | 1.14 | 1.16 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
-| HRR_I_D_SAMECENTER | 7475.5 ± 48.8 | 7344.9 ± 92.7 | 6052.8 ± 219.5 | 1.02 ± 0.01 | **1.24** ± 0.05 | 1.12 | 1.22 | 1.23 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
-| HRR_J_P_SAMECENTER | 4577.3 ± 28.3 | 4950.6 ± 21.5 | 3531.7 ± 214.7 | 0.92 ± 0.01 | **1.30** ± 0.08 | 1.08 | 1.26 | 1.29 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
-| HRR_P_J_SAMECENTER | 4863.8 ± 172.8 | 5100.3 ± 143.1 | 3502.1 ± 148.9 | 0.95 ± 0.04 | **1.39** ± 0.08 | 1.21 | 1.33 | 1.40 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
+| VRR_P_S | 48.1 ± 3.6 | 47.3 ± 3.7 | 45.7 ± 3.0 | 1.02 ± 0.11 | **1.05** ± 0.11 | 1.04 | 1.05 | 1.02 | 1.2e-16 / 7.7e-17 | 1.2e-16 / 7.7e-17 |
+| VRR_S_P | 47.9 ± 3.4 | 47.5 ± 3.8 | 47.2 ± 3.6 | 1.01 ± 0.11 | **1.02** ± 0.11 | 1.05 | 1.05 | 1.01 | 9.6e-17 / 1.4e-16 | 9.6e-17 / 1.4e-16 |
+| VRR_D_S | 65.8 ± 6.6 | 66.9 ± 5.8 | 63.9 ± 6.3 | 0.98 ± 0.13 | **1.03** ± 0.15 | 0.99 | 0.98 | 0.82 | 9.6e-17 / 1.3e-16 | 9.6e-17 / 1.3e-16 |
+| VRR_P_P | 95.7 ± 2.1 | 76.3 ± 5.4 | 78.1 ± 6.9 | 1.26 ± 0.09 | **1.23** ± 0.11 | 1.18 | 1.23 | 0.85 | 1.1e-16 / 2.0e-16 | 1.1e-16 / 2.0e-16 |
+| VRR_S_D | 67.7 ± 5.9 | 67.3 ± 6.7 | 66.3 ± 5.8 | 1.01 ± 0.13 | **1.02** ± 0.13 | 1.02 | 0.95 | 0.93 | 1.9e-16 / 2.4e-16 | 1.9e-16 / 2.4e-16 |
+| VRR_D_P | 404.2 ± 133.6 | 190.7 ± 5.3 | 178.4 ± 6.8 | 2.12 ± 0.70 | **2.27** ± 0.75 | 2.30 | 2.29 | 2.20 | 1.1e-16 / 1.9e-16 | 1.1e-16 / 1.9e-16 |
+| VRR_F_S | 145.0 ± 5.8 | 149.5 ± 8.1 | 127.1 ± 6.2 | 0.97 ± 0.07 | **1.14** ± 0.07 | 1.04 | 1.12 | 1.12 | 1.2e-16 / 1.8e-16 | 1.2e-16 / 1.8e-16 |
+| VRR_P_D | 312.2 ± 50.3 | 194.6 ± 6.9 | 192.2 ± 5.9 | 1.60 ± 0.26 | **1.62** ± 0.27 | 1.63 | 1.62 | 1.57 | 1.4e-16 / 2.3e-16 | 1.4e-16 / 2.3e-16 |
+| VRR_S_F | 142.3 ± 1.1 | 146.2 ± 1.1 | 124.2 ± 1.4 | 0.97 ± 0.01 | **1.15** ± 0.02 | 1.13 | 1.13 | 1.09 | 1.1e-16 / 3.1e-16 | 1.2e-16 / 2.9e-16 |
+| VRR_D_D | 1397.0 ± 149.4 | 615.4 ± 33.4 | 441.7 ± 28.0 | 2.27 ± 0.27 | **3.16** ± 0.39 | 2.42 | 3.06 | 3.17 | 2.1e-16 / 3.3e-16 | 2.0e-16 / 2.9e-16 |
+| VRR_F_P | 1233.8 ± 58.0 | 412.8 ± 4.8 | 342.5 ± 1.7 | 2.99 ± 0.14 | **3.60** ± 0.17 | 3.32 | 3.60 | 3.62 | 1.8e-16 / 2.2e-16 | 1.2e-16 / 2.2e-16 |
+| VRR_G_S | 322.8 ± 2.4 | 304.2 ± 1.1 | 254.6 ± 3.1 | 1.06 ± 0.01 | **1.27** ± 0.02 | 1.26 | 1.27 | 1.28 | 1.0e-16 / 2.4e-16 | 1.4e-16 / 2.4e-16 |
+| VRR_P_F | 962.0 ± 145.5 | 416.8 ± 21.8 | 411.0 ± 48.3 | 2.31 ± 0.37 | **2.34** ± 0.45 | 2.36 | 2.40 | 2.33 | 1.4e-16 / 5.1e-16 | 1.8e-16 / 3.8e-16 |
+| VRR_S_G | 360.1 ± 23.0 | 319.7 ± 11.1 | 261.2 ± 14.5 | 1.13 ± 0.08 | **1.38** ± 0.12 | 1.38 | 1.38 | 1.37 | 1.4e-16 / 4.6e-16 | 1.4e-16 / 3.7e-16 |
+| VRR_D_F | 3258.9 ± 126.2 | 2238.9 ± 87.2 | 1954.3 ± 791.0 | 1.46 ± 0.08 | **1.67** ± 0.68 | 1.62 | 2.16 | 2.01 | 2.8e-16 / 4.4e-16 | 5.1e-16 / 4.5e-16 |
+| VRR_F_D | 3568.3 ± 382.4 | 1919.2 ± 28.0 | 1184.7 ± 60.3 | 1.86 ± 0.20 | **3.01** ± 0.36 | 2.13 | 3.02 | 2.99 | 1.7e-16 / 2.8e-16 | 3.8e-16 / 1.7e-16 |
+| VRR_G_P | 2458.2 ± 75.7 | 1017.2 ± 64.0 | 653.3 ± 25.3 | 2.42 ± 0.17 | **3.76** ± 0.19 | 2.86 | 3.74 | 3.78 | 1.4e-16 / 2.0e-16 | 3.0e-16 / 1.7e-16 |
+| VRR_H_S | 689.0 ± 55.4 | 601.4 ± 5.2 | 477.8 ± 3.1 | 1.15 ± 0.09 | **1.44** ± 0.12 | 1.45 | 1.46 | 1.47 | 1.0e-16 / 1.8e-16 | 1.8e-16 / 1.8e-16 |
+| VRR_P_G | 1921.6 ± 255.4 | 1013.9 ± 48.5 | 925.7 ± 87.0 | 1.90 ± 0.27 | **2.08** ± 0.34 | 1.99 | 2.00 | 2.03 | 3.1e-16 / 4.8e-16 | 2.2e-16 / 4.4e-16 |
+| VRR_S_H | 678.5 ± 47.9 | 599.4 ± 9.1 | 476.5 ± 4.6 | 1.13 ± 0.08 | **1.42** ± 0.10 | 1.42 | 1.41 | 1.41 | 2.9e-16 / 4.0e-16 | 1.7e-16 / 4.0e-16 |
+| VRR_D_G | 6206.5 ± 140.4 | 4382.0 ± 181.4 | 3300.7 ± 36.3 | 1.42 ± 0.07 | **1.88** ± 0.05 | 1.55 | 2.11 | 1.87 | 1.9e-16 / 5.4e-16 | 1.4e-16 / 7.3e-16 |
+| VRR_F_F | 7803.7 ± 261.0 | 5151.7 ± 68.5 | 2769.7 ± 161.6 | 1.51 ± 0.05 | **2.82** ± 0.19 | 1.77 | 2.89 | 2.83 | 1.2e-16 / 3.5e-16 | 1.9e-16 / 3.3e-16 |
+| VRR_G_D | 6781.9 ± 506.9 | 3585.3 ± 65.3 | 2080.9 ± 123.6 | 1.89 ± 0.15 | **3.26** ± 0.31 | 1.94 | 3.12 | 3.27 | 1.4e-16 / 3.8e-16 | 1.6e-16 / 2.6e-16 |
+| VRR_H_P | 4597.8 ± 171.3 | 2251.4 ± 67.5 | 1198.6 ± 128.1 | 2.04 ± 0.10 | **3.84** ± 0.43 | 2.51 | 3.93 | 3.80 | 1.6e-16 / 2.0e-16 | 2.2e-16 / 1.7e-16 |
+| VRR_I_S | 1201.8 ± 136.3 | 1057.5 ± 39.8 | 758.4 ± 23.7 | 1.14 ± 0.14 | **1.58** ± 0.19 | 1.53 | 1.60 | 1.60 | 2.9e-16 / 1.7e-16 | 1.9e-16 / 3.1e-16 |
+| VRR_P_H | 3304.5 ± 356.0 | 2049.3 ± 66.1 | 1636.3 ± 63.3 | 1.61 ± 0.18 | **2.02** ± 0.23 | 1.67 | 2.06 | 2.01 | 1.3e-16 / 4.7e-16 | 1.2e-16 / 4.7e-16 |
+| VRR_S_I | 1248.5 ± 65.0 | 1067.1 ± 22.4 | 759.1 ± 26.9 | 1.17 ± 0.07 | **1.64** ± 0.10 | 1.64 | 1.65 | 1.62 | 1.2e-16 / 4.9e-16 | 1.4e-16 / 4.9e-16 |
+| VRR_D_H | 11469.3 ± 71.9 | 7403.1 ± 620.9 | 5051.4 ± 511.3 | 1.55 ± 0.13 | **2.27** ± 0.23 | 1.67 | 2.19 | 2.28 | 2.7e-16 / 5.3e-16 | 2.6e-16 / 5.3e-16 |
+| VRR_F_G | 15182.2 ± 72.0 | 12012.5 ± 289.7 | 4991.8 ± 95.6 | 1.26 ± 0.03 | **3.04** ± 0.06 | 1.85 | 3.05 | 3.04 | 2.4e-16 / 5.5e-16 | 4.9e-16 / 8.0e-16 |
+| VRR_G_F | 17260.6 ± 136.7 | 9288.3 ± 116.3 | 3945.9 ± 292.3 | 1.86 ± 0.03 | **4.37** ± 0.33 | 2.14 | 4.06 | 4.28 | 3.1e-16 / 3.5e-16 | 3.5e-16 / 5.1e-16 |
+| VRR_H_D | 15905.6 ± 187.6 | 6133.8 ± 320.9 | 3111.2 ± 97.0 | 2.59 ± 0.14 | **5.11** ± 0.17 | 2.79 | 5.04 | 5.11 | 2.0e-16 / 3.3e-16 | 2.8e-16 / 2.2e-16 |
+| VRR_I_P | 9846.3 ± 41.3 | 3684.6 ± 172.1 | 1902.1 ± 88.0 | 2.67 ± 0.13 | **5.18** ± 0.24 | 2.94 | 4.84 | 5.11 | 2.3e-16 / 2.9e-16 | 2.3e-16 / 1.9e-16 |
+| VRR_J_S | 2041.9 ± 81.6 | 1861.7 ± 68.7 | 1184.9 ± 9.4 | 1.10 ± 0.06 | **1.72** ± 0.07 | 1.54 | 1.72 | 1.72 | 1.5e-16 / 3.4e-16 | 1.4e-16 / 2.5e-16 |
+| VRR_P_I | 5619.4 ± 284.0 | 3904.3 ± 194.7 | 2523.5 ± 176.8 | 1.44 ± 0.10 | **2.23** ± 0.19 | 1.57 | 2.12 | 2.20 | 2.9e-16 / 5.6e-16 | 1.7e-16 / 4.6e-16 |
+| VRR_S_J | 2098.4 ± 84.4 | 1909.2 ± 72.6 | 1179.2 ± 25.9 | 1.10 ± 0.06 | **1.78** ± 0.08 | 1.58 | 1.78 | 1.77 | 1.6e-16 / 5.2e-16 | 1.5e-16 / 5.2e-16 |
+| VRR_D_I | 18720.2 ± 227.6 | 11375.9 ± 227.6 | 7404.6 ± 402.8 | 1.65 ± 0.04 | **2.53** ± 0.14 | 1.75 | 2.54 | 2.50 | 3.0e-16 / 6.0e-16 | 1.3e-16 / 4.6e-16 |
+| VRR_F_H | 26640.9 ± 147.0 | 19180.4 ± 397.6 | 8796.2 ± 1067.0 | 1.39 ± 0.03 | **3.03** ± 0.37 | 1.88 | 3.05 | 3.02 | 2.9e-16 / 5.4e-16 | 2.1e-16 / 1.5e-15 |
+| VRR_G_G | 32145.8 ± 220.6 | 20979.8 ± 426.9 | 6996.5 ± 219.4 | 1.53 ± 0.03 | **4.59** ± 0.15 | 2.30 | 4.33 | 4.51 | 2.0e-16 / 4.4e-16 | 2.3e-16 / 9.4e-16 |
+| VRR_H_F | 34034.3 ± 153.6 | 15235.5 ± 392.7 | 6161.3 ± 317.3 | 2.23 ± 0.06 | **5.52** ± 0.29 | 2.87 | 5.67 | 5.46 | 2.1e-16 / 3.3e-16 | 2.4e-16 / 3.7e-16 |
+| VRR_I_D | 28657.0 ± 267.1 | 9206.2 ± 618.9 | 4486.9 ± 128.2 | 3.11 ± 0.21 | **6.39** ± 0.19 | 3.17 | 6.26 | 6.26 | 2.1e-16 / 4.3e-16 | 2.4e-16 / 2.3e-16 |
+| VRR_J_P | 15584.7 ± 220.7 | 5523.1 ± 164.1 | 2867.5 ± 133.3 | 2.82 ± 0.09 | **5.43** ± 0.26 | 3.18 | 5.07 | 5.37 | 1.7e-16 / 3.3e-16 | 2.5e-16 / 2.8e-16 |
+| VRR_K_S | 3705.2 ± 211.1 | 3150.0 ± 94.6 | 1716.5 ± 33.8 | 1.18 ± 0.08 | **2.16** ± 0.13 | 1.85 | 2.18 | 2.11 | 1.8e-16 / 2.4e-16 | 2.4e-16 / 2.4e-16 |
+| VRR_P_J | 10189.3 ± 37.3 | 5940.6 ± 137.7 | 3748.5 ± 123.5 | 1.72 ± 0.04 | **2.72** ± 0.09 | 1.86 | 2.77 | 2.71 | 2.0e-16 / 6.5e-16 | 2.0e-16 / 4.2e-16 |
+| VRR_S_K | 3477.0 ± 90.8 | 3015.4 ± 109.9 | 1696.7 ± 18.6 | 1.15 ± 0.05 | **2.05** ± 0.06 | 1.80 | 2.02 | 2.00 | 3.2e-16 / 5.7e-16 | 2.5e-16 / 5.4e-16 |
+| VRR_P_S_SAMECENTER | 45.2 ± 5.2 | 43.7 ± 4.4 | 43.6 ± 3.6 | 1.03 ± 0.16 | **1.04** ± 0.15 | 1.04 | 1.04 | 1.04 | 5.9e-17 / 6.4e-17 | 5.9e-17 / 6.4e-17 |
+| VRR_S_P_SAMECENTER | 43.7 ± 3.1 | 43.4 ± 3.3 | 45.5 ± 0.8 | 1.01 ± 0.11 | **0.96** ± 0.07 | 0.99 | 1.00 | 0.96 | 5.9e-17 / 6.4e-17 | 5.9e-17 / 6.4e-17 |
+| VRR_D_S_SAMECENTER | 67.1 ± 4.9 | 72.9 ± 6.3 | 66.6 ± 5.2 | 0.92 ± 0.10 | **1.01** ± 0.11 | 1.01 | 1.00 | 0.95 | 9.5e-17 / 2.0e-16 | 9.5e-17 / 2.0e-16 |
+| VRR_P_P_SAMECENTER | 75.5 ± 3.6 | 76.0 ± 2.9 | 77.3 ± 3.9 | 0.99 ± 0.06 | **0.98** ± 0.07 | 0.96 | 0.99 | 0.81 | 9.5e-17 / 2.0e-16 | 9.5e-17 / 2.0e-16 |
+| VRR_S_D_SAMECENTER | 65.1 ± 5.6 | 70.3 ± 6.2 | 66.2 ± 7.6 | 0.93 ± 0.11 | **0.98** ± 0.14 | 1.01 | 0.93 | 0.96 | 9.5e-17 / 2.0e-16 | 9.5e-17 / 2.0e-16 |
+| VRR_D_P_SAMECENTER | 101.8 ± 10.6 | 106.7 ± 10.3 | 103.7 ± 9.9 | 0.95 ± 0.14 | **0.98** ± 0.14 | 1.01 | 1.00 | 0.67 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
+| VRR_F_S_SAMECENTER | 119.3 ± 5.6 | 119.8 ± 8.3 | 121.8 ± 11.4 | 1.00 ± 0.08 | **0.98** ± 0.10 | 1.05 | 1.04 | 0.99 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
+| VRR_P_D_SAMECENTER | 99.8 ± 11.9 | 111.1 ± 35.5 | 106.5 ± 19.9 | 0.90 ± 0.31 | **0.94** ± 0.21 | 1.02 | 1.03 | 0.62 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
+| VRR_S_F_SAMECENTER | 123.0 ± 10.0 | 123.7 ± 10.5 | 127.5 ± 16.9 | 0.99 ± 0.12 | **0.96** ± 0.15 | 1.06 | 0.93 | 0.93 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
+| VRR_D_D_SAMECENTER | 209.2 ± 7.4 | 206.8 ± 11.0 | 214.1 ± 4.7 | 1.01 ± 0.06 | **0.98** ± 0.04 | 0.96 | 0.99 | 0.92 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
+| VRR_F_P_SAMECENTER | 168.0 ± 9.6 | 166.7 ± 10.6 | 164.0 ± 10.5 | 1.01 ± 0.09 | **1.02** ± 0.09 | 0.98 | 0.98 | 0.70 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
+| VRR_G_S_SAMECENTER | 102.2 ± 4.0 | 107.2 ± 11.2 | 96.4 ± 2.3 | 0.95 ± 0.11 | **1.06** ± 0.05 | 1.00 | 1.01 | 0.61 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
+| VRR_P_F_SAMECENTER | 168.8 ± 10.3 | 168.6 ± 9.5 | 164.1 ± 11.2 | 1.00 ± 0.08 | **1.03** ± 0.09 | 0.98 | 0.97 | 0.79 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
+| VRR_S_G_SAMECENTER | 101.8 ± 2.8 | 109.4 ± 16.9 | 102.9 ± 17.4 | 0.93 ± 0.15 | **0.99** ± 0.17 | 0.98 | 0.99 | 0.60 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
+| VRR_D_F_SAMECENTER | 978.1 ± 9.8 | 979.8 ± 15.5 | 951.8 ± 24.6 | 1.00 ± 0.02 | **1.03** ± 0.03 | 1.00 | 1.02 | 1.03 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
+| VRR_F_D_SAMECENTER | 987.2 ± 2.3 | 989.7 ± 7.7 | 972.4 ± 16.2 | 1.00 ± 0.01 | **1.02** ± 0.02 | 1.00 | 1.02 | 1.01 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
+| VRR_G_P_SAMECENTER | 395.0 ± 20.8 | 377.1 ± 7.4 | 382.2 ± 32.3 | 1.05 ± 0.06 | **1.03** ± 0.10 | 1.08 | 1.03 | 1.02 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
+| VRR_H_S_SAMECENTER | 208.0 ± 15.9 | 184.2 ± 7.2 | 201.4 ± 21.9 | 1.13 ± 0.10 | **1.03** ± 0.14 | 1.02 | 1.00 | 0.82 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
+| VRR_P_G_SAMECENTER | 414.5 ± 30.2 | 416.3 ± 58.8 | 396.5 ± 40.4 | 1.00 ± 0.16 | **1.05** ± 0.13 | 1.01 | 1.04 | 1.01 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
+| VRR_S_H_SAMECENTER | 196.3 ± 22.7 | 172.8 ± 9.3 | 187.3 ± 18.7 | 1.14 ± 0.15 | **1.05** ± 0.16 | 1.01 | 0.99 | 0.81 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
+| VRR_D_G_SAMECENTER | 2212.7 ± 190.7 | 2216.8 ± 168.8 | 2291.9 ± 32.3 | 1.00 ± 0.11 | **0.97** ± 0.08 | 0.98 | 0.98 | 0.97 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| VRR_F_F_SAMECENTER | 2759.4 ± 43.4 | 2720.0 ± 83.9 | 2792.7 ± 28.1 | 1.01 ± 0.04 | **0.99** ± 0.02 | 1.03 | 1.00 | 0.98 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| VRR_G_D_SAMECENTER | 2283.7 ± 177.5 | 2316.3 ± 186.9 | 2307.2 ± 27.7 | 0.99 ± 0.11 | **0.99** ± 0.08 | 1.06 | 1.01 | 0.99 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| VRR_H_P_SAMECENTER | 1400.9 ± 155.2 | 1260.6 ± 191.4 | 1139.3 ± 5.2 | 1.11 ± 0.21 | **1.23** ± 0.14 | 1.05 | 1.23 | 1.23 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| VRR_I_S_SAMECENTER | 396.2 ± 52.9 | 373.2 ± 74.9 | 397.3 ± 52.7 | 1.06 ± 0.26 | **1.00** ± 0.19 | 1.22 | 1.03 | 0.99 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| VRR_P_H_SAMECENTER | 1207.8 ± 66.0 | 1227.0 ± 79.1 | 1161.3 ± 8.7 | 0.98 ± 0.08 | **1.04** ± 0.06 | 1.01 | 1.05 | 1.02 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| VRR_S_I_SAMECENTER | 373.0 ± 66.2 | 386.6 ± 84.8 | 384.9 ± 62.9 | 0.96 ± 0.27 | **0.97** ± 0.23 | 1.16 | 0.99 | 0.98 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| VRR_D_H_SAMECENTER | 4294.7 ± 213.0 | 4392.8 ± 437.9 | 4150.1 ± 176.1 | 0.98 ± 0.11 | **1.03** ± 0.07 | 1.00 | 1.05 | 1.02 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
+| VRR_F_G_SAMECENTER | 5476.9 ± 80.2 | 5200.7 ± 209.8 | 4829.8 ± 409.4 | 1.05 ± 0.05 | **1.13** ± 0.10 | 1.06 | 1.12 | 1.11 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
+| VRR_G_F_SAMECENTER | 5466.2 ± 125.9 | 5339.2 ± 129.5 | 4786.0 ± 196.1 | 1.02 ± 0.03 | **1.14** ± 0.05 | 1.02 | 1.14 | 1.14 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
+| VRR_H_D_SAMECENTER | 4241.3 ± 195.3 | 4254.5 ± 65.4 | 3712.8 ± 179.1 | 1.00 ± 0.05 | **1.14** ± 0.08 | 1.01 | 1.12 | 1.14 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
+| VRR_I_P_SAMECENTER | 2550.2 ± 127.2 | 2499.4 ± 130.8 | 1803.0 ± 131.1 | 1.02 ± 0.07 | **1.41** ± 0.12 | 1.02 | 1.40 | 1.37 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
+| VRR_J_S_SAMECENTER | 846.2 ± 165.0 | 819.4 ± 144.3 | 715.2 ± 179.2 | 1.03 ± 0.27 | **1.18** ± 0.38 | 0.93 | 1.14 | 1.17 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
+| VRR_P_I_SAMECENTER | 2469.3 ± 104.8 | 2590.8 ± 207.3 | 2032.0 ± 196.7 | 0.95 ± 0.09 | **1.22** ± 0.13 | 0.99 | 1.27 | 1.18 | 1.8e-16 / 2.8e-16 | 2.2e-16 / 2.8e-16 |
+| VRR_S_J_SAMECENTER | 836.8 ± 157.4 | 812.4 ± 133.2 | 716.5 ± 178.6 | 1.03 ± 0.26 | **1.17** ± 0.36 | 0.93 | 1.13 | 1.17 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
+| VRR_D_I_SAMECENTER | 6664.8 ± 172.7 | 6674.8 ± 205.4 | 6515.1 ± 417.7 | 1.00 ± 0.04 | **1.02** ± 0.07 | 0.99 | 1.07 | 1.01 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
+| VRR_F_H_SAMECENTER | 8642.1 ± 197.8 | 8732.8 ± 396.9 | 9421.5 ± 132.3 | 0.99 ± 0.05 | **0.92** ± 0.02 | 1.01 | 0.93 | 0.91 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
+| VRR_G_G_SAMECENTER | 9037.8 ± 207.7 | 9265.5 ± 304.6 | 9141.4 ± 345.7 | 0.98 ± 0.04 | **0.99** ± 0.04 | 0.99 | 1.00 | 0.97 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
+| VRR_H_F_SAMECENTER | 8577.0 ± 331.5 | 8462.2 ± 413.7 | 8063.4 ± 329.8 | 1.01 ± 0.06 | **1.06** ± 0.06 | 1.03 | 1.05 | 1.06 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
+| VRR_I_D_SAMECENTER | 6796.2 ± 171.7 | 6779.9 ± 192.3 | 5953.2 ± 453.9 | 1.00 ± 0.04 | **1.14** ± 0.09 | 1.01 | 1.21 | 1.11 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
+| VRR_J_P_SAMECENTER | 4249.2 ± 185.2 | 4355.5 ± 259.9 | 3121.7 ± 104.8 | 0.98 ± 0.07 | **1.36** ± 0.07 | 1.02 | 1.31 | 1.35 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
+| VRR_K_S_SAMECENTER | 1913.9 ± 194.6 | 1863.6 ± 115.2 | 811.3 ± 86.2 | 1.03 ± 0.12 | **2.36** ± 0.35 | 1.52 | 2.29 | 2.31 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
+| VRR_P_J_SAMECENTER | 4095.4 ± 331.3 | 4186.7 ± 81.4 | 3355.4 ± 175.7 | 0.98 ± 0.08 | **1.22** ± 0.12 | 0.97 | 1.20 | 1.19 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 3.7e-16 |
+| VRR_S_K_SAMECENTER | 1888.8 ± 171.2 | 1894.5 ± 131.0 | 838.0 ± 104.0 | 1.00 ± 0.11 | **2.25** ± 0.35 | 1.52 | 2.24 | 2.22 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
+| HRR_P_P | 181.5 ± 4.9 | 159.4 ± 3.5 | 121.2 ± 2.2 | 1.14 ± 0.04 | **1.50** ± 0.05 | 1.15 | 1.15 | 1.50 | 1.1e-16 / 9.3e-17 | 1.1e-16 / 9.3e-17 |
+| HRR_D_P | 344.6 ± 12.9 | 353.6 ± 28.5 | 240.2 ± 6.5 | 0.97 ± 0.09 | **1.43** ± 0.07 | 1.09 | 1.09 | 1.40 | 1.4e-16 / 1.9e-16 | 1.1e-16 / 1.9e-16 |
+| HRR_P_D | 327.2 ± 8.4 | 319.0 ± 18.6 | 251.0 ± 9.8 | 1.03 ± 0.07 | **1.30** ± 0.06 | 1.17 | 1.17 | 1.28 | 1.4e-16 / 5.6e-16 | 1.8e-16 / 4.8e-16 |
+| HRR_D_D | 1209.1 ± 93.1 | 859.9 ± 61.6 | 630.2 ± 86.5 | 1.41 ± 0.15 | **1.92** ± 0.30 | 1.56 | 1.46 | 1.89 | 2.2e-16 / 2.9e-16 | 2.0e-16 / 2.0e-16 |
+| HRR_F_P | 1041.5 ± 114.6 | 705.4 ± 9.1 | 530.1 ± 63.9 | 1.48 ± 0.16 | **1.96** ± 0.32 | 1.60 | 1.54 | 1.98 | 1.4e-16 / 2.7e-16 | 2.0e-16 / 1.8e-16 |
+| HRR_P_F | 965.0 ± 138.3 | 679.2 ± 21.8 | 476.4 ± 8.8 | 1.42 ± 0.21 | **2.03** ± 0.29 | 1.57 | 1.56 | 2.05 | 2.2e-16 / 6.9e-16 | 2.1e-16 / 5.0e-16 |
+| HRR_D_F | 2819.7 ± 228.8 | 2190.9 ± 133.4 | 1588.7 ± 30.8 | 1.29 ± 0.13 | **1.77** ± 0.15 | 1.33 | 1.34 | 1.77 | 2.8e-16 / 2.6e-15 | 2.9e-16 / 4.1e-15 |
+| HRR_F_D | 2820.1 ± 125.2 | 2188.1 ± 93.6 | 1485.8 ± 14.1 | 1.29 ± 0.08 | **1.90** ± 0.09 | 1.43 | 1.35 | 1.89 | 1.7e-16 / 4.3e-16 | 3.8e-16 / 1.7e-16 |
+| HRR_G_P | 1888.6 ± 166.6 | 1386.1 ± 97.8 | 976.7 ± 48.8 | 1.36 ± 0.15 | **1.93** ± 0.20 | 1.57 | 1.43 | 1.94 | 1.4e-16 / 1.7e-16 | 3.0e-16 / 1.7e-16 |
+| HRR_P_G | 1810.3 ± 86.8 | 1388.8 ± 14.3 | 1009.9 ± 57.1 | 1.30 ± 0.06 | **1.79** ± 0.13 | 1.44 | 1.38 | 1.78 | 3.1e-16 / 6.7e-16 | 2.2e-16 / 7.3e-16 |
+| HRR_D_G | 5286.9 ± 78.0 | 4605.0 ± 181.5 | 2973.0 ± 83.4 | 1.15 ± 0.05 | **1.78** ± 0.06 | 1.24 | 1.29 | 1.75 | 1.4e-16 / 2.6e-15 | 1.6e-16 / 2.5e-15 |
+| HRR_F_F | 6378.2 ± 324.0 | 5464.1 ± 141.2 | 4198.0 ± 114.7 | 1.17 ± 0.07 | **1.52** ± 0.09 | 1.05 | 1.17 | 1.52 | 1.9e-16 / 7.1e-16 | 1.9e-16 / 3.3e-16 |
+| HRR_G_D | 5155.5 ± 374.0 | 4645.8 ± 167.8 | 2790.4 ± 102.9 | 1.11 ± 0.09 | **1.85** ± 0.15 | 1.22 | 1.29 | 1.81 | 1.9e-16 / 3.3e-16 | 1.4e-16 / 2.6e-16 |
+| HRR_H_P | 3473.8 ± 158.3 | 2726.8 ± 167.4 | 1954.6 ± 49.5 | 1.27 ± 0.10 | **1.78** ± 0.09 | 1.54 | 1.62 | 1.76 | 2.3e-16 / 2.5e-16 | 2.2e-16 / 1.7e-16 |
+| HRR_P_H | 3613.5 ± 92.2 | 3030.4 ± 118.0 | 1871.4 ± 83.2 | 1.19 ± 0.06 | **1.93** ± 0.10 | 1.49 | 1.55 | 1.91 | 1.8e-16 / 8.7e-16 | 1.7e-16 / 4.8e-16 |
+| HRR_D_H | 8689.5 ± 712.3 | 7630.5 ± 137.0 | 4703.9 ± 27.6 | 1.14 ± 0.10 | **1.85** ± 0.15 | 1.29 | 1.41 | 1.83 | 2.5e-16 / 2.7e-15 | 2.6e-16 / 1.6e-15 |
+| HRR_F_G | 10554.3 ± 612.8 | 9097.2 ± 380.6 | 5802.3 ± 102.2 | 1.16 ± 0.08 | **1.82** ± 0.11 | 1.29 | 1.45 | 1.83 | 2.5e-16 / 1.1e-14 | 3.3e-16 / 8.7e-15 |
+| HRR_G_F | 10882.9 ± 924.1 | 9850.1 ± 280.4 | 7340.2 ± 159.0 | 1.10 ± 0.10 | **1.48** ± 0.13 | 1.00 | 1.14 | 1.48 | 3.3e-16 / 5.4e-16 | 3.7e-16 / 4.6e-16 |
+| HRR_H_D | 8794.9 ± 293.3 | 8218.4 ± 412.3 | 5155.7 ± 115.3 | 1.07 ± 0.06 | **1.71** ± 0.07 | 1.20 | 1.31 | 1.69 | 2.5e-16 / 3.6e-16 | 2.9e-16 / 2.6e-16 |
+| HRR_I_P | 5286.8 ± 224.0 | 4770.1 ± 172.9 | 3210.5 ± 224.8 | 1.11 ± 0.06 | **1.65** ± 0.13 | 1.34 | 1.45 | 1.61 | 2.2e-16 / 2.8e-16 | 1.9e-16 / 1.9e-16 |
+| HRR_P_I | 5628.6 ± 415.5 | 5364.4 ± 277.8 | 2983.1 ± 126.2 | 1.05 ± 0.09 | **1.89** ± 0.16 | 1.32 | 1.37 | 1.86 | 2.0e-16 / 8.2e-16 | 2.0e-16 / 4.6e-16 |
+| HRR_D_I | 12824.5 ± 233.7 | 12128.8 ± 243.4 | 6992.6 ± 73.7 | 1.06 ± 0.03 | **1.83** ± 0.04 | 1.25 | 1.34 | 1.81 | 3.0e-16 / 4.6e-15 | 2.0e-16 / 1.7e-15 |
+| HRR_F_H | 15576.1 ± 650.0 | 14355.5 ± 787.1 | 10396.3 ± 217.2 | 1.09 ± 0.07 | **1.50** ± 0.07 | 0.98 | 1.13 | 1.49 | 2.9e-16 / 1.5e-14 | 2.4e-16 / 5.4e-15 |
+| HRR_G_G | 16385.9 ± 1094.9 | 15066.1 ± 451.8 | 12076.7 ± 294.0 | 1.09 ± 0.08 | **1.36** ± 0.10 | 0.93 | 1.05 | 1.37 | 2.0e-16 / 9.4e-16 | 1.9e-16 / 7.7e-16 |
+| HRR_H_F | 16839.6 ± 777.1 | 15493.3 ± 425.0 | 10571.8 ± 215.0 | 1.09 ± 0.06 | **1.59** ± 0.08 | 1.07 | 1.15 | 1.59 | 2.3e-16 / 4.7e-16 | 2.4e-16 / 3.7e-16 |
+| HRR_I_D | 13668.0 ± 321.0 | 12705.4 ± 285.8 | 7344.5 ± 127.5 | 1.08 ± 0.03 | **1.86** ± 0.05 | 1.24 | 1.33 | 1.87 | 2.4e-16 / 3.1e-16 | 2.4e-16 / 2.3e-16 |
+| HRR_J_P | 8347.8 ± 569.9 | 7336.6 ± 356.5 | 4824.9 ± 136.1 | 1.14 ± 0.10 | **1.73** ± 0.13 | 1.36 | 1.55 | 1.74 | 2.8e-16 / 2.8e-16 | 2.8e-16 / 2.8e-16 |
+| HRR_P_J | 8767.6 ± 895.9 | 8154.8 ± 198.2 | 4694.2 ± 148.7 | 1.08 ± 0.11 | **1.87** ± 0.20 | 1.28 | 1.45 | 1.88 | 4.0e-16 / 7.6e-16 | 2.3e-16 / 4.8e-16 |
+| HRR_P_P_SAMECENTER | 111.4 ± 13.5 | 105.8 ± 5.3 | 109.4 ± 3.2 | 1.05 ± 0.14 | **1.02** ± 0.13 | 1.08 | 1.08 | 1.02 | 9.5e-17 / 2.0e-16 | 9.5e-17 / 2.0e-16 |
+| HRR_D_P_SAMECENTER | 263.0 ± 15.0 | 261.6 ± 17.5 | 171.1 ± 2.8 | 1.01 ± 0.09 | **1.54** ± 0.09 | 1.05 | 0.96 | 1.43 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
+| HRR_P_D_SAMECENTER | 258.0 ± 12.9 | 263.3 ± 13.5 | 171.1 ± 6.3 | 0.98 ± 0.07 | **1.51** ± 0.09 | 1.07 | 1.08 | 1.44 | 1.1e-16 / 1.3e-16 | 1.1e-16 / 1.3e-16 |
+| HRR_D_D_SAMECENTER | 463.5 ± 13.9 | 470.7 ± 8.2 | 349.6 ± 8.2 | 0.98 ± 0.03 | **1.33** ± 0.05 | 1.10 | 1.08 | 1.31 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
+| HRR_F_P_SAMECENTER | 404.2 ± 16.5 | 406.0 ± 14.1 | 291.7 ± 13.6 | 1.00 ± 0.05 | **1.39** ± 0.09 | 1.04 | 1.04 | 1.39 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
+| HRR_P_F_SAMECENTER | 417.3 ± 47.6 | 423.7 ± 40.9 | 301.1 ± 46.9 | 0.98 ± 0.15 | **1.39** ± 0.27 | 0.99 | 1.02 | 1.38 | 2.1e-16 / 3.1e-16 | 2.1e-16 / 3.1e-16 |
+| HRR_D_F_SAMECENTER | 1157.4 ± 25.2 | 1174.6 ± 34.6 | 1215.0 ± 75.6 | 0.99 ± 0.04 | **0.95** ± 0.06 | 1.03 | 1.02 | 0.92 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
+| HRR_F_D_SAMECENTER | 1189.9 ± 34.5 | 1120.8 ± 13.9 | 1142.3 ± 58.6 | 1.06 ± 0.03 | **1.04** ± 0.06 | 1.06 | 1.02 | 1.03 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
+| HRR_G_P_SAMECENTER | 701.1 ± 36.6 | 689.5 ± 14.2 | 679.3 ± 62.7 | 1.02 ± 0.06 | **1.03** ± 0.11 | 1.02 | 1.02 | 1.01 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
+| HRR_P_G_SAMECENTER | 699.1 ± 20.8 | 688.7 ± 8.8 | 628.6 ± 73.1 | 1.02 ± 0.03 | **1.11** ± 0.13 | 1.01 | 1.03 | 1.08 | 3.1e-16 / 2.1e-16 | 3.1e-16 / 2.1e-16 |
+| HRR_D_G_SAMECENTER | 2494.7 ± 52.0 | 2496.8 ± 138.9 | 2317.2 ± 153.9 | 1.00 ± 0.06 | **1.08** ± 0.07 | 1.00 | 1.00 | 1.05 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| HRR_F_F_SAMECENTER | 2874.8 ± 41.5 | 2882.4 ± 22.1 | 2842.4 ± 115.8 | 1.00 ± 0.02 | **1.01** ± 0.04 | 0.99 | 0.97 | 1.02 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| HRR_G_D_SAMECENTER | 2437.0 ± 44.6 | 2458.6 ± 17.4 | 2296.6 ± 35.9 | 0.99 ± 0.02 | **1.06** ± 0.03 | 0.99 | 0.99 | 1.06 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| HRR_H_P_SAMECENTER | 1488.1 ± 19.2 | 1478.7 ± 45.5 | 1413.2 ± 61.2 | 1.01 ± 0.03 | **1.05** ± 0.05 | 1.02 | 0.98 | 1.05 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| HRR_P_H_SAMECENTER | 1523.8 ± 36.1 | 1484.9 ± 17.8 | 1421.1 ± 75.1 | 1.03 ± 0.03 | **1.07** ± 0.06 | 1.01 | 0.98 | 1.05 | 2.6e-16 / 6.2e-16 | 2.6e-16 / 4.7e-16 |
+| HRR_D_H_SAMECENTER | 4479.4 ± 124.6 | 4538.4 ± 86.1 | 4001.8 ± 107.1 | 0.99 ± 0.03 | **1.12** ± 0.04 | 0.98 | 1.05 | 1.11 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
+| HRR_F_G_SAMECENTER | 5708.1 ± 91.1 | 5531.3 ± 116.0 | 5038.6 ± 168.4 | 1.03 ± 0.03 | **1.13** ± 0.04 | 1.03 | 1.06 | 1.11 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
+| HRR_G_F_SAMECENTER | 5616.1 ± 64.2 | 5458.4 ± 63.5 | 4992.8 ± 174.8 | 1.03 ± 0.02 | **1.12** ± 0.04 | 1.03 | 1.07 | 1.11 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
+| HRR_H_D_SAMECENTER | 4534.8 ± 62.0 | 4494.9 ± 76.8 | 4070.1 ± 105.3 | 1.01 ± 0.02 | **1.11** ± 0.03 | 1.01 | 1.05 | 1.08 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
+| HRR_I_P_SAMECENTER | 2691.1 ± 62.3 | 2678.3 ± 86.0 | 2374.9 ± 118.5 | 1.00 ± 0.04 | **1.13** ± 0.06 | 0.98 | 1.03 | 1.12 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
+| HRR_P_I_SAMECENTER | 2768.3 ± 123.3 | 2872.9 ± 196.9 | 2376.1 ± 76.6 | 0.96 ± 0.08 | **1.17** ± 0.06 | 1.02 | 1.06 | 1.12 | 1.9e-16 / 2.8e-16 | 1.9e-16 / 2.8e-16 |
+| HRR_D_I_SAMECENTER | 7360.0 ± 220.7 | 7424.0 ± 83.5 | 6107.6 ± 299.7 | 0.99 ± 0.03 | **1.21** ± 0.07 | 1.10 | 1.18 | 1.19 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
+| HRR_F_H_SAMECENTER | 9282.7 ± 96.2 | 9468.5 ± 234.7 | 7995.8 ± 275.8 | 0.98 ± 0.03 | **1.16** ± 0.04 | 1.09 | 1.15 | 1.14 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
+| HRR_G_G_SAMECENTER | 9937.6 ± 154.4 | 9972.1 ± 132.9 | 8331.5 ± 62.3 | 1.00 ± 0.02 | **1.19** ± 0.02 | 1.11 | 1.16 | 1.18 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
+| HRR_H_F_SAMECENTER | 9313.2 ± 75.5 | 9481.1 ± 142.4 | 7814.8 ± 259.2 | 0.98 ± 0.02 | **1.19** ± 0.04 | 1.09 | 1.16 | 1.18 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
+| HRR_I_D_SAMECENTER | 7161.3 ± 196.2 | 7352.1 ± 193.5 | 5853.4 ± 157.9 | 0.97 ± 0.04 | **1.22** ± 0.05 | 1.09 | 1.17 | 1.19 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
+| HRR_J_P_SAMECENTER | 4656.9 ± 137.7 | 4867.4 ± 211.2 | 3547.5 ± 215.8 | 0.96 ± 0.05 | **1.31** ± 0.09 | 1.13 | 1.31 | 1.29 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
+| HRR_P_J_SAMECENTER | 4966.2 ± 53.3 | 4967.3 ± 170.3 | 3567.6 ± 188.6 | 1.00 ± 0.04 | **1.39** ± 0.08 | 1.21 | 1.37 | 1.38 | 2.0e-16 / 3.7e-16 | 1.6e-16 / 5.3e-16 |
 
 #### clang 22.1.8, double, nprim = 2
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 20.5 ± 0.1 | 20.0 ± 0.2 | 19.7 ± 0.4 | 1.02 ± 0.01 | **1.04** ± 0.02 | 0.94 | 1.03 | 1.02 | 6.1e-17 / 7.7e-17 | 6.1e-17 / 7.7e-17 |
-| VRR_P_S | 101.4 ± 8.6 | 95.5 ± 6.0 | 94.0 ± 6.2 | 1.06 ± 0.11 | **1.08** ± 0.12 | 1.06 | 1.08 | 1.03 | 1.3e-16 / 1.0e-16 | 1.2e-16 / 1.1e-16 |
-| VRR_S_P | 107.9 ± 7.8 | 99.8 ± 3.5 | 98.4 ± 6.3 | 1.08 ± 0.09 | **1.10** ± 0.11 | 1.08 | 1.10 | 1.03 | 1.3e-16 / 1.7e-16 | 1.3e-16 / 1.9e-16 |
-| VRR_D_S | 131.4 ± 13.6 | 136.0 ± 12.8 | 127.9 ± 13.4 | 0.97 ± 0.14 | **1.03** ± 0.15 | 0.96 | 0.96 | 0.90 | 1.5e-16 / 1.4e-16 | 1.6e-16 / 1.4e-16 |
-| VRR_P_P | 185.7 ± 0.8 | 157.8 ± 16.0 | 149.5 ± 1.0 | 1.18 ± 0.12 | **1.24** ± 0.01 | 1.22 | 1.27 | 0.92 | 1.2e-16 / 2.5e-16 | 1.7e-16 / 1.8e-16 |
-| VRR_S_D | 128.3 ± 15.7 | 126.7 ± 16.6 | 127.0 ± 16.5 | 1.01 ± 0.18 | **1.01** ± 0.18 | 1.02 | 1.02 | 0.91 | 1.5e-16 / 2.3e-16 | 1.5e-16 / 2.3e-16 |
-| VRR_D_P | 795.5 ± 248.1 | 399.5 ± 25.8 | 389.3 ± 28.5 | 1.99 ± 0.63 | **2.04** ± 0.65 | 2.07 | 2.09 | 1.83 | 1.2e-16 / 2.4e-16 | 1.4e-16 / 2.8e-16 |
-| VRR_F_S | 305.2 ± 13.7 | 308.3 ± 13.6 | 268.2 ± 12.5 | 0.99 ± 0.06 | **1.14** ± 0.07 | 1.13 | 1.14 | 1.11 | 1.9e-16 / 1.5e-16 | 2.0e-16 / 2.8e-16 |
-| VRR_P_D | 723.1 ± 34.3 | 406.6 ± 5.0 | 413.4 ± 29.6 | 1.78 ± 0.09 | **1.75** ± 0.15 | 1.76 | 1.77 | 1.65 | 1.6e-16 / 2.7e-16 | 1.7e-16 / 2.4e-16 |
-| VRR_S_F | 303.9 ± 15.4 | 306.4 ± 15.5 | 264.9 ± 16.4 | 0.99 ± 0.07 | **1.15** ± 0.09 | 1.14 | 1.15 | 1.12 | 1.5e-16 / 2.3e-16 | 2.6e-16 / 2.3e-16 |
-| VRR_D_D | 2941.6 ± 364.6 | 1714.0 ± 131.5 | 1122.3 ± 40.2 | 1.72 ± 0.25 | **2.62** ± 0.34 | 2.04 | 2.60 | 2.66 | 1.3e-16 / 2.7e-16 | 1.6e-16 / 4.0e-16 |
-| VRR_F_P | 2641.6 ± 104.1 | 953.3 ± 34.6 | 782.8 ± 8.5 | 2.77 ± 0.15 | **3.37** ± 0.14 | 2.74 | 3.35 | 3.41 | 1.3e-16 / 2.9e-16 | 1.2e-16 / 2.6e-16 |
-| VRR_G_S | 745.1 ± 16.0 | 672.1 ± 1.0 | 510.1 ± 4.5 | 1.11 ± 0.02 | **1.46** ± 0.03 | 1.46 | 1.43 | 1.44 | 1.8e-16 / 2.8e-16 | 1.4e-16 / 2.8e-16 |
-| VRR_P_F | 2134.6 ± 528.7 | 1070.7 ± 70.5 | 1015.9 ± 133.2 | 1.99 ± 0.51 | **2.10** ± 0.59 | 2.23 | 2.15 | 2.12 | 1.8e-16 / 2.8e-16 | 1.7e-16 / 2.8e-16 |
-| VRR_S_G | 774.1 ± 32.2 | 669.2 ± 26.1 | 521.1 ± 6.9 | 1.16 ± 0.07 | **1.49** ± 0.06 | 1.43 | 1.43 | 1.45 | 2.2e-16 / 2.1e-16 | 1.8e-16 / 2.7e-16 |
-| VRR_D_F | 6538.3 ± 369.4 | 4747.6 ± 272.0 | 3726.9 ± 37.9 | 1.38 ± 0.11 | **1.75** ± 0.10 | 1.61 | 1.82 | 1.76 | 1.9e-16 / 4.4e-16 | 1.5e-16 / 7.6e-16 |
-| VRR_F_D | 7868.8 ± 123.1 | 4283.8 ± 122.7 | 2802.6 ± 211.3 | 1.84 ± 0.06 | **2.81** ± 0.22 | 2.32 | 2.91 | 2.78 | 1.6e-16 / 3.2e-16 | 1.6e-16 / 5.4e-16 |
-| VRR_G_P | 5279.7 ± 359.6 | 2505.1 ± 99.0 | 1484.2 ± 8.4 | 2.11 ± 0.17 | **3.56** ± 0.24 | 2.51 | 3.62 | 3.54 | 2.6e-16 / 3.2e-16 | 2.3e-16 / 3.9e-16 |
-| VRR_H_S | 1600.8 ± 152.0 | 1327.1 ± 15.3 | 947.8 ± 5.5 | 1.21 ± 0.12 | **1.69** ± 0.16 | 1.69 | 1.71 | 1.66 | 2.8e-16 / 2.0e-16 | 1.9e-16 / 2.1e-16 |
-| VRR_P_G | 4365.9 ± 63.7 | 2531.7 ± 55.2 | 2163.3 ± 124.6 | 1.72 ± 0.05 | **2.02** ± 0.12 | 1.95 | 2.10 | 2.03 | 1.1e-16 / 2.3e-16 | 1.3e-16 / 2.6e-16 |
-| VRR_S_H | 1589.7 ± 107.0 | 1386.3 ± 79.9 | 960.9 ± 16.7 | 1.15 ± 0.10 | **1.65** ± 0.11 | 1.66 | 1.69 | 1.63 | 1.0e-16 / 2.6e-16 | 1.2e-16 / 2.6e-16 |
-| VRR_D_G | 11765.8 ± 1089.0 | 8521.1 ± 364.2 | 7376.0 ± 459.3 | 1.38 ± 0.14 | **1.60** ± 0.18 | 1.47 | 1.57 | 1.59 | 2.0e-16 / 5.0e-16 | 1.6e-16 / 8.1e-16 |
-| VRR_F_F | 15947.8 ± 231.7 | 10979.8 ± 708.4 | 6584.1 ± 63.5 | 1.45 ± 0.10 | **2.42** ± 0.04 | 1.92 | 2.51 | 2.43 | 1.8e-16 / 4.8e-16 | 1.6e-16 / 8.8e-16 |
-| VRR_G_D | 16632.8 ± 2068.7 | 8083.6 ± 112.1 | 4947.8 ± 317.0 | 2.06 ± 0.26 | **3.36** ± 0.47 | 2.54 | 3.38 | 3.37 | 1.3e-16 / 4.2e-16 | 2.1e-16 / 6.3e-16 |
-| VRR_H_P | 9903.7 ± 440.0 | 4707.7 ± 48.4 | 3052.7 ± 128.6 | 2.10 ± 0.10 | **3.24** ± 0.20 | 2.39 | 3.39 | 3.24 | 2.6e-16 / 3.8e-16 | 2.0e-16 / 4.7e-16 |
-| VRR_I_S | 2645.1 ± 119.1 | 2310.4 ± 73.9 | 1515.6 ± 4.8 | 1.14 ± 0.06 | **1.75** ± 0.08 | 1.76 | 1.76 | 1.76 | 2.3e-16 / 3.1e-16 | 1.7e-16 / 2.3e-16 |
-| VRR_P_H | 6917.4 ± 1038.8 | 4667.1 ± 285.2 | 3472.3 ± 300.1 | 1.48 ± 0.24 | **1.99** ± 0.35 | 1.67 | 2.04 | 1.99 | 2.0e-16 / 3.4e-16 | 1.5e-16 / 2.8e-16 |
-| VRR_S_I | 2784.4 ± 45.9 | 2417.0 ± 24.5 | 1526.0 ± 3.3 | 1.15 ± 0.02 | **1.82** ± 0.03 | 1.84 | 1.83 | 1.83 | 1.7e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
-| VRR_D_H | 23405.0 ± 149.4 | 15564.0 ± 380.9 | 11833.6 ± 130.3 | 1.50 ± 0.04 | **1.98** ± 0.03 | 1.60 | 2.15 | 1.98 | 1.6e-16 / 3.7e-16 | 1.8e-16 / 4.3e-16 |
-| VRR_F_G | 30961.8 ± 10.6 | 25064.0 ± 780.8 | 11556.9 ± 656.2 | 1.24 ± 0.04 | **2.68** ± 0.15 | 1.91 | 2.89 | 2.67 | 2.1e-16 / 5.0e-16 | 2.4e-16 / 1.2e-15 |
-| VRR_G_F | 35016.6 ± 218.5 | 19939.3 ± 994.5 | 9498.8 ± 931.1 | 1.76 ± 0.09 | **3.69** ± 0.36 | 2.42 | 3.52 | 3.65 | 2.2e-16 / 8.3e-16 | 2.1e-16 / 1.5e-15 |
-| VRR_H_D | 32797.4 ± 178.7 | 12837.3 ± 108.0 | 7196.5 ± 131.9 | 2.55 ± 0.03 | **4.56** ± 0.09 | 3.26 | 4.47 | 4.57 | 1.5e-16 / 5.9e-16 | 1.7e-16 / 9.6e-16 |
-| VRR_I_P | 20017.3 ± 100.6 | 7375.7 ± 239.9 | 4576.7 ± 391.0 | 2.71 ± 0.09 | **4.37** ± 0.37 | 2.77 | 4.55 | 4.57 | 1.3e-16 / 5.4e-16 | 1.3e-16 / 5.3e-16 |
-| VRR_J_S | 4644.4 ± 46.5 | 4228.0 ± 131.9 | 2470.1 ± 44.2 | 1.10 ± 0.04 | **1.88** ± 0.04 | 1.50 | 1.89 | 1.87 | 2.8e-16 / 2.7e-16 | 1.2e-16 / 3.1e-16 |
-| VRR_P_I | 11817.0 ± 602.7 | 7566.8 ± 319.3 | 5773.2 ± 530.8 | 1.56 ± 0.10 | **2.05** ± 0.22 | 1.67 | 2.20 | 2.16 | 2.3e-16 / 3.3e-16 | 2.3e-16 / 4.7e-16 |
-| VRR_S_J | 4627.6 ± 21.3 | 4088.1 ± 113.5 | 2414.6 ± 9.2 | 1.13 ± 0.03 | **1.92** ± 0.01 | 1.59 | 1.92 | 1.91 | 2.4e-16 / 3.2e-16 | 2.0e-16 / 3.7e-16 |
-| VRR_D_I | 37710.3 ± 240.7 | 22722.0 ± 357.5 | 15934.9 ± 157.5 | 1.66 ± 0.03 | **2.37** ± 0.03 | 1.67 | 2.37 | 2.36 | 1.9e-16 / 5.6e-16 | 2.1e-16 / 4.9e-16 |
-| VRR_F_H | 59208.5 ± 8124.5 | 39657.2 ± 1476.5 | 19240.5 ± 457.2 | 1.49 ± 0.21 | **3.08** ± 0.43 | 2.32 | 3.02 | 3.12 | 2.7e-16 / 7.1e-16 | 1.7e-16 / 1.6e-15 |
-| VRR_G_G | 65759.3 ± 668.3 | 44911.3 ± 1283.3 | 15857.5 ± 431.4 | 1.46 ± 0.04 | **4.15** ± 0.12 | 2.66 | 4.18 | 4.24 | 2.1e-16 / 1.1e-15 | 2.4e-16 / 2.2e-15 |
-| VRR_H_F | 69389.7 ± 146.8 | 39223.7 ± 8902.8 | 13633.1 ± 313.2 | 1.77 ± 0.40 | **5.09** ± 0.12 | 3.09 | 5.02 | 5.09 | 2.5e-16 / 1.4e-15 | 2.3e-16 / 2.4e-15 |
-| VRR_I_D | 57337.0 ± 635.0 | 20273.1 ± 408.0 | 9818.4 ± 444.0 | 2.83 ± 0.06 | **5.84** ± 0.27 | 3.61 | 5.66 | 5.90 | 1.8e-16 / 7.0e-16 | 2.7e-16 / 1.4e-15 |
-| VRR_J_P | 35779.0 ± 6921.7 | 11475.0 ± 402.8 | 6560.0 ± 359.3 | 3.12 ± 0.61 | **5.45** ± 1.10 | 3.56 | 5.55 | 5.46 | 2.3e-16 / 4.8e-16 | 2.5e-16 / 6.7e-16 |
-| VRR_K_S | 7258.1 ± 376.4 | 7203.6 ± 347.4 | 3776.9 ± 129.3 | 1.01 ± 0.07 | **1.92** ± 0.12 | 1.60 | 1.96 | 1.93 | 1.4e-16 / 4.0e-16 | 1.4e-16 / 2.6e-16 |
-| VRR_P_J | 20959.4 ± 244.5 | 12178.8 ± 564.1 | 8667.7 ± 459.3 | 1.72 ± 0.08 | **2.42** ± 0.13 | 1.98 | 2.50 | 2.41 | 3.0e-16 / 5.6e-16 | 2.2e-16 / 3.8e-16 |
-| VRR_S_K | 7069.0 ± 595.5 | 6933.8 ± 194.8 | 3815.4 ± 268.5 | 1.02 ± 0.09 | **1.85** ± 0.20 | 1.60 | 1.93 | 1.91 | 2.3e-16 / 3.1e-16 | 2.4e-16 / 4.9e-16 |
-| VRR_S_S_SAMECENTER | 21.4 ± 1.2 | 21.1 ± 0.6 | 21.2 ± 0.6 | 1.02 ± 0.06 | **1.01** ± 0.06 | 1.03 | 1.02 | 1.02 | 6.1e-17 / 7.7e-17 | 6.1e-17 / 7.7e-17 |
-| VRR_P_S_SAMECENTER | 93.6 ± 17.6 | 85.8 ± 9.6 | 83.9 ± 8.3 | 1.09 ± 0.24 | **1.12** ± 0.24 | 1.11 | 1.11 | 1.11 | 6.2e-17 / 7.0e-17 | 6.2e-17 / 7.0e-17 |
-| VRR_S_P_SAMECENTER | 87.7 ± 9.6 | 85.2 ± 9.8 | 85.6 ± 9.3 | 1.03 ± 0.16 | **1.02** ± 0.16 | 1.03 | 1.04 | 1.04 | 6.2e-17 / 7.0e-17 | 6.2e-17 / 7.0e-17 |
-| VRR_D_S_SAMECENTER | 141.3 ± 2.8 | 144.2 ± 12.2 | 135.3 ± 9.0 | 0.98 ± 0.09 | **1.04** ± 0.07 | 1.03 | 1.04 | 1.01 | 1.1e-16 / 2.0e-16 | 1.1e-16 / 2.0e-16 |
-| VRR_P_P_SAMECENTER | 161.5 ± 12.6 | 161.4 ± 14.0 | 161.7 ± 12.6 | 1.00 ± 0.12 | **1.00** ± 0.11 | 0.99 | 1.00 | 0.85 | 1.1e-16 / 2.0e-16 | 1.1e-16 / 2.0e-16 |
-| VRR_S_D_SAMECENTER | 129.1 ± 12.5 | 134.4 ± 12.1 | 125.4 ± 14.7 | 0.96 ± 0.13 | **1.03** ± 0.16 | 1.01 | 1.02 | 0.99 | 1.1e-16 / 2.0e-16 | 1.1e-16 / 2.0e-16 |
-| VRR_D_P_SAMECENTER | 264.5 ± 24.4 | 261.9 ± 13.7 | 270.5 ± 14.6 | 1.01 ± 0.11 | **0.98** ± 0.10 | 1.00 | 1.01 | 0.80 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
-| VRR_F_S_SAMECENTER | 249.1 ± 22.0 | 229.0 ± 2.8 | 228.3 ± 2.8 | 1.09 ± 0.10 | **1.09** ± 0.10 | 1.10 | 1.10 | 1.04 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
-| VRR_P_D_SAMECENTER | 286.6 ± 56.1 | 275.6 ± 36.7 | 278.4 ± 21.1 | 1.04 ± 0.25 | **1.03** ± 0.22 | 1.08 | 1.05 | 0.81 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
-| VRR_S_F_SAMECENTER | 248.3 ± 19.1 | 226.6 ± 11.4 | 218.1 ± 20.9 | 1.10 ± 0.10 | **1.14** ± 0.14 | 1.11 | 1.12 | 1.09 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
-| VRR_D_D_SAMECENTER | 659.1 ± 21.6 | 629.2 ± 30.7 | 628.3 ± 37.4 | 1.05 ± 0.06 | **1.05** ± 0.07 | 1.04 | 1.05 | 0.97 | 2.0e-16 / 2.9e-16 | 2.0e-16 / 2.9e-16 |
-| VRR_F_P_SAMECENTER | 536.2 ± 90.0 | 528.9 ± 78.4 | 518.6 ± 66.4 | 1.01 ± 0.23 | **1.03** ± 0.22 | 1.01 | 1.00 | 0.94 | 2.0e-16 / 2.9e-16 | 2.0e-16 / 2.9e-16 |
-| VRR_G_S_SAMECENTER | 264.2 ± 40.1 | 277.0 ± 41.8 | 262.5 ± 35.2 | 0.95 ± 0.20 | **1.01** ± 0.20 | 0.95 | 1.00 | 0.71 | 1.9e-16 / 2.9e-16 | 1.9e-16 / 2.9e-16 |
-| VRR_P_F_SAMECENTER | 481.1 ± 7.9 | 500.5 ± 16.1 | 492.9 ± 13.2 | 0.96 ± 0.03 | **0.98** ± 0.03 | 0.97 | 0.97 | 0.88 | 2.0e-16 / 2.9e-16 | 2.0e-16 / 2.9e-16 |
-| VRR_S_G_SAMECENTER | 256.5 ± 21.3 | 263.7 ± 2.5 | 246.5 ± 8.1 | 0.97 ± 0.08 | **1.04** ± 0.09 | 0.96 | 1.03 | 0.73 | 1.9e-16 / 2.9e-16 | 1.9e-16 / 2.9e-16 |
-| VRR_D_F_SAMECENTER | 1973.4 ± 28.1 | 2022.8 ± 25.6 | 1961.0 ± 73.0 | 0.98 ± 0.02 | **1.01** ± 0.04 | 0.99 | 1.00 | 1.00 | 1.6e-16 / 2.6e-16 | 1.6e-16 / 2.6e-16 |
-| VRR_F_D_SAMECENTER | 1954.8 ± 36.0 | 1979.1 ± 11.4 | 1932.6 ± 64.5 | 0.99 ± 0.02 | **1.01** ± 0.04 | 1.00 | 1.01 | 1.00 | 1.6e-16 / 2.6e-16 | 1.6e-16 / 2.6e-16 |
-| VRR_G_P_SAMECENTER | 1003.9 ± 64.5 | 1066.0 ± 79.5 | 1034.5 ± 76.2 | 0.94 ± 0.09 | **0.97** ± 0.09 | 0.98 | 0.95 | 0.97 | 1.6e-16 / 2.6e-16 | 1.6e-16 / 2.6e-16 |
-| VRR_H_S_SAMECENTER | 471.8 ± 13.5 | 445.8 ± 18.2 | 451.4 ± 12.7 | 1.06 ± 0.05 | **1.05** ± 0.04 | 1.00 | 1.04 | 0.88 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
-| VRR_P_G_SAMECENTER | 988.6 ± 72.9 | 1047.5 ± 56.9 | 1055.6 ± 109.3 | 0.94 ± 0.09 | **0.94** ± 0.12 | 0.98 | 0.93 | 0.94 | 1.6e-16 / 2.6e-16 | 1.6e-16 / 2.6e-16 |
-| VRR_S_H_SAMECENTER | 479.7 ± 46.5 | 456.5 ± 28.7 | 456.3 ± 40.6 | 1.05 ± 0.12 | **1.05** ± 0.14 | 1.03 | 1.04 | 0.90 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
-| VRR_D_G_SAMECENTER | 4728.3 ± 319.2 | 4633.4 ± 352.7 | 4676.3 ± 145.5 | 1.02 ± 0.10 | **1.01** ± 0.08 | 1.01 | 1.04 | 1.02 | 1.0e-16 / 3.0e-16 | 1.4e-16 / 3.0e-16 |
-| VRR_F_F_SAMECENTER | 5253.9 ± 221.5 | 5177.8 ± 116.5 | 5736.3 ± 32.1 | 1.01 ± 0.05 | **0.92** ± 0.04 | 0.99 | 0.91 | 0.91 | 1.0e-16 / 3.0e-16 | 1.4e-16 / 3.0e-16 |
-| VRR_G_D_SAMECENTER | 4704.2 ± 483.2 | 4686.8 ± 400.3 | 4618.6 ± 93.2 | 1.00 ± 0.13 | **1.02** ± 0.11 | 0.99 | 1.01 | 1.01 | 1.0e-16 / 3.0e-16 | 1.4e-16 / 3.0e-16 |
-| VRR_H_P_SAMECENTER | 2602.5 ± 184.7 | 2568.7 ± 123.0 | 2299.0 ± 56.7 | 1.01 ± 0.09 | **1.13** ± 0.09 | 0.99 | 1.13 | 1.13 | 1.0e-16 / 3.0e-16 | 1.4e-16 / 3.0e-16 |
-| VRR_I_S_SAMECENTER | 922.0 ± 149.7 | 824.7 ± 66.8 | 803.2 ± 34.6 | 1.12 ± 0.20 | **1.15** ± 0.19 | 1.15 | 1.16 | 1.18 | 1.1e-16 / 3.8e-16 | 1.4e-16 / 3.8e-16 |
-| VRR_P_H_SAMECENTER | 2503.4 ± 152.6 | 2749.8 ± 173.0 | 2357.0 ± 12.6 | 0.91 ± 0.08 | **1.06** ± 0.07 | 0.95 | 1.07 | 1.07 | 1.0e-16 / 3.0e-16 | 1.4e-16 / 3.0e-16 |
-| VRR_S_I_SAMECENTER | 926.1 ± 49.9 | 822.9 ± 134.7 | 807.5 ± 73.0 | 1.13 ± 0.19 | **1.15** ± 0.12 | 1.13 | 1.14 | 1.14 | 1.1e-16 / 3.8e-16 | 1.4e-16 / 3.8e-16 |
-| VRR_D_H_SAMECENTER | 8416.9 ± 150.0 | 8467.3 ± 328.8 | 7719.0 ± 85.6 | 0.99 ± 0.04 | **1.09** ± 0.02 | 1.01 | 1.08 | 1.09 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
-| VRR_F_G_SAMECENTER | 10567.0 ± 231.3 | 10341.6 ± 461.7 | 9617.2 ± 101.8 | 1.02 ± 0.05 | **1.10** ± 0.03 | 1.03 | 1.10 | 1.10 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
-| VRR_G_F_SAMECENTER | 10208.7 ± 292.6 | 10045.5 ± 130.8 | 9287.2 ± 280.9 | 1.02 ± 0.03 | **1.10** ± 0.05 | 1.00 | 1.12 | 1.10 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
-| VRR_H_D_SAMECENTER | 7998.7 ± 41.7 | 8202.5 ± 198.3 | 7270.3 ± 542.2 | 0.98 ± 0.02 | **1.10** ± 0.08 | 1.01 | 1.11 | 1.10 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
-| VRR_I_P_SAMECENTER | 4615.4 ± 46.8 | 4649.8 ± 83.7 | 3840.8 ± 477.8 | 0.99 ± 0.02 | **1.20** ± 0.15 | 0.99 | 1.25 | 1.20 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
-| VRR_J_S_SAMECENTER | 2049.0 ± 13.8 | 2034.9 ± 67.8 | 1712.4 ± 20.9 | 1.01 ± 0.03 | **1.20** ± 0.02 | 1.01 | 1.20 | 1.20 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
-| VRR_P_I_SAMECENTER | 5008.4 ± 426.8 | 4901.8 ± 203.2 | 4141.5 ± 229.0 | 1.02 ± 0.10 | **1.21** ± 0.12 | 1.07 | 1.19 | 1.20 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
-| VRR_S_J_SAMECENTER | 1714.0 ± 280.9 | 1721.0 ± 269.3 | 1405.5 ± 170.9 | 1.00 ± 0.23 | **1.22** ± 0.25 | 0.89 | 1.12 | 1.20 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
-| VRR_D_I_SAMECENTER | 13727.2 ± 561.3 | 13427.6 ± 563.3 | 11987.7 ± 306.4 | 1.02 ± 0.06 | **1.15** ± 0.06 | 1.03 | 1.16 | 1.15 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
-| VRR_F_H_SAMECENTER | 16725.4 ± 290.4 | 17129.3 ± 816.9 | 18556.4 ± 38.7 | 0.98 ± 0.05 | **0.90** ± 0.02 | 0.98 | 0.91 | 0.90 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
-| VRR_G_G_SAMECENTER | 18803.2 ± 632.4 | 18277.9 ± 241.3 | 17140.4 ± 280.3 | 1.03 ± 0.04 | **1.10** ± 0.04 | 1.01 | 1.06 | 1.09 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
-| VRR_H_F_SAMECENTER | 16758.2 ± 390.4 | 16932.5 ± 510.2 | 15171.5 ± 250.2 | 0.99 ± 0.04 | **1.10** ± 0.03 | 0.98 | 1.10 | 1.10 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
-| VRR_I_D_SAMECENTER | 13172.7 ± 443.3 | 13216.5 ± 157.9 | 11264.7 ± 229.7 | 1.00 ± 0.04 | **1.17** ± 0.05 | 1.01 | 1.21 | 1.16 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
-| VRR_J_P_SAMECENTER | 8130.8 ± 472.8 | 8466.6 ± 668.0 | 6407.7 ± 50.7 | 0.96 ± 0.09 | **1.27** ± 0.07 | 1.01 | 1.28 | 1.28 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
-| VRR_K_S_SAMECENTER | 3711.2 ± 364.8 | 4021.1 ± 240.0 | 2023.1 ± 140.2 | 0.92 ± 0.11 | **1.83** ± 0.22 | 1.35 | 1.79 | 1.81 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
-| VRR_P_J_SAMECENTER | 8524.0 ± 266.8 | 8000.3 ± 267.7 | 6398.4 ± 141.5 | 1.07 ± 0.05 | **1.33** ± 0.05 | 1.05 | 1.35 | 1.32 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
-| VRR_S_K_SAMECENTER | 3807.8 ± 323.3 | 3978.9 ± 183.2 | 1987.9 ± 74.6 | 0.96 ± 0.09 | **1.92** ± 0.18 | 1.44 | 1.87 | 1.90 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
-| HRR_P_P | 292.2 ± 10.8 | 258.9 ± 16.9 | 214.5 ± 0.8 | 1.13 ± 0.08 | **1.36** ± 0.05 | 1.13 | 1.13 | 1.36 | 1.3e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| HRR_D_P | 507.9 ± 1.4 | 511.7 ± 9.4 | 387.4 ± 12.0 | 0.99 ± 0.02 | **1.31** ± 0.04 | 1.07 | 1.08 | 1.27 | 1.4e-16 / 3.3e-16 | 1.3e-16 / 4.1e-16 |
-| HRR_P_D | 509.0 ± 28.2 | 486.8 ± 15.8 | 388.6 ± 2.9 | 1.05 ± 0.07 | **1.31** ± 0.07 | 1.12 | 1.15 | 1.24 | 2.0e-16 / 6.6e-16 | 1.3e-16 / 5.2e-16 |
-| HRR_D_D | 2240.8 ± 160.7 | 1358.2 ± 36.6 | 934.6 ± 24.2 | 1.65 ± 0.13 | **2.40** ± 0.18 | 1.87 | 1.65 | 2.38 | 1.5e-16 / 7.3e-16 | 1.4e-16 / 5.0e-16 |
-| HRR_F_P | 1847.3 ± 196.3 | 1112.8 ± 32.8 | 821.3 ± 58.4 | 1.66 ± 0.18 | **2.25** ± 0.29 | 1.91 | 1.92 | 2.26 | 1.5e-16 / 5.0e-16 | 1.3e-16 / 5.0e-16 |
-| HRR_P_F | 1821.6 ± 109.1 | 1055.9 ± 15.3 | 794.0 ± 46.9 | 1.73 ± 0.11 | **2.29** ± 0.19 | 1.94 | 1.95 | 2.26 | 2.3e-16 / 5.2e-16 | 1.8e-16 / 5.5e-16 |
-| HRR_D_F | 4566.2 ± 794.6 | 3633.7 ± 70.1 | 2221.6 ± 17.8 | 1.26 ± 0.22 | **2.06** ± 0.36 | 1.49 | 1.41 | 2.03 | 3.9e-16 / 1.4e-15 | 2.1e-16 / 1.1e-15 |
-| HRR_F_D | 4655.8 ± 293.0 | 3498.0 ± 28.9 | 2183.7 ± 85.1 | 1.33 ± 0.08 | **2.13** ± 0.16 | 1.58 | 1.52 | 2.12 | 2.2e-16 / 7.8e-16 | 1.6e-16 / 6.3e-16 |
-| HRR_G_P | 3407.9 ± 130.4 | 2500.2 ± 51.4 | 1560.3 ± 40.2 | 1.36 ± 0.06 | **2.18** ± 0.10 | 1.72 | 1.58 | 2.17 | 2.3e-16 / 4.2e-16 | 2.3e-16 / 4.2e-16 |
-| HRR_P_G | 3220.5 ± 246.0 | 2424.8 ± 60.9 | 1594.5 ± 36.4 | 1.33 ± 0.11 | **2.02** ± 0.16 | 1.60 | 1.47 | 2.02 | 1.7e-16 / 4.0e-16 | 1.5e-16 / 5.7e-16 |
-| HRR_D_G | 8076.7 ± 944.7 | 6653.7 ± 32.6 | 4113.2 ± 149.6 | 1.21 ± 0.14 | **1.96** ± 0.24 | 1.37 | 1.43 | 1.97 | 2.8e-16 / 9.6e-16 | 2.1e-16 / 1.1e-15 |
-| HRR_F_F | 9986.7 ± 308.8 | 8051.0 ± 75.2 | 5427.9 ± 133.2 | 1.24 ± 0.04 | **1.84** ± 0.07 | 1.24 | 1.30 | 1.86 | 1.6e-16 / 1.2e-15 | 1.6e-16 / 9.8e-16 |
-| HRR_G_D | 8600.8 ± 156.5 | 7068.2 ± 43.2 | 3867.7 ± 105.0 | 1.22 ± 0.02 | **2.22** ± 0.07 | 1.42 | 1.53 | 2.21 | 1.5e-16 / 7.4e-16 | 2.2e-16 / 7.6e-16 |
-| HRR_H_P | 5869.7 ± 549.3 | 4856.4 ± 58.8 | 2861.8 ± 4.5 | 1.21 ± 0.11 | **2.05** ± 0.19 | 1.55 | 1.58 | 2.04 | 1.6e-16 / 6.8e-16 | 2.0e-16 / 4.9e-16 |
-| HRR_P_H | 6341.2 ± 69.9 | 4803.9 ± 367.4 | 2871.6 ± 88.4 | 1.32 ± 0.10 | **2.21** ± 0.07 | 1.70 | 1.73 | 2.20 | 2.1e-16 / 4.5e-16 | 2.0e-16 / 5.1e-16 |
-| HRR_D_H | 12546.7 ± 1952.6 | 11921.0 ± 339.8 | 6802.5 ± 154.5 | 1.05 ± 0.17 | **1.84** ± 0.29 | 1.28 | 1.46 | 1.83 | 1.9e-16 / 1.9e-15 | 2.3e-16 / 9.6e-16 |
-| HRR_F_G | 16460.2 ± 31.8 | 13096.3 ± 661.2 | 8243.5 ± 76.9 | 1.26 ± 0.06 | **2.00** ± 0.02 | 1.39 | 1.54 | 1.99 | 2.4e-16 / 3.0e-15 | 2.4e-16 / 2.6e-15 |
-| HRR_G_F | 16136.9 ± 1126.2 | 13960.4 ± 538.5 | 10202.5 ± 1630.6 | 1.16 ± 0.09 | **1.58** ± 0.28 | 1.18 | 1.29 | 1.75 | 2.2e-16 / 2.2e-15 | 3.9e-16 / 1.3e-15 |
-| HRR_H_D | 14606.1 ± 389.1 | 12228.7 ± 845.1 | 6840.7 ± 42.4 | 1.19 ± 0.09 | **2.14** ± 0.06 | 1.41 | 1.61 | 2.14 | 2.8e-16 / 1.1e-15 | 2.2e-16 / 9.0e-16 |
-| HRR_I_P | 9381.1 ± 197.1 | 8075.8 ± 194.8 | 4630.5 ± 283.4 | 1.16 ± 0.04 | **2.03** ± 0.13 | 1.57 | 1.67 | 2.03 | 1.3e-16 / 6.2e-16 | 1.6e-16 / 5.7e-16 |
-| HRR_P_I | 10093.7 ± 330.5 | 8808.7 ± 492.4 | 4686.4 ± 112.3 | 1.15 ± 0.07 | **2.15** ± 0.09 | 1.57 | 1.66 | 2.15 | 2.3e-16 / 4.2e-16 | 2.3e-16 / 6.2e-16 |
-| HRR_D_I | 20626.0 ± 343.1 | 18811.5 ± 594.7 | 10413.9 ± 63.1 | 1.10 ± 0.04 | **1.98** ± 0.04 | 1.37 | 1.49 | 1.97 | 3.7e-16 / 7.4e-16 | 2.7e-16 / 9.2e-16 |
-| HRR_F_H | 24713.8 ± 2703.9 | 21340.5 ± 1046.1 | 13351.0 ± 611.0 | 1.16 ± 0.14 | **1.85** ± 0.22 | 1.11 | 1.37 | 1.88 | 4.1e-16 / 1.8e-15 | 4.0e-16 / 2.0e-15 |
-| HRR_G_G | 25914.1 ± 1812.6 | 21560.8 ± 272.3 | 14819.8 ± 228.5 | 1.20 ± 0.09 | **1.75** ± 0.13 | 1.17 | 1.33 | 1.77 | 2.4e-16 / 2.5e-15 | 1.9e-16 / 2.5e-15 |
-| HRR_H_F | 25799.5 ± 2150.8 | 22263.5 ± 670.4 | 13491.5 ± 107.8 | 1.16 ± 0.10 | **1.91** ± 0.16 | 1.23 | 1.37 | 1.92 | 2.6e-16 / 2.7e-15 | 2.3e-16 / 3.1e-15 |
-| HRR_I_D | 20938.7 ± 1013.4 | 19635.0 ± 469.5 | 9945.6 ± 67.4 | 1.07 ± 0.06 | **2.11** ± 0.10 | 1.32 | 1.49 | 2.08 | 1.6e-16 / 1.7e-15 | 2.9e-16 / 1.4e-15 |
-| HRR_J_P | 14839.5 ± 1237.8 | 13051.7 ± 1366.0 | 7414.9 ± 118.3 | 1.14 ± 0.15 | **2.00** ± 0.17 | 1.52 | 1.71 | 2.01 | 2.1e-16 / 6.0e-16 | 2.5e-16 / 4.9e-16 |
-| HRR_P_J | 16050.8 ± 354.5 | 13161.0 ± 507.8 | 7699.9 ± 43.0 | 1.22 ± 0.05 | **2.08** ± 0.05 | 1.56 | 1.64 | 2.11 | 2.5e-16 / 5.0e-16 | 2.5e-16 / 6.1e-16 |
-| HRR_P_P_SAMECENTER | 189.1 ± 1.4 | 186.4 ± 3.0 | 178.1 ± 6.1 | 1.01 ± 0.02 | **1.06** ± 0.04 | 1.02 | 1.03 | 1.04 | 1.1e-16 / 2.0e-16 | 1.1e-16 / 2.0e-16 |
-| HRR_D_P_SAMECENTER | 400.8 ± 20.6 | 375.9 ± 7.3 | 260.2 ± 10.7 | 1.07 ± 0.06 | **1.54** ± 0.10 | 1.10 | 1.09 | 1.56 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
-| HRR_P_D_SAMECENTER | 392.8 ± 14.6 | 373.2 ± 22.6 | 257.3 ± 9.9 | 1.05 ± 0.07 | **1.53** ± 0.08 | 1.12 | 1.11 | 1.53 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
-| HRR_D_D_SAMECENTER | 607.9 ± 12.4 | 628.8 ± 5.3 | 514.9 ± 23.2 | 0.97 ± 0.02 | **1.18** ± 0.06 | 1.03 | 1.03 | 1.11 | 1.9e-16 / 2.9e-16 | 1.9e-16 / 2.9e-16 |
-| HRR_F_P_SAMECENTER | 560.0 ± 12.5 | 552.9 ± 17.6 | 427.2 ± 12.7 | 1.01 ± 0.04 | **1.31** ± 0.05 | 1.01 | 1.02 | 1.24 | 1.9e-16 / 2.9e-16 | 1.9e-16 / 2.9e-16 |
-| HRR_P_F_SAMECENTER | 572.0 ± 32.7 | 562.6 ± 14.8 | 436.2 ± 3.0 | 1.02 ± 0.06 | **1.31** ± 0.08 | 1.04 | 1.05 | 1.26 | 1.9e-16 / 2.9e-16 | 1.9e-16 / 2.9e-16 |
-| HRR_D_F_SAMECENTER | 1464.0 ± 41.5 | 1440.8 ± 22.9 | 1386.5 ± 65.2 | 1.02 ± 0.03 | **1.06** ± 0.06 | 1.04 | 1.05 | 1.03 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
-| HRR_F_D_SAMECENTER | 1432.1 ± 38.1 | 1409.0 ± 17.5 | 1349.1 ± 79.2 | 1.02 ± 0.03 | **1.06** ± 0.07 | 1.02 | 1.03 | 1.05 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
-| HRR_G_P_SAMECENTER | 1017.6 ± 56.0 | 980.5 ± 15.0 | 804.9 ± 17.0 | 1.04 ± 0.06 | **1.26** ± 0.07 | 1.04 | 1.04 | 1.23 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
-| HRR_P_G_SAMECENTER | 1015.1 ± 25.2 | 989.8 ± 34.9 | 820.6 ± 9.9 | 1.03 ± 0.04 | **1.24** ± 0.03 | 1.04 | 1.05 | 1.21 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
-| HRR_D_G_SAMECENTER | 3102.0 ± 103.7 | 2932.8 ± 13.7 | 2668.1 ± 68.6 | 1.06 ± 0.04 | **1.16** ± 0.05 | 1.01 | 1.04 | 1.17 | 1.1e-16 / 3.8e-16 | 1.1e-16 / 3.8e-16 |
-| HRR_F_F_SAMECENTER | 3379.1 ± 73.9 | 3347.6 ± 84.4 | 3114.4 ± 172.6 | 1.01 ± 0.03 | **1.08** ± 0.06 | 1.01 | 1.01 | 1.09 | 1.1e-16 / 3.8e-16 | 1.1e-16 / 3.8e-16 |
-| HRR_G_D_SAMECENTER | 3047.9 ± 146.0 | 3024.5 ± 140.4 | 2617.7 ± 31.6 | 1.01 ± 0.07 | **1.16** ± 0.06 | 1.02 | 1.02 | 1.14 | 1.1e-16 / 3.8e-16 | 1.1e-16 / 3.8e-16 |
-| HRR_H_P_SAMECENTER | 2098.2 ± 45.7 | 2001.9 ± 23.6 | 1768.5 ± 18.0 | 1.05 ± 0.03 | **1.19** ± 0.03 | 1.06 | 1.03 | 1.19 | 1.1e-16 / 3.8e-16 | 1.1e-16 / 3.8e-16 |
-| HRR_P_H_SAMECENTER | 2116.1 ± 72.7 | 2019.8 ± 59.3 | 1818.3 ± 76.3 | 1.05 ± 0.05 | **1.16** ± 0.06 | 1.02 | 1.02 | 1.16 | 1.1e-16 / 3.8e-16 | 1.1e-16 / 3.8e-16 |
-| HRR_D_H_SAMECENTER | 5815.1 ± 78.3 | 5663.1 ± 21.8 | 4746.9 ± 119.2 | 1.03 ± 0.01 | **1.23** ± 0.03 | 1.02 | 1.11 | 1.22 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
-| HRR_F_G_SAMECENTER | 6695.6 ± 350.0 | 6500.4 ± 318.9 | 5721.5 ± 154.6 | 1.03 ± 0.07 | **1.17** ± 0.07 | 1.03 | 1.07 | 1.18 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
-| HRR_G_F_SAMECENTER | 6758.7 ± 336.5 | 6466.6 ± 195.3 | 5808.0 ± 146.8 | 1.05 ± 0.06 | **1.16** ± 0.06 | 1.04 | 1.09 | 1.16 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
-| HRR_H_D_SAMECENTER | 5774.1 ± 56.7 | 5630.6 ± 80.0 | 4724.9 ± 221.5 | 1.03 ± 0.02 | **1.22** ± 0.06 | 1.04 | 1.10 | 1.22 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
-| HRR_I_P_SAMECENTER | 3927.3 ± 70.4 | 3918.2 ± 41.8 | 3059.9 ± 103.4 | 1.00 ± 0.02 | **1.28** ± 0.05 | 1.06 | 1.12 | 1.27 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
-| HRR_P_I_SAMECENTER | 3947.4 ± 116.8 | 3967.7 ± 130.5 | 2995.1 ± 45.9 | 0.99 ± 0.04 | **1.32** ± 0.04 | 1.08 | 1.18 | 1.32 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
-| HRR_D_I_SAMECENTER | 9164.4 ± 603.9 | 9371.0 ± 305.4 | 7164.2 ± 381.7 | 0.98 ± 0.07 | **1.28** ± 0.11 | 1.17 | 1.23 | 1.31 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
-| HRR_F_H_SAMECENTER | 11194.3 ± 607.5 | 11244.8 ± 431.8 | 9188.8 ± 393.0 | 1.00 ± 0.07 | **1.22** ± 0.08 | 1.13 | 1.22 | 1.23 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
-| HRR_G_G_SAMECENTER | 11956.8 ± 610.5 | 11890.7 ± 319.3 | 9611.3 ± 262.5 | 1.01 ± 0.06 | **1.24** ± 0.07 | 1.14 | 1.22 | 1.24 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
-| HRR_H_F_SAMECENTER | 11253.9 ± 611.7 | 11360.6 ± 538.6 | 8877.3 ± 280.8 | 0.99 ± 0.07 | **1.27** ± 0.08 | 1.12 | 1.20 | 1.25 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
-| HRR_I_D_SAMECENTER | 9796.4 ± 72.1 | 9500.0 ± 128.5 | 7190.8 ± 194.2 | 1.03 ± 0.02 | **1.36** ± 0.04 | 1.22 | 1.32 | 1.36 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
-| HRR_J_P_SAMECENTER | 6617.9 ± 166.1 | 7025.9 ± 51.0 | 4639.9 ± 282.9 | 0.94 ± 0.02 | **1.43** ± 0.09 | 1.19 | 1.36 | 1.43 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
-| HRR_P_J_SAMECENTER | 7173.3 ± 425.4 | 7347.2 ± 66.9 | 4624.1 ± 85.3 | 0.98 ± 0.06 | **1.55** ± 0.10 | 1.36 | 1.47 | 1.56 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
+| VRR_P_S | 111.8 ± 1.1 | 97.6 ± 6.5 | 102.2 ± 0.8 | 1.15 ± 0.08 | **1.09** ± 0.01 | 1.14 | 1.12 | 1.03 | 1.3e-16 / 1.0e-16 | 1.2e-16 / 1.1e-16 |
+| VRR_S_P | 105.5 ± 12.9 | 96.3 ± 8.2 | 96.4 ± 5.9 | 1.10 ± 0.16 | **1.10** ± 0.15 | 1.08 | 1.08 | 1.02 | 1.3e-16 / 1.7e-16 | 1.3e-16 / 1.9e-16 |
+| VRR_D_S | 138.2 ± 11.5 | 138.4 ± 11.5 | 139.0 ± 10.8 | 1.00 ± 0.12 | **0.99** ± 0.11 | 1.00 | 1.00 | 0.89 | 1.5e-16 / 1.4e-16 | 1.6e-16 / 1.4e-16 |
+| VRR_P_P | 196.5 ± 7.7 | 164.6 ± 12.3 | 165.1 ± 12.8 | 1.19 ± 0.10 | **1.19** ± 0.10 | 1.19 | 1.17 | 0.88 | 1.2e-16 / 2.5e-16 | 1.7e-16 / 1.8e-16 |
+| VRR_S_D | 133.2 ± 12.0 | 136.4 ± 9.4 | 130.9 ± 12.3 | 0.98 ± 0.11 | **1.02** ± 0.13 | 0.99 | 0.95 | 0.85 | 1.5e-16 / 2.3e-16 | 1.5e-16 / 2.3e-16 |
+| VRR_D_P | 777.5 ± 225.8 | 396.9 ± 19.1 | 383.6 ± 20.0 | 1.96 ± 0.58 | **2.03** ± 0.60 | 2.04 | 2.04 | 1.82 | 1.2e-16 / 2.4e-16 | 1.4e-16 / 2.8e-16 |
+| VRR_F_S | 297.5 ± 16.6 | 302.9 ± 14.0 | 262.9 ± 11.4 | 0.98 ± 0.07 | **1.13** ± 0.08 | 1.13 | 1.13 | 1.11 | 1.9e-16 / 1.5e-16 | 2.0e-16 / 2.8e-16 |
+| VRR_P_D | 640.2 ± 39.0 | 412.6 ± 20.9 | 413.6 ± 22.1 | 1.55 ± 0.12 | **1.55** ± 0.13 | 1.55 | 1.54 | 1.42 | 1.6e-16 / 2.7e-16 | 1.7e-16 / 2.4e-16 |
+| VRR_S_F | 297.9 ± 1.9 | 296.6 ± 1.6 | 258.7 ± 3.2 | 1.00 ± 0.01 | **1.15** ± 0.02 | 1.16 | 1.16 | 1.13 | 1.5e-16 / 2.3e-16 | 2.6e-16 / 2.3e-16 |
+| VRR_D_D | 2882.1 ± 324.9 | 1671.1 ± 121.8 | 1198.3 ± 70.9 | 1.72 ± 0.23 | **2.41** ± 0.31 | 2.07 | 2.41 | 2.40 | 1.3e-16 / 2.7e-16 | 1.6e-16 / 4.0e-16 |
+| VRR_F_P | 2537.6 ± 214.5 | 1064.7 ± 140.1 | 779.5 ± 33.4 | 2.38 ± 0.37 | **3.26** ± 0.31 | 2.55 | 3.21 | 3.23 | 1.3e-16 / 2.9e-16 | 1.2e-16 / 2.6e-16 |
+| VRR_G_S | 745.5 ± 20.1 | 682.9 ± 39.8 | 516.5 ± 6.3 | 1.09 ± 0.07 | **1.44** ± 0.04 | 1.44 | 1.41 | 1.42 | 1.8e-16 / 2.8e-16 | 1.4e-16 / 2.8e-16 |
+| VRR_P_F | 2014.5 ± 321.8 | 1011.9 ± 75.2 | 932.4 ± 38.0 | 1.99 ± 0.35 | **2.16** ± 0.36 | 2.16 | 2.17 | 2.15 | 1.8e-16 / 2.8e-16 | 1.7e-16 / 2.8e-16 |
+| VRR_S_G | 791.4 ± 32.6 | 677.1 ± 25.5 | 533.1 ± 25.0 | 1.17 ± 0.07 | **1.48** ± 0.09 | 1.47 | 1.47 | 1.49 | 2.2e-16 / 2.1e-16 | 1.8e-16 / 2.7e-16 |
+| VRR_D_F | 6796.2 ± 275.3 | 4638.3 ± 207.1 | 4018.9 ± 791.8 | 1.47 ± 0.09 | **1.69** ± 0.34 | 1.61 | 1.91 | 1.84 | 1.9e-16 / 4.4e-16 | 1.5e-16 / 7.6e-16 |
+| VRR_F_D | 7350.5 ± 817.2 | 4279.7 ± 118.4 | 2805.4 ± 198.3 | 1.72 ± 0.20 | **2.62** ± 0.35 | 2.14 | 2.63 | 2.59 | 1.6e-16 / 3.2e-16 | 1.6e-16 / 5.4e-16 |
+| VRR_G_P | 5207.5 ± 82.3 | 2163.7 ± 124.2 | 1456.1 ± 62.8 | 2.41 ± 0.14 | **3.58** ± 0.16 | 2.34 | 3.53 | 3.58 | 2.6e-16 / 3.2e-16 | 2.3e-16 / 3.9e-16 |
+| VRR_H_S | 1533.5 ± 163.7 | 1318.4 ± 59.9 | 960.4 ± 23.7 | 1.16 ± 0.13 | **1.60** ± 0.17 | 1.60 | 1.60 | 1.59 | 2.8e-16 / 2.0e-16 | 1.9e-16 / 2.1e-16 |
+| VRR_P_G | 4027.2 ± 374.7 | 2500.0 ± 189.2 | 2022.7 ± 197.2 | 1.61 ± 0.19 | **1.99** ± 0.27 | 1.82 | 2.01 | 1.99 | 1.1e-16 / 2.3e-16 | 1.3e-16 / 2.6e-16 |
+| VRR_S_H | 1487.2 ± 176.9 | 1306.3 ± 56.1 | 946.4 ± 19.9 | 1.14 ± 0.14 | **1.57** ± 0.19 | 1.55 | 1.58 | 1.52 | 1.0e-16 / 2.6e-16 | 1.2e-16 / 2.6e-16 |
+| VRR_D_G | 13101.4 ± 488.7 | 9156.1 ± 397.4 | 8136.8 ± 283.4 | 1.43 ± 0.08 | **1.61** ± 0.08 | 1.68 | 1.91 | 1.62 | 2.0e-16 / 5.0e-16 | 1.6e-16 / 8.1e-16 |
+| VRR_F_F | 16199.0 ± 703.0 | 11260.3 ± 211.6 | 6461.1 ± 416.9 | 1.44 ± 0.07 | **2.51** ± 0.19 | 1.92 | 2.55 | 2.56 | 1.8e-16 / 4.8e-16 | 1.6e-16 / 8.8e-16 |
+| VRR_G_D | 14282.1 ± 997.0 | 7951.6 ± 176.4 | 5188.4 ± 155.8 | 1.80 ± 0.13 | **2.75** ± 0.21 | 2.35 | 2.82 | 2.75 | 1.3e-16 / 4.2e-16 | 2.1e-16 / 6.3e-16 |
+| VRR_H_P | 9229.2 ± 514.9 | 4781.5 ± 166.8 | 2796.3 ± 234.8 | 1.93 ± 0.13 | **3.30** ± 0.33 | 2.29 | 3.37 | 3.23 | 2.6e-16 / 3.8e-16 | 2.0e-16 / 4.7e-16 |
+| VRR_I_S | 2576.1 ± 192.7 | 2352.9 ± 108.6 | 1536.5 ± 44.3 | 1.09 ± 0.10 | **1.68** ± 0.13 | 1.69 | 1.68 | 1.67 | 2.3e-16 / 3.1e-16 | 1.7e-16 / 2.3e-16 |
+| VRR_P_H | 6887.6 ± 900.8 | 4360.2 ± 292.9 | 3602.1 ± 162.9 | 1.58 ± 0.23 | **1.91** ± 0.26 | 1.62 | 1.95 | 1.90 | 2.0e-16 / 3.4e-16 | 1.5e-16 / 2.8e-16 |
+| VRR_S_I | 2761.5 ± 177.1 | 2437.9 ± 158.3 | 1543.3 ± 45.3 | 1.13 ± 0.10 | **1.79** ± 0.13 | 1.82 | 1.79 | 1.79 | 1.7e-16 / 3.0e-16 | 1.6e-16 / 3.0e-16 |
+| VRR_D_H | 28583.8 ± 11531.1 | 14868.9 ± 839.4 | 11205.4 ± 870.5 | 1.92 ± 0.78 | **2.55** ± 1.05 | 1.96 | 2.57 | 2.57 | 1.6e-16 / 3.7e-16 | 1.8e-16 / 4.3e-16 |
+| VRR_F_G | 31019.0 ± 199.2 | 24792.4 ± 511.8 | 10690.8 ± 148.3 | 1.25 ± 0.03 | **2.90** ± 0.04 | 2.01 | 2.84 | 2.89 | 2.1e-16 / 5.0e-16 | 2.4e-16 / 1.2e-15 |
+| VRR_G_F | 35300.0 ± 655.2 | 20120.0 ± 928.9 | 9762.2 ± 1231.5 | 1.75 ± 0.09 | **3.62** ± 0.46 | 2.38 | 3.58 | 3.62 | 2.2e-16 / 8.3e-16 | 2.1e-16 / 1.5e-15 |
+| VRR_H_D | 32460.1 ± 473.6 | 13232.0 ± 432.0 | 7573.4 ± 348.5 | 2.45 ± 0.09 | **4.29** ± 0.21 | 3.32 | 4.32 | 4.29 | 1.5e-16 / 5.9e-16 | 1.7e-16 / 9.6e-16 |
+| VRR_I_P | 20137.1 ± 122.1 | 7550.5 ± 277.6 | 4421.9 ± 185.0 | 2.67 ± 0.10 | **4.55** ± 0.19 | 2.84 | 4.53 | 4.56 | 1.3e-16 / 5.4e-16 | 1.3e-16 / 5.3e-16 |
+| VRR_J_S | 4325.2 ± 114.4 | 4084.1 ± 112.2 | 2453.3 ± 32.2 | 1.06 ± 0.04 | **1.76** ± 0.05 | 1.43 | 1.79 | 1.76 | 2.8e-16 / 2.7e-16 | 1.2e-16 / 3.1e-16 |
+| VRR_P_I | 11529.6 ± 793.1 | 8104.6 ± 445.2 | 5410.0 ± 271.3 | 1.42 ± 0.13 | **2.13** ± 0.18 | 1.57 | 2.17 | 2.11 | 2.3e-16 / 3.3e-16 | 2.3e-16 / 4.7e-16 |
+| VRR_S_J | 4513.9 ± 137.8 | 4349.3 ± 163.1 | 2424.1 ± 28.2 | 1.04 ± 0.05 | **1.86** ± 0.06 | 1.45 | 1.87 | 1.85 | 2.4e-16 / 3.2e-16 | 2.0e-16 / 3.7e-16 |
+| VRR_D_I | 38142.6 ± 515.9 | 22741.3 ± 533.8 | 15945.0 ± 609.8 | 1.68 ± 0.05 | **2.39** ± 0.10 | 1.72 | 2.38 | 2.41 | 1.9e-16 / 5.6e-16 | 2.1e-16 / 4.9e-16 |
+| VRR_F_H | 54381.4 ± 678.0 | 39429.6 ± 704.9 | 19439.0 ± 1828.1 | 1.38 ± 0.03 | **2.80** ± 0.27 | 2.13 | 2.83 | 2.80 | 2.7e-16 / 7.1e-16 | 1.7e-16 / 1.6e-15 |
+| VRR_G_G | 65194.4 ± 157.3 | 44705.8 ± 537.2 | 15740.5 ± 368.3 | 1.46 ± 0.02 | **4.14** ± 0.10 | 2.65 | 4.13 | 4.11 | 2.1e-16 / 1.1e-15 | 2.4e-16 / 2.2e-15 |
+| VRR_H_F | 75657.6 ± 15324.9 | 34164.6 ± 830.1 | 13360.2 ± 767.5 | 2.21 ± 0.45 | **5.66** ± 1.19 | 3.51 | 5.58 | 5.60 | 2.5e-16 / 1.4e-15 | 2.3e-16 / 2.4e-15 |
+| VRR_I_D | 58164.9 ± 496.6 | 19981.3 ± 500.6 | 9850.9 ± 308.1 | 2.91 ± 0.08 | **5.90** ± 0.19 | 3.72 | 6.01 | 5.96 | 1.8e-16 / 7.0e-16 | 2.7e-16 / 1.4e-15 |
+| VRR_J_P | 31898.0 ± 452.2 | 11584.4 ± 423.5 | 6515.5 ± 247.7 | 2.75 ± 0.11 | **4.90** ± 0.20 | 3.20 | 4.93 | 4.93 | 2.3e-16 / 4.8e-16 | 2.5e-16 / 6.7e-16 |
+| VRR_K_S | 7418.8 ± 529.5 | 6754.4 ± 220.3 | 3814.3 ± 83.2 | 1.10 ± 0.09 | **1.95** ± 0.15 | 1.68 | 2.02 | 1.96 | 1.4e-16 / 4.0e-16 | 1.4e-16 / 2.6e-16 |
+| VRR_P_J | 20596.7 ± 64.9 | 12186.3 ± 433.8 | 8304.0 ± 395.9 | 1.69 ± 0.06 | **2.48** ± 0.12 | 1.88 | 2.67 | 2.25 | 3.0e-16 / 5.6e-16 | 2.2e-16 / 3.8e-16 |
+| VRR_S_K | 6830.0 ± 304.1 | 6678.4 ± 146.7 | 3716.7 ± 35.4 | 1.02 ± 0.05 | **1.84** ± 0.08 | 1.57 | 1.86 | 1.83 | 2.3e-16 / 3.1e-16 | 2.4e-16 / 4.9e-16 |
+| VRR_P_S_SAMECENTER | 90.5 ± 7.0 | 94.2 ± 4.5 | 87.5 ± 6.2 | 0.96 ± 0.09 | **1.03** ± 0.11 | 1.04 | 1.04 | 1.04 | 6.2e-17 / 7.0e-17 | 6.2e-17 / 7.0e-17 |
+| VRR_S_P_SAMECENTER | 93.6 ± 0.7 | 91.1 ± 0.9 | 89.9 ± 1.1 | 1.03 ± 0.01 | **1.04** ± 0.01 | 1.04 | 1.03 | 0.99 | 6.2e-17 / 7.0e-17 | 6.2e-17 / 7.0e-17 |
+| VRR_D_S_SAMECENTER | 140.9 ± 8.8 | 145.7 ± 9.9 | 138.2 ± 8.2 | 0.97 ± 0.09 | **1.02** ± 0.09 | 1.02 | 1.01 | 0.98 | 1.1e-16 / 2.0e-16 | 1.1e-16 / 2.0e-16 |
+| VRR_P_P_SAMECENTER | 162.2 ± 9.7 | 160.6 ± 7.8 | 165.2 ± 8.2 | 1.01 ± 0.08 | **0.98** ± 0.08 | 0.98 | 1.00 | 0.83 | 1.1e-16 / 2.0e-16 | 1.1e-16 / 2.0e-16 |
+| VRR_S_D_SAMECENTER | 137.0 ± 10.9 | 141.7 ± 11.6 | 135.4 ± 11.7 | 0.97 ± 0.11 | **1.01** ± 0.12 | 1.01 | 1.01 | 0.98 | 1.1e-16 / 2.0e-16 | 1.1e-16 / 2.0e-16 |
+| VRR_D_P_SAMECENTER | 278.1 ± 22.2 | 282.0 ± 19.2 | 288.8 ± 19.6 | 0.99 ± 0.10 | **0.96** ± 0.10 | 1.00 | 0.99 | 0.79 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
+| VRR_F_S_SAMECENTER | 245.4 ± 22.9 | 226.8 ± 12.5 | 229.3 ± 16.8 | 1.08 ± 0.12 | **1.07** ± 0.13 | 1.10 | 1.09 | 1.03 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
+| VRR_P_D_SAMECENTER | 271.9 ± 29.4 | 275.1 ± 30.9 | 286.6 ± 22.0 | 0.99 ± 0.15 | **0.95** ± 0.13 | 0.99 | 0.95 | 0.77 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
+| VRR_S_F_SAMECENTER | 242.0 ± 23.0 | 229.1 ± 9.6 | 232.5 ± 16.4 | 1.06 ± 0.11 | **1.04** ± 0.12 | 1.07 | 1.07 | 1.01 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
+| VRR_D_D_SAMECENTER | 629.6 ± 35.6 | 610.1 ± 37.8 | 613.6 ± 3.8 | 1.03 ± 0.09 | **1.03** ± 0.06 | 1.04 | 1.03 | 0.95 | 2.0e-16 / 2.9e-16 | 2.0e-16 / 2.9e-16 |
+| VRR_F_P_SAMECENTER | 484.9 ± 22.3 | 493.0 ± 27.3 | 500.0 ± 31.1 | 0.98 ± 0.07 | **0.97** ± 0.07 | 0.99 | 0.97 | 0.89 | 2.0e-16 / 2.9e-16 | 2.0e-16 / 2.9e-16 |
+| VRR_G_S_SAMECENTER | 242.1 ± 3.8 | 265.6 ± 31.2 | 245.2 ± 4.3 | 0.91 ± 0.11 | **0.99** ± 0.02 | 0.95 | 0.96 | 0.70 | 1.9e-16 / 2.9e-16 | 1.9e-16 / 2.9e-16 |
+| VRR_P_F_SAMECENTER | 504.5 ± 56.2 | 527.0 ± 46.0 | 521.1 ± 50.1 | 0.96 ± 0.14 | **0.97** ± 0.14 | 0.97 | 0.96 | 0.88 | 2.0e-16 / 2.9e-16 | 2.0e-16 / 2.9e-16 |
+| VRR_S_G_SAMECENTER | 243.9 ± 9.0 | 259.7 ± 17.6 | 246.1 ± 11.1 | 0.94 ± 0.07 | **0.99** ± 0.06 | 0.99 | 0.99 | 0.71 | 1.9e-16 / 2.9e-16 | 1.9e-16 / 2.9e-16 |
+| VRR_D_F_SAMECENTER | 1966.9 ± 33.3 | 1981.3 ± 8.6 | 1940.4 ± 58.6 | 0.99 ± 0.02 | **1.01** ± 0.04 | 1.00 | 1.00 | 0.99 | 1.6e-16 / 2.6e-16 | 1.6e-16 / 2.6e-16 |
+| VRR_F_D_SAMECENTER | 1952.6 ± 2.6 | 1981.1 ± 16.4 | 1953.0 ± 50.5 | 0.99 ± 0.01 | **1.00** ± 0.03 | 1.01 | 0.99 | 0.98 | 1.6e-16 / 2.6e-16 | 1.6e-16 / 2.6e-16 |
+| VRR_G_P_SAMECENTER | 996.7 ± 90.3 | 1037.2 ± 100.6 | 1086.9 ± 146.5 | 0.96 ± 0.13 | **0.92** ± 0.15 | 0.99 | 0.94 | 0.93 | 1.6e-16 / 2.6e-16 | 1.6e-16 / 2.6e-16 |
+| VRR_H_S_SAMECENTER | 455.1 ± 46.9 | 427.8 ± 29.5 | 433.5 ± 33.1 | 1.06 ± 0.13 | **1.05** ± 0.13 | 1.03 | 1.01 | 0.85 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
+| VRR_P_G_SAMECENTER | 964.3 ± 32.9 | 1057.7 ± 124.4 | 1015.6 ± 55.4 | 0.91 ± 0.11 | **0.95** ± 0.06 | 0.98 | 0.93 | 0.94 | 1.6e-16 / 2.6e-16 | 1.6e-16 / 2.6e-16 |
+| VRR_S_H_SAMECENTER | 454.9 ± 51.3 | 429.5 ± 37.6 | 433.8 ± 39.9 | 1.06 ± 0.15 | **1.05** ± 0.15 | 1.03 | 1.02 | 0.88 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
+| VRR_D_G_SAMECENTER | 4450.9 ± 223.4 | 4646.2 ± 328.9 | 4676.8 ± 20.4 | 0.96 ± 0.08 | **0.95** ± 0.05 | 0.95 | 0.97 | 0.96 | 1.0e-16 / 3.0e-16 | 1.4e-16 / 3.0e-16 |
+| VRR_F_F_SAMECENTER | 5338.5 ± 36.0 | 5333.8 ± 283.8 | 5801.6 ± 49.1 | 1.00 ± 0.05 | **0.92** ± 0.01 | 0.99 | 0.91 | 0.91 | 1.0e-16 / 3.0e-16 | 1.4e-16 / 3.0e-16 |
+| VRR_G_D_SAMECENTER | 4596.2 ± 420.5 | 4730.1 ± 293.4 | 4648.0 ± 55.1 | 0.97 ± 0.11 | **0.99** ± 0.09 | 0.96 | 0.99 | 0.99 | 1.0e-16 / 3.0e-16 | 1.4e-16 / 3.0e-16 |
+| VRR_H_P_SAMECENTER | 2811.2 ± 198.9 | 2560.7 ± 180.6 | 2278.4 ± 12.3 | 1.10 ± 0.11 | **1.23** ± 0.09 | 1.03 | 1.21 | 1.23 | 1.0e-16 / 3.0e-16 | 1.4e-16 / 3.0e-16 |
+| VRR_I_S_SAMECENTER | 888.5 ± 69.5 | 815.8 ± 58.9 | 798.2 ± 45.4 | 1.09 ± 0.12 | **1.11** ± 0.11 | 1.12 | 1.11 | 1.11 | 1.1e-16 / 3.8e-16 | 1.4e-16 / 3.8e-16 |
+| VRR_P_H_SAMECENTER | 2579.4 ± 162.1 | 2645.9 ± 241.8 | 2335.2 ± 9.0 | 0.97 ± 0.11 | **1.10** ± 0.07 | 0.99 | 1.11 | 1.10 | 1.0e-16 / 3.0e-16 | 1.4e-16 / 3.0e-16 |
+| VRR_S_I_SAMECENTER | 872.6 ± 101.2 | 861.1 ± 86.5 | 817.1 ± 66.2 | 1.01 ± 0.16 | **1.07** ± 0.15 | 1.03 | 1.06 | 1.06 | 1.1e-16 / 3.8e-16 | 1.4e-16 / 3.8e-16 |
+| VRR_D_H_SAMECENTER | 8250.8 ± 203.3 | 8156.7 ± 353.7 | 8005.0 ± 430.6 | 1.01 ± 0.05 | **1.03** ± 0.06 | 1.02 | 1.04 | 1.01 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
+| VRR_F_G_SAMECENTER | 10546.8 ± 266.3 | 10442.4 ± 241.4 | 9637.8 ± 251.1 | 1.01 ± 0.03 | **1.09** ± 0.04 | 1.01 | 1.10 | 1.09 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
+| VRR_G_F_SAMECENTER | 10209.0 ± 237.0 | 10116.0 ± 278.0 | 9038.8 ± 288.7 | 1.01 ± 0.04 | **1.13** ± 0.04 | 1.00 | 1.13 | 1.12 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
+| VRR_H_D_SAMECENTER | 8338.8 ± 280.2 | 8083.0 ± 163.5 | 7110.9 ± 288.3 | 1.03 ± 0.04 | **1.17** ± 0.06 | 1.06 | 1.14 | 1.17 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
+| VRR_I_P_SAMECENTER | 4870.8 ± 266.7 | 4906.6 ± 184.2 | 3969.4 ± 241.5 | 0.99 ± 0.07 | **1.23** ± 0.10 | 1.01 | 1.25 | 1.22 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
+| VRR_J_S_SAMECENTER | 1847.8 ± 285.1 | 1849.5 ± 239.7 | 1497.7 ± 212.8 | 1.00 ± 0.20 | **1.23** ± 0.26 | 0.93 | 1.17 | 1.23 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
+| VRR_P_I_SAMECENTER | 4751.6 ± 238.0 | 4757.5 ± 160.7 | 4191.8 ± 230.3 | 1.00 ± 0.06 | **1.13** ± 0.08 | 0.99 | 1.18 | 1.14 | 2.4e-16 / 3.5e-16 | 2.4e-16 / 3.5e-16 |
+| VRR_S_J_SAMECENTER | 1866.3 ± 316.6 | 1866.4 ± 273.1 | 1528.1 ± 260.9 | 1.00 ± 0.22 | **1.22** ± 0.29 | 0.94 | 1.17 | 1.22 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
+| VRR_D_I_SAMECENTER | 12898.8 ± 197.8 | 13199.4 ± 208.2 | 11952.6 ± 224.5 | 0.98 ± 0.02 | **1.08** ± 0.03 | 0.98 | 1.08 | 1.08 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
+| VRR_F_H_SAMECENTER | 17153.4 ± 525.0 | 17403.5 ± 329.2 | 18620.0 ± 490.1 | 0.99 ± 0.04 | **0.92** ± 0.04 | 0.99 | 0.94 | 0.93 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
+| VRR_G_G_SAMECENTER | 18143.3 ± 280.9 | 18331.6 ± 534.7 | 17224.5 ± 557.4 | 0.99 ± 0.03 | **1.05** ± 0.04 | 0.99 | 1.05 | 1.05 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
+| VRR_H_F_SAMECENTER | 16844.3 ± 470.7 | 16979.2 ± 363.4 | 15124.6 ± 225.7 | 0.99 ± 0.03 | **1.11** ± 0.04 | 0.99 | 1.08 | 1.10 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
+| VRR_I_D_SAMECENTER | 13316.4 ± 220.2 | 13453.7 ± 297.7 | 11273.4 ± 638.8 | 0.99 ± 0.03 | **1.18** ± 0.07 | 0.99 | 1.22 | 1.18 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
+| VRR_J_P_SAMECENTER | 8170.1 ± 415.7 | 8276.4 ± 290.0 | 6205.0 ± 120.4 | 0.99 ± 0.06 | **1.32** ± 0.07 | 1.01 | 1.30 | 1.31 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
+| VRR_K_S_SAMECENTER | 4122.1 ± 369.4 | 3832.2 ± 269.5 | 1979.4 ± 136.0 | 1.08 ± 0.12 | **2.08** ± 0.24 | 1.56 | 2.02 | 2.03 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
+| VRR_P_J_SAMECENTER | 8079.4 ± 612.5 | 8387.2 ± 166.1 | 6460.1 ± 276.6 | 0.96 ± 0.08 | **1.25** ± 0.11 | 0.98 | 1.27 | 1.25 | 2.4e-16 / 4.6e-16 | 2.4e-16 / 4.4e-16 |
+| VRR_S_K_SAMECENTER | 3991.3 ± 263.4 | 3969.4 ± 247.2 | 2050.8 ± 78.0 | 1.01 ± 0.09 | **1.95** ± 0.15 | 1.47 | 1.96 | 1.95 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
+| HRR_P_P | 284.3 ± 9.3 | 252.8 ± 6.0 | 207.1 ± 11.1 | 1.12 ± 0.05 | **1.37** ± 0.09 | 1.15 | 1.15 | 1.38 | 1.3e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| HRR_D_P | 540.7 ± 15.7 | 515.2 ± 12.7 | 390.2 ± 8.1 | 1.05 ± 0.04 | **1.39** ± 0.05 | 1.11 | 1.11 | 1.34 | 1.4e-16 / 3.3e-16 | 1.3e-16 / 4.1e-16 |
+| HRR_P_D | 510.4 ± 17.8 | 495.8 ± 11.3 | 401.6 ± 11.2 | 1.03 ± 0.04 | **1.27** ± 0.06 | 1.14 | 1.14 | 1.22 | 2.0e-16 / 6.6e-16 | 1.3e-16 / 5.2e-16 |
+| HRR_D_D | 2134.5 ± 215.1 | 1402.3 ± 37.5 | 974.7 ± 79.9 | 1.52 ± 0.16 | **2.19** ± 0.28 | 1.74 | 1.59 | 2.18 | 1.5e-16 / 7.3e-16 | 1.4e-16 / 5.0e-16 |
+| HRR_F_P | 1740.0 ± 232.7 | 1136.8 ± 27.7 | 778.4 ± 22.0 | 1.53 ± 0.21 | **2.24** ± 0.31 | 1.80 | 1.81 | 2.20 | 1.5e-16 / 5.0e-16 | 1.3e-16 / 5.0e-16 |
+| HRR_P_F | 1650.5 ± 250.9 | 1130.6 ± 82.9 | 801.9 ± 14.6 | 1.46 ± 0.25 | **2.06** ± 0.32 | 1.71 | 1.66 | 2.04 | 2.3e-16 / 5.2e-16 | 1.8e-16 / 5.5e-16 |
+| HRR_D_F | 4612.4 ± 478.2 | 3518.8 ± 219.3 | 2230.9 ± 47.9 | 1.31 ± 0.16 | **2.07** ± 0.22 | 1.48 | 1.52 | 2.04 | 3.9e-16 / 1.4e-15 | 2.1e-16 / 1.1e-15 |
+| HRR_F_D | 4672.5 ± 292.7 | 3521.5 ± 103.8 | 2116.2 ± 20.8 | 1.33 ± 0.09 | **2.21** ± 0.14 | 1.57 | 1.50 | 2.17 | 2.2e-16 / 7.8e-16 | 1.6e-16 / 6.3e-16 |
+| HRR_G_P | 3430.0 ± 445.0 | 2481.3 ± 120.7 | 1568.1 ± 53.4 | 1.38 ± 0.19 | **2.19** ± 0.29 | 1.78 | 1.63 | 2.15 | 2.3e-16 / 4.2e-16 | 2.3e-16 / 4.2e-16 |
+| HRR_P_G | 3159.3 ± 284.7 | 2484.8 ± 113.9 | 1627.9 ± 77.0 | 1.27 ± 0.13 | **1.94** ± 0.20 | 1.57 | 1.47 | 1.92 | 1.7e-16 / 4.0e-16 | 1.5e-16 / 5.7e-16 |
+| HRR_D_G | 8688.6 ± 75.2 | 6940.5 ± 213.0 | 4193.9 ± 144.5 | 1.25 ± 0.04 | **2.07** ± 0.07 | 1.43 | 1.47 | 2.03 | 2.8e-16 / 9.6e-16 | 2.1e-16 / 1.1e-15 |
+| HRR_F_F | 9950.0 ± 370.7 | 8030.3 ± 269.9 | 5320.9 ± 36.6 | 1.24 ± 0.06 | **1.87** ± 0.07 | 1.27 | 1.33 | 1.86 | 1.6e-16 / 1.2e-15 | 1.6e-16 / 9.8e-16 |
+| HRR_G_D | 8201.4 ± 578.8 | 6890.6 ± 231.2 | 3976.8 ± 116.9 | 1.19 ± 0.09 | **2.06** ± 0.16 | 1.39 | 1.44 | 2.00 | 1.5e-16 / 7.4e-16 | 2.2e-16 / 7.6e-16 |
+| HRR_H_P | 6172.3 ± 486.9 | 4756.1 ± 401.3 | 2958.9 ± 50.5 | 1.30 ± 0.15 | **2.09** ± 0.17 | 1.61 | 1.73 | 2.04 | 1.6e-16 / 6.8e-16 | 2.0e-16 / 4.9e-16 |
+| HRR_P_H | 6413.0 ± 168.5 | 5156.6 ± 331.2 | 2899.7 ± 68.9 | 1.24 ± 0.09 | **2.21** ± 0.08 | 1.68 | 1.76 | 2.21 | 2.1e-16 / 4.5e-16 | 2.0e-16 / 5.1e-16 |
+| HRR_D_H | 13813.3 ± 1415.3 | 11794.8 ± 535.6 | 6685.5 ± 59.2 | 1.17 ± 0.13 | **2.07** ± 0.21 | 1.44 | 1.53 | 2.05 | 1.9e-16 / 1.9e-15 | 2.3e-16 / 9.6e-16 |
+| HRR_F_G | 16570.6 ± 1097.4 | 13104.2 ± 463.7 | 8281.1 ± 137.3 | 1.26 ± 0.09 | **2.00** ± 0.14 | 1.48 | 1.59 | 2.00 | 2.4e-16 / 3.0e-15 | 2.4e-16 / 2.6e-15 |
+| HRR_G_F | 16588.1 ± 1557.7 | 13991.2 ± 273.0 | 9258.5 ± 116.4 | 1.19 ± 0.11 | **1.79** ± 0.17 | 1.19 | 1.32 | 1.80 | 2.2e-16 / 2.2e-15 | 3.9e-16 / 1.3e-15 |
+| HRR_H_D | 13862.2 ± 660.3 | 12450.3 ± 373.3 | 7093.6 ± 599.8 | 1.11 ± 0.06 | **1.95** ± 0.19 | 1.33 | 1.47 | 2.03 | 2.8e-16 / 1.1e-15 | 2.2e-16 / 9.0e-16 |
+| HRR_I_P | 9267.1 ± 452.5 | 7903.2 ± 189.5 | 4736.7 ± 230.7 | 1.17 ± 0.06 | **1.96** ± 0.13 | 1.55 | 1.62 | 1.96 | 1.3e-16 / 6.2e-16 | 1.6e-16 / 5.7e-16 |
+| HRR_P_I | 9540.5 ± 894.8 | 8717.3 ± 387.8 | 4663.8 ± 249.6 | 1.09 ± 0.11 | **2.05** ± 0.22 | 1.48 | 1.52 | 2.02 | 2.3e-16 / 4.2e-16 | 2.3e-16 / 6.2e-16 |
+| HRR_D_I | 20397.5 ± 529.6 | 18157.7 ± 838.3 | 10354.6 ± 131.5 | 1.12 ± 0.06 | **1.97** ± 0.06 | 1.39 | 1.50 | 1.96 | 3.7e-16 / 7.4e-16 | 2.7e-16 / 9.2e-16 |
+| HRR_F_H | 24636.1 ± 609.7 | 21276.2 ± 1320.5 | 14193.6 ± 1066.4 | 1.16 ± 0.08 | **1.74** ± 0.14 | 1.16 | 1.29 | 1.79 | 4.1e-16 / 1.8e-15 | 4.0e-16 / 2.0e-15 |
+| HRR_G_G | 26387.2 ± 1625.4 | 22639.8 ± 940.6 | 14791.1 ± 197.5 | 1.17 ± 0.09 | **1.78** ± 0.11 | 1.18 | 1.30 | 1.78 | 2.4e-16 / 2.5e-15 | 1.9e-16 / 2.5e-15 |
+| HRR_H_F | 26067.6 ± 1572.9 | 22408.2 ± 483.2 | 13484.5 ± 228.3 | 1.16 ± 0.07 | **1.93** ± 0.12 | 1.25 | 1.36 | 1.93 | 2.6e-16 / 2.7e-15 | 2.3e-16 / 3.1e-15 |
+| HRR_I_D | 21795.3 ± 985.4 | 18968.0 ± 681.8 | 10107.1 ± 127.6 | 1.15 ± 0.07 | **2.16** ± 0.10 | 1.43 | 1.54 | 2.15 | 1.6e-16 / 1.7e-15 | 2.9e-16 / 1.4e-15 |
+| HRR_J_P | 14867.0 ± 820.1 | 12175.6 ± 710.2 | 7470.4 ± 199.1 | 1.22 ± 0.10 | **1.99** ± 0.12 | 1.51 | 1.70 | 1.97 | 2.1e-16 / 6.0e-16 | 2.5e-16 / 4.9e-16 |
+| HRR_P_J | 14888.5 ± 1894.2 | 13169.8 ± 471.3 | 7684.9 ± 187.1 | 1.13 ± 0.15 | **1.94** ± 0.25 | 1.43 | 1.63 | 1.93 | 2.5e-16 / 5.0e-16 | 2.5e-16 / 6.1e-16 |
+| HRR_P_P_SAMECENTER | 186.2 ± 6.0 | 189.4 ± 13.7 | 179.8 ± 5.5 | 0.98 ± 0.08 | **1.04** ± 0.05 | 1.02 | 1.02 | 1.02 | 1.1e-16 / 2.0e-16 | 1.1e-16 / 2.0e-16 |
+| HRR_D_P_SAMECENTER | 385.2 ± 9.4 | 378.7 ± 12.6 | 258.4 ± 15.8 | 1.02 ± 0.04 | **1.49** ± 0.10 | 1.08 | 1.08 | 1.49 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
+| HRR_P_D_SAMECENTER | 385.3 ± 18.4 | 375.9 ± 11.1 | 260.4 ± 14.3 | 1.03 ± 0.06 | **1.48** ± 0.11 | 1.08 | 1.08 | 1.48 | 1.1e-16 / 1.7e-16 | 1.1e-16 / 1.7e-16 |
+| HRR_D_D_SAMECENTER | 622.8 ± 30.4 | 633.5 ± 24.6 | 515.5 ± 9.0 | 0.98 ± 0.06 | **1.21** ± 0.06 | 1.05 | 1.05 | 1.14 | 1.9e-16 / 2.9e-16 | 1.9e-16 / 2.9e-16 |
+| HRR_F_P_SAMECENTER | 551.5 ± 20.3 | 554.2 ± 16.7 | 455.2 ± 55.0 | 1.00 ± 0.05 | **1.21** ± 0.15 | 1.02 | 1.01 | 1.22 | 1.9e-16 / 2.9e-16 | 1.9e-16 / 2.9e-16 |
+| HRR_P_F_SAMECENTER | 558.2 ± 34.8 | 568.7 ± 33.8 | 427.7 ± 9.8 | 0.98 ± 0.08 | **1.31** ± 0.09 | 0.96 | 0.97 | 1.20 | 1.9e-16 / 2.9e-16 | 1.9e-16 / 2.9e-16 |
+| HRR_D_F_SAMECENTER | 1472.3 ± 43.4 | 1469.1 ± 41.2 | 1387.6 ± 93.1 | 1.00 ± 0.04 | **1.06** ± 0.08 | 1.04 | 1.02 | 1.05 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
+| HRR_F_D_SAMECENTER | 1451.5 ± 46.0 | 1383.2 ± 22.9 | 1384.9 ± 88.4 | 1.05 ± 0.04 | **1.05** ± 0.07 | 1.04 | 1.04 | 1.04 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
+| HRR_G_P_SAMECENTER | 996.2 ± 62.3 | 968.2 ± 30.3 | 815.9 ± 9.5 | 1.03 ± 0.07 | **1.22** ± 0.08 | 1.03 | 1.03 | 1.18 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
+| HRR_P_G_SAMECENTER | 1038.6 ± 64.6 | 986.6 ± 22.6 | 834.2 ± 51.5 | 1.05 ± 0.07 | **1.24** ± 0.11 | 1.07 | 1.06 | 1.21 | 1.5e-16 / 2.6e-16 | 1.5e-16 / 2.6e-16 |
+| HRR_D_G_SAMECENTER | 3013.7 ± 106.7 | 2924.2 ± 103.3 | 2636.3 ± 21.9 | 1.03 ± 0.05 | **1.14** ± 0.04 | 1.02 | 1.02 | 1.15 | 1.1e-16 / 3.8e-16 | 1.1e-16 / 3.8e-16 |
+| HRR_F_F_SAMECENTER | 3431.0 ± 61.0 | 3410.7 ± 41.5 | 3009.2 ± 32.9 | 1.01 ± 0.02 | **1.14** ± 0.02 | 1.01 | 1.00 | 1.14 | 1.1e-16 / 3.8e-16 | 1.1e-16 / 3.8e-16 |
+| HRR_G_D_SAMECENTER | 2935.6 ± 74.2 | 2918.8 ± 37.6 | 2709.6 ± 167.2 | 1.01 ± 0.03 | **1.08** ± 0.07 | 1.00 | 1.02 | 1.09 | 1.1e-16 / 3.8e-16 | 1.1e-16 / 3.8e-16 |
+| HRR_H_P_SAMECENTER | 1954.9 ± 37.4 | 1901.2 ± 44.5 | 1785.3 ± 85.3 | 1.03 ± 0.03 | **1.09** ± 0.06 | 1.02 | 1.01 | 1.10 | 1.1e-16 / 3.8e-16 | 1.1e-16 / 3.8e-16 |
+| HRR_P_H_SAMECENTER | 2048.7 ± 55.5 | 2011.6 ± 70.2 | 1792.0 ± 64.3 | 1.02 ± 0.04 | **1.14** ± 0.05 | 0.99 | 1.01 | 1.14 | 1.1e-16 / 3.8e-16 | 1.1e-16 / 3.8e-16 |
+| HRR_D_H_SAMECENTER | 5725.1 ± 278.9 | 5641.5 ± 190.9 | 4661.3 ± 90.2 | 1.01 ± 0.06 | **1.23** ± 0.06 | 1.01 | 1.10 | 1.23 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
+| HRR_F_G_SAMECENTER | 6945.6 ± 109.1 | 6624.2 ± 82.5 | 5685.5 ± 208.2 | 1.05 ± 0.02 | **1.22** ± 0.05 | 1.05 | 1.11 | 1.22 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
+| HRR_G_F_SAMECENTER | 6800.1 ± 35.5 | 6547.3 ± 88.4 | 5654.2 ± 165.4 | 1.04 ± 0.02 | **1.20** ± 0.04 | 1.05 | 1.11 | 1.19 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
+| HRR_H_D_SAMECENTER | 5757.2 ± 112.9 | 5613.5 ± 44.2 | 4736.2 ± 144.7 | 1.03 ± 0.02 | **1.22** ± 0.04 | 1.03 | 1.10 | 1.21 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
+| HRR_I_P_SAMECENTER | 3834.8 ± 143.7 | 3763.5 ± 91.1 | 3036.2 ± 71.7 | 1.02 ± 0.05 | **1.26** ± 0.06 | 1.00 | 1.10 | 1.25 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
+| HRR_P_I_SAMECENTER | 3950.7 ± 175.1 | 3901.9 ± 83.1 | 3058.3 ± 91.1 | 1.01 ± 0.05 | **1.29** ± 0.07 | 1.04 | 1.11 | 1.29 | 2.1e-16 / 3.5e-16 | 2.1e-16 / 3.5e-16 |
+| HRR_D_I_SAMECENTER | 9640.6 ± 488.9 | 9527.7 ± 252.2 | 7234.9 ± 247.1 | 1.01 ± 0.06 | **1.33** ± 0.08 | 1.19 | 1.28 | 1.33 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
+| HRR_F_H_SAMECENTER | 11295.5 ± 538.5 | 11371.2 ± 445.9 | 9070.4 ± 292.9 | 0.99 ± 0.06 | **1.25** ± 0.07 | 1.15 | 1.22 | 1.25 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
+| HRR_G_G_SAMECENTER | 12373.3 ± 149.5 | 12217.1 ± 182.3 | 9356.4 ± 136.8 | 1.01 ± 0.02 | **1.32** ± 0.03 | 1.17 | 1.25 | 1.31 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
+| HRR_H_F_SAMECENTER | 11627.3 ± 23.6 | 11716.9 ± 191.9 | 8949.1 ± 277.9 | 0.99 ± 0.02 | **1.30** ± 0.04 | 1.17 | 1.27 | 1.30 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
+| HRR_I_D_SAMECENTER | 9263.5 ± 577.0 | 9434.0 ± 350.8 | 6999.2 ± 129.2 | 0.98 ± 0.07 | **1.32** ± 0.09 | 1.18 | 1.26 | 1.33 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
+| HRR_J_P_SAMECENTER | 6768.1 ± 303.1 | 6805.3 ± 293.8 | 4864.4 ± 274.7 | 0.99 ± 0.06 | **1.39** ± 0.10 | 1.25 | 1.39 | 1.43 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
+| HRR_P_J_SAMECENTER | 7393.3 ± 181.6 | 7012.0 ± 327.1 | 4653.8 ± 202.3 | 1.05 ± 0.06 | **1.59** ± 0.08 | 1.37 | 1.50 | 1.58 | 2.4e-16 / 4.6e-16 | 2.0e-16 / 4.8e-16 |
 
 #### clang 22.1.8, double, nprim = 10
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 131.6 ± 43.3 | 139.4 ± 42.1 | 106.6 ± 1.7 | 0.94 ± 0.42 | **1.24** ± 0.41 | 0.96 | 1.13 | 1.20 | 1.7e-16 / 2.5e-16 | 1.7e-16 / 2.5e-16 |
-| VRR_P_S | 972.3 ± 6.6 | 1004.3 ± 43.2 | 1017.0 ± 31.8 | 0.97 ± 0.04 | **0.96** ± 0.03 | 0.97 | 0.97 | 1.02 | 2.5e-16 / 3.1e-16 | 1.5e-16 / 2.0e-16 |
-| VRR_S_P | 1050.6 ± 100.1 | 1063.5 ± 69.6 | 1036.1 ± 24.9 | 0.99 ± 0.11 | **1.01** ± 0.10 | 0.99 | 1.00 | 1.09 | 2.7e-16 / 2.7e-16 | 1.9e-16 / 2.1e-16 |
-| VRR_D_S | 1585.0 ± 135.8 | 1781.9 ± 364.5 | 1443.9 ± 136.7 | 0.89 ± 0.20 | **1.10** ± 0.14 | 1.09 | 1.10 | 1.06 | 3.3e-16 / 3.4e-16 | 2.2e-16 / 2.7e-16 |
-| VRR_P_P | 2173.4 ± 132.5 | 1765.6 ± 270.6 | 1929.9 ± 142.0 | 1.23 ± 0.20 | **1.13** ± 0.11 | 1.14 | 1.14 | 1.27 | 2.4e-16 / 2.9e-16 | 2.2e-16 / 2.6e-16 |
-| VRR_S_D | 1522.0 ± 13.5 | 1430.9 ± 28.3 | 1393.3 ± 17.9 | 1.06 ± 0.02 | **1.09** ± 0.02 | 1.08 | 1.09 | 1.05 | 2.2e-16 / 2.7e-16 | 2.2e-16 / 1.6e-16 |
-| VRR_D_P | 4879.5 ± 620.2 | 3358.7 ± 220.4 | 4048.2 ± 75.0 | 1.45 ± 0.21 | **1.21** ± 0.15 | 1.45 | 1.46 | 1.30 | 2.4e-16 / 3.8e-16 | 3.7e-16 / 2.7e-16 |
-| VRR_F_S | 2897.7 ± 364.8 | 2637.0 ± 192.5 | 2273.7 ± 230.1 | 1.10 ± 0.16 | **1.27** ± 0.21 | 1.17 | 1.16 | 1.25 | 2.2e-16 / 4.1e-16 | 2.2e-16 / 2.0e-16 |
-| VRR_P_D | 5023.9 ± 374.6 | 3848.2 ± 282.5 | 4088.4 ± 70.3 | 1.31 ± 0.14 | **1.23** ± 0.09 | 1.29 | 1.29 | 1.34 | 1.9e-16 / 3.6e-16 | 1.9e-16 / 2.1e-16 |
-| VRR_S_F | 2853.4 ± 308.3 | 2661.4 ± 377.7 | 2275.9 ± 243.5 | 1.07 ± 0.19 | **1.25** ± 0.19 | 1.18 | 1.20 | 1.23 | 2.6e-16 / 3.4e-16 | 3.2e-16 / 2.2e-16 |
-| VRR_D_D | 16423.9 ± 1937.4 | 12415.9 ± 848.4 | 7361.0 ± 287.2 | 1.32 ± 0.18 | **2.23** ± 0.28 | 1.63 | 2.11 | 2.21 | 3.1e-16 / 4.5e-16 | 7.4e-16 / 3.6e-16 |
-| VRR_F_P | 14568.3 ± 1318.7 | 6960.6 ± 630.8 | 5156.3 ± 267.8 | 2.09 ± 0.27 | **2.83** ± 0.29 | 2.10 | 2.87 | 2.81 | 3.7e-16 / 4.8e-16 | 2.1e-16 / 3.2e-16 |
-| VRR_G_S | 4945.4 ± 170.8 | 4725.3 ± 512.9 | 3314.9 ± 389.6 | 1.05 ± 0.12 | **1.49** ± 0.18 | 1.52 | 1.57 | 1.65 | 3.1e-16 / 3.1e-16 | 2.5e-16 / 2.3e-16 |
-| VRR_P_F | 12463.4 ± 2580.8 | 7639.4 ± 718.0 | 6393.4 ± 85.1 | 1.63 ± 0.37 | **1.95** ± 0.40 | 1.96 | 1.93 | 1.98 | 3.1e-16 / 2.6e-16 | 3.2e-16 / 3.1e-16 |
-| VRR_S_G | 5085.9 ± 86.3 | 4106.3 ± 195.2 | 3091.1 ± 129.9 | 1.24 ± 0.06 | **1.65** ± 0.07 | 1.56 | 1.61 | 1.68 | 3.6e-16 / 3.5e-16 | 3.8e-16 / 2.1e-16 |
-| VRR_D_F | 37856.1 ± 2177.3 | 29842.9 ± 2011.5 | 15555.7 ± 317.3 | 1.27 ± 0.11 | **2.43** ± 0.15 | 1.35 | 1.61 | 2.43 | 4.4e-16 / 4.7e-16 | 3.6e-16 / 3.6e-16 |
-| VRR_F_D | 44062.3 ± 696.4 | 29010.0 ± 1839.3 | 12035.9 ± 554.8 | 1.52 ± 0.10 | **3.66** ± 0.18 | 1.86 | 2.14 | 3.68 | 3.1e-16 / 5.8e-16 | 3.7e-16 / 5.4e-16 |
-| VRR_G_P | 32862.9 ± 2323.1 | 18286.4 ± 1702.7 | 9287.5 ± 296.1 | 1.80 ± 0.21 | **3.54** ± 0.27 | 1.85 | 3.05 | 3.58 | 3.8e-16 / 3.1e-16 | 4.2e-16 / 2.8e-16 |
-| VRR_H_S | 10380.7 ± 410.1 | 9048.5 ± 581.9 | 6580.8 ± 170.2 | 1.15 ± 0.09 | **1.58** ± 0.07 | 1.71 | 1.59 | 1.61 | 3.0e-16 / 4.1e-16 | 3.0e-16 / 1.5e-16 |
-| VRR_P_G | 26294.4 ± 1643.5 | 19131.3 ± 153.9 | 9314.2 ± 138.7 | 1.37 ± 0.09 | **2.82** ± 0.18 | 1.53 | 2.03 | 2.80 | 3.2e-16 / 2.9e-16 | 3.0e-16 / 4.0e-16 |
-| VRR_S_H | 9882.9 ± 547.6 | 8545.9 ± 112.9 | 6569.9 ± 139.9 | 1.16 ± 0.07 | **1.50** ± 0.09 | 1.62 | 1.70 | 1.50 | 3.4e-16 / 2.9e-16 | 3.4e-16 / 2.5e-16 |
-| VRR_D_G | 68456.0 ± 4380.7 | 51150.3 ± 1279.5 | 35242.2 ± 774.5 | 1.34 ± 0.09 | **1.94** ± 0.13 | 1.44 | 1.39 | 1.83 | 2.8e-16 / 3.4e-16 | 3.2e-16 / 2.5e-16 |
-| VRR_F_F | 85809.3 ± 27.4 | 64920.3 ± 2666.9 | 28692.7 ± 868.2 | 1.32 ± 0.05 | **2.99** ± 0.09 | 1.78 | 2.02 | 2.53 | 2.1e-16 / 4.7e-16 | 2.3e-16 / 3.7e-16 |
-| VRR_G_D | 86927.4 ± 4659.1 | 52041.5 ± 1509.8 | 24947.0 ± 2858.6 | 1.67 ± 0.10 | **3.48** ± 0.44 | 2.19 | 2.42 | 3.68 | 2.4e-16 / 4.8e-16 | 2.0e-16 / 4.0e-16 |
-| VRR_H_P | 55102.8 ± 2221.0 | 30185.2 ± 654.8 | 14353.2 ± 65.9 | 1.83 ± 0.08 | **3.84** ± 0.16 | 1.78 | 2.68 | 3.66 | 2.1e-16 / 4.0e-16 | 2.5e-16 / 4.3e-16 |
-| VRR_I_S | 15794.6 ± 625.6 | 13774.7 ± 275.1 | 9469.1 ± 33.3 | 1.15 ± 0.05 | **1.67** ± 0.07 | 1.66 | 1.77 | 1.70 | 2.6e-16 / 4.3e-16 | 2.3e-16 / 4.3e-16 |
-| VRR_P_H | 41525.8 ± 5178.2 | 30086.3 ± 881.8 | 17186.8 ± 392.9 | 1.38 ± 0.18 | **2.42** ± 0.31 | 1.44 | 1.74 | 2.41 | 2.3e-16 / 3.6e-16 | 1.6e-16 / 4.7e-16 |
-| VRR_S_I | 16949.0 ± 347.3 | 15372.6 ± 67.2 | 9459.6 ± 35.3 | 1.10 ± 0.02 | **1.79** ± 0.04 | 1.76 | 1.81 | 1.80 | 2.5e-16 / 3.8e-16 | 2.2e-16 / 3.7e-16 |
-| VRR_D_H | 125637.0 ± 535.5 | 87766.4 ± 1410.9 | 55437.7 ± 672.3 | 1.43 ± 0.02 | **2.27** ± 0.03 | 1.48 | 1.86 | 2.27 | 2.6e-16 / 4.2e-16 | 2.4e-16 / 5.4e-16 |
-| VRR_F_G | 168742.3 ± 965.6 | 138816.3 ± 7850.4 | 49817.5 ± 222.3 | 1.22 ± 0.07 | **3.39** ± 0.02 | 1.98 | 2.39 | 3.30 | 1.8e-16 / 4.8e-16 | 3.1e-16 / 5.1e-16 |
-| VRR_G_F | 186245.9 ± 1283.8 | 114844.2 ± 5317.7 | 41365.7 ± 752.6 | 1.62 ± 0.08 | **4.50** ± 0.09 | 2.38 | 2.80 | 4.47 | 2.2e-16 / 6.7e-16 | 2.1e-16 / 6.0e-16 |
-| VRR_H_D | 172827.8 ± 1850.9 | 76386.8 ± 480.8 | 36706.0 ± 163.0 | 2.26 ± 0.03 | **4.71** ± 0.05 | 3.27 | 3.47 | 4.59 | 1.7e-16 / 6.2e-16 | 2.9e-16 / 5.9e-16 |
-| VRR_I_P | 107657.6 ± 1202.4 | 46761.3 ± 1823.3 | 28014.0 ± 2470.2 | 2.30 ± 0.09 | **3.84** ± 0.34 | 2.39 | 3.28 | 4.12 | 2.5e-16 / 4.4e-16 | 2.9e-16 / 3.4e-16 |
-| VRR_J_S | 26376.0 ± 1094.2 | 26947.4 ± 2441.3 | 15505.5 ± 595.6 | 0.98 ± 0.10 | **1.70** ± 0.10 | 1.31 | 1.61 | 1.70 | 1.7e-16 / 2.8e-16 | 1.6e-16 / 2.8e-16 |
-| VRR_P_I | 69829.1 ± 652.0 | 46302.6 ± 1157.7 | 31311.9 ± 1866.6 | 1.51 ± 0.04 | **2.23** ± 0.13 | 1.49 | 1.94 | 2.41 | 2.7e-16 / 2.4e-16 | 3.1e-16 / 3.3e-16 |
-| VRR_S_J | 28134.4 ± 1324.6 | 27292.5 ± 2570.1 | 15933.0 ± 1062.0 | 1.03 ± 0.11 | **1.77** ± 0.14 | 1.46 | 1.94 | 1.89 | 4.3e-16 / 2.5e-16 | 4.3e-16 / 3.1e-16 |
-| VRR_D_I | 199264.8 ± 1892.4 | 124598.3 ± 3151.2 | 83378.9 ± 2696.9 | 1.60 ± 0.04 | **2.39** ± 0.08 | 1.60 | 2.12 | 2.54 | 2.5e-16 / 2.9e-16 | 3.3e-16 / 4.1e-16 |
-| VRR_F_H | 291259.0 ± 10827.8 | 211899.9 ± 4156.0 | 101332.2 ± 4258.9 | 1.37 ± 0.06 | **2.87** ± 0.16 | 2.34 | 2.55 | 2.75 | 1.6e-16 / 5.6e-16 | 2.4e-16 / 5.4e-16 |
-| VRR_G_G | 339122.2 ± 698.2 | 240955.2 ± 893.3 | 79227.3 ± 2016.4 | 1.41 ± 0.01 | **4.28** ± 0.11 | 2.88 | 3.71 | 4.19 | 1.7e-16 / 5.1e-16 | 3.4e-16 / 6.2e-16 |
-| VRR_H_F | 358973.1 ± 895.8 | 239384.2 ± 78280.5 | 67751.2 ± 2759.6 | 1.50 ± 0.49 | **5.30** ± 0.22 | 3.11 | 4.24 | 5.40 | 3.4e-16 / 5.8e-16 | 3.5e-16 / 7.2e-16 |
-| VRR_I_D | 294994.6 ± 5993.1 | 120307.5 ± 3697.2 | 48950.9 ± 607.1 | 2.45 ± 0.09 | **6.03** ± 0.14 | 3.70 | 4.76 | 6.33 | 2.4e-16 / 9.5e-16 | 4.5e-16 / 7.2e-16 |
-| VRR_J_P | 204210.9 ± 62729.5 | 67682.1 ± 1769.5 | 37533.4 ± 1394.1 | 3.02 ± 0.93 | **5.44** ± 1.68 | 3.35 | 4.62 | 5.69 | 2.4e-16 / 5.8e-16 | 3.5e-16 / 5.1e-16 |
-| VRR_K_S | 46040.5 ± 2636.4 | 44118.7 ± 4490.1 | 22206.4 ± 327.9 | 1.04 ± 0.12 | **2.07** ± 0.12 | 1.46 | 1.90 | 2.10 | 3.6e-16 / 2.6e-16 | 2.5e-16 / 2.8e-16 |
-| VRR_P_J | 112418.5 ± 704.1 | 69940.8 ± 2285.5 | 44724.6 ± 1126.9 | 1.61 ± 0.05 | **2.51** ± 0.07 | 1.83 | 2.10 | 2.46 | 1.7e-16 / 2.7e-16 | 1.6e-16 / 6.5e-16 |
-| VRR_S_K | 44290.6 ± 5885.1 | 45015.1 ± 584.3 | 21380.4 ± 585.9 | 0.98 ± 0.13 | **2.07** ± 0.28 | 1.38 | 1.61 | 2.02 | 2.5e-16 / 4.0e-16 | 1.6e-16 / 4.3e-16 |
-| VRR_S_S_SAMECENTER | 137.6 ± 51.1 | 142.2 ± 41.4 | 106.8 ± 1.1 | 0.97 ± 0.46 | **1.29** ± 0.48 | 1.00 | 1.20 | 1.28 | 1.7e-16 / 2.5e-16 | 1.7e-16 / 2.5e-16 |
-| VRR_P_S_SAMECENTER | 960.4 ± 103.5 | 949.7 ± 93.2 | 846.6 ± 12.5 | 1.01 ± 0.15 | **1.13** ± 0.12 | 1.03 | 1.04 | 1.05 | 1.0e-16 / 2.2e-16 | 1.0e-16 / 2.2e-16 |
-| VRR_S_P_SAMECENTER | 895.1 ± 14.4 | 892.5 ± 17.4 | 910.1 ± 100.2 | 1.00 ± 0.03 | **0.98** ± 0.11 | 0.95 | 0.98 | 0.99 | 1.0e-16 / 2.2e-16 | 1.0e-16 / 2.2e-16 |
-| VRR_D_S_SAMECENTER | 1681.4 ± 76.3 | 1664.2 ± 98.1 | 1691.4 ± 80.8 | 1.01 ± 0.08 | **0.99** ± 0.07 | 1.01 | 1.00 | 1.02 | 1.9e-16 / 2.5e-16 | 1.9e-16 / 2.5e-16 |
-| VRR_P_P_SAMECENTER | 2311.5 ± 114.7 | 2147.1 ± 99.7 | 2139.7 ± 102.6 | 1.08 ± 0.07 | **1.08** ± 0.07 | 1.09 | 1.09 | 0.97 | 1.9e-16 / 2.5e-16 | 1.9e-16 / 2.5e-16 |
-| VRR_S_D_SAMECENTER | 1667.5 ± 98.0 | 1676.1 ± 63.6 | 1693.0 ± 60.3 | 0.99 ± 0.07 | **0.98** ± 0.07 | 0.99 | 0.99 | 1.02 | 1.9e-16 / 2.5e-16 | 1.9e-16 / 2.5e-16 |
-| VRR_D_P_SAMECENTER | 3624.1 ± 105.5 | 3606.1 ± 225.2 | 3266.9 ± 122.7 | 1.01 ± 0.07 | **1.11** ± 0.05 | 0.98 | 0.99 | 1.02 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
-| VRR_F_S_SAMECENTER | 2768.6 ± 115.6 | 2705.4 ± 68.9 | 2715.2 ± 82.3 | 1.02 ± 0.05 | **1.02** ± 0.05 | 1.02 | 1.03 | 1.06 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
-| VRR_P_D_SAMECENTER | 3635.2 ± 140.0 | 3714.9 ± 117.3 | 3250.1 ± 130.8 | 0.98 ± 0.05 | **1.12** ± 0.06 | 0.98 | 0.99 | 1.04 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
-| VRR_S_F_SAMECENTER | 2730.7 ± 96.2 | 2722.6 ± 39.9 | 2682.6 ± 52.0 | 1.00 ± 0.04 | **1.02** ± 0.04 | 1.01 | 1.01 | 1.03 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
-| VRR_D_D_SAMECENTER | 6321.2 ± 318.5 | 5732.7 ± 586.4 | 5485.4 ± 282.6 | 1.10 ± 0.13 | **1.15** ± 0.08 | 1.01 | 1.01 | 1.29 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
-| VRR_F_P_SAMECENTER | 4992.9 ± 224.2 | 4736.3 ± 417.8 | 4665.0 ± 256.8 | 1.05 ± 0.10 | **1.07** ± 0.08 | 1.04 | 1.03 | 1.16 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
-| VRR_G_S_SAMECENTER | 3481.4 ± 130.5 | 3569.8 ± 208.5 | 3489.3 ± 142.3 | 0.98 ± 0.07 | **1.00** ± 0.06 | 0.98 | 0.98 | 1.06 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
-| VRR_P_F_SAMECENTER | 5141.3 ± 255.2 | 4928.5 ± 178.1 | 4811.1 ± 206.5 | 1.04 ± 0.06 | **1.07** ± 0.07 | 1.03 | 1.03 | 1.06 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
-| VRR_S_G_SAMECENTER | 3572.0 ± 151.1 | 3577.1 ± 234.3 | 3475.4 ± 173.7 | 1.00 ± 0.08 | **1.03** ± 0.07 | 0.99 | 1.00 | 1.10 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
-| VRR_D_F_SAMECENTER | 16458.6 ± 1175.3 | 16837.4 ± 422.5 | 7331.4 ± 287.8 | 0.98 ± 0.07 | **2.24** ± 0.18 | 0.91 | 1.21 | 2.22 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| VRR_F_D_SAMECENTER | 15957.6 ± 665.1 | 15745.2 ± 1262.8 | 7638.0 ± 237.8 | 1.01 ± 0.09 | **2.09** ± 0.11 | 1.01 | 1.05 | 2.10 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| VRR_G_P_SAMECENTER | 8904.3 ± 304.4 | 9973.8 ± 941.5 | 4988.2 ± 32.9 | 0.89 ± 0.09 | **1.79** ± 0.06 | 0.86 | 0.90 | 1.77 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| VRR_H_S_SAMECENTER | 4578.9 ± 130.2 | 4525.1 ± 185.4 | 4620.3 ± 71.2 | 1.01 ± 0.05 | **0.99** ± 0.03 | 1.00 | 1.02 | 1.05 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| VRR_P_G_SAMECENTER | 9532.2 ± 66.5 | 10521.9 ± 221.7 | 5107.9 ± 74.1 | 0.91 ± 0.02 | **1.87** ± 0.03 | 1.06 | 1.10 | 1.83 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| VRR_S_H_SAMECENTER | 4463.8 ± 164.3 | 4399.8 ± 205.3 | 4640.5 ± 106.1 | 1.01 ± 0.06 | **0.96** ± 0.04 | 1.01 | 1.01 | 1.02 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| VRR_D_G_SAMECENTER | 32625.1 ± 663.3 | 32503.2 ± 654.4 | 12997.0 ± 152.9 | 1.00 ± 0.03 | **2.51** ± 0.06 | 1.00 | 1.02 | 2.47 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| VRR_F_F_SAMECENTER | 36382.1 ± 1010.7 | 35213.8 ± 732.8 | 14111.5 ± 133.9 | 1.03 ± 0.04 | **2.58** ± 0.08 | 0.98 | 0.98 | 2.63 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| VRR_G_D_SAMECENTER | 28286.9 ± 1735.1 | 30819.0 ± 461.7 | 12981.2 ± 306.7 | 0.92 ± 0.06 | **2.18** ± 0.14 | 0.86 | 0.91 | 2.16 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| VRR_H_P_SAMECENTER | 21200.4 ± 864.6 | 19329.3 ± 703.2 | 8405.6 ± 105.5 | 1.10 ± 0.06 | **2.52** ± 0.11 | 1.12 | 1.14 | 2.59 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| VRR_I_S_SAMECENTER | 6964.8 ± 518.0 | 6563.3 ± 203.6 | 6155.0 ± 49.2 | 1.06 ± 0.09 | **1.13** ± 0.08 | 1.00 | 1.27 | 1.14 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| VRR_P_H_SAMECENTER | 21526.0 ± 199.6 | 21710.0 ± 377.2 | 8601.7 ± 99.6 | 0.99 ± 0.02 | **2.50** ± 0.04 | 1.04 | 1.23 | 2.55 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| VRR_S_I_SAMECENTER | 7246.7 ± 249.1 | 6665.8 ± 614.4 | 6016.2 ± 140.1 | 1.09 ± 0.11 | **1.20** ± 0.05 | 1.02 | 1.31 | 1.18 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| VRR_D_H_SAMECENTER | 49569.0 ± 1103.9 | 49251.3 ± 1908.4 | 18739.4 ± 430.7 | 1.01 ± 0.04 | **2.65** ± 0.08 | 1.01 | 1.06 | 2.28 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| VRR_F_G_SAMECENTER | 62936.9 ± 64.5 | 61120.7 ± 1415.2 | 20104.1 ± 597.1 | 1.03 ± 0.02 | **3.13** ± 0.09 | 1.00 | 1.06 | 3.03 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| VRR_G_F_SAMECENTER | 59779.1 ± 1629.3 | 60637.4 ± 909.4 | 19878.8 ± 534.4 | 0.99 ± 0.03 | **3.01** ± 0.12 | 0.98 | 1.12 | 2.87 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| VRR_H_D_SAMECENTER | 47224.9 ± 889.1 | 47695.3 ± 3283.8 | 20759.6 ± 1916.8 | 0.99 ± 0.07 | **2.27** ± 0.21 | 1.00 | 1.03 | 2.11 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| VRR_I_P_SAMECENTER | 30449.4 ± 3455.4 | 31846.6 ± 1121.0 | 17124.4 ± 1479.2 | 0.96 ± 0.11 | **1.78** ± 0.25 | 0.96 | 1.10 | 1.68 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| VRR_J_S_SAMECENTER | 13449.4 ± 543.8 | 14133.5 ± 1184.9 | 9439.7 ± 185.6 | 0.95 ± 0.09 | **1.42** ± 0.06 | 0.93 | 1.12 | 1.44 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| VRR_P_I_SAMECENTER | 32973.2 ± 1330.0 | 30909.1 ± 308.9 | 15242.4 ± 20.6 | 1.07 ± 0.04 | **2.16** ± 0.09 | 1.03 | 1.09 | 2.12 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| VRR_S_J_SAMECENTER | 11567.2 ± 1112.6 | 11815.0 ± 1309.8 | 9315.1 ± 146.1 | 0.98 ± 0.14 | **1.24** ± 0.12 | 0.81 | 1.02 | 1.24 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| VRR_D_I_SAMECENTER | 75205.1 ± 1961.3 | 74701.5 ± 2129.1 | 28970.6 ± 1770.8 | 1.01 ± 0.04 | **2.60** ± 0.17 | 1.00 | 1.17 | 2.65 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
-| VRR_F_H_SAMECENTER | 93584.7 ± 2322.2 | 96782.8 ± 3173.0 | 34362.8 ± 1784.0 | 0.97 ± 0.04 | **2.72** ± 0.16 | 0.97 | 0.98 | 2.69 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
-| VRR_G_G_SAMECENTER | 102929.1 ± 3251.4 | 101574.3 ± 1833.7 | 34379.4 ± 919.1 | 1.01 ± 0.04 | **2.99** ± 0.12 | 1.01 | 1.13 | 2.82 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
-| VRR_H_F_SAMECENTER | 94410.9 ± 1877.8 | 94984.5 ± 247.8 | 33776.9 ± 2103.1 | 0.99 ± 0.02 | **2.80** ± 0.18 | 1.00 | 1.17 | 2.82 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
-| VRR_I_D_SAMECENTER | 73041.9 ± 1293.0 | 74228.6 ± 1004.6 | 27705.3 ± 943.4 | 0.98 ± 0.02 | **2.64** ± 0.10 | 1.01 | 1.22 | 2.64 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
-| VRR_J_P_SAMECENTER | 46922.8 ± 1245.8 | 48612.5 ± 2974.3 | 25359.2 ± 1226.9 | 0.97 ± 0.06 | **1.85** ± 0.10 | 1.00 | 1.19 | 1.73 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
-| VRR_K_S_SAMECENTER | 25802.1 ± 1769.3 | 28808.5 ± 1619.1 | 15267.9 ± 1808.6 | 0.90 ± 0.08 | **1.69** ± 0.23 | 1.26 | 1.53 | 1.82 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
-| VRR_P_J_SAMECENTER | 49354.0 ± 1197.2 | 49015.6 ± 1750.2 | 24830.0 ± 138.9 | 1.01 ± 0.04 | **1.99** ± 0.05 | 1.02 | 1.28 | 1.95 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
-| VRR_S_K_SAMECENTER | 24598.5 ± 3141.0 | 27991.4 ± 1385.8 | 14182.1 ± 246.3 | 0.88 ± 0.12 | **1.73** ± 0.22 | 1.26 | 1.43 | 1.74 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
-| HRR_P_P | 2193.5 ± 110.7 | 2252.5 ± 78.8 | 2096.5 ± 323.3 | 0.97 ± 0.06 | **1.05** ± 0.17 | 0.95 | 0.95 | 1.13 | 3.8e-16 / 5.8e-16 | 2.1e-16 / 5.8e-16 |
-| HRR_D_P | 3392.7 ± 162.7 | 3573.9 ± 204.6 | 2947.9 ± 267.9 | 0.95 ± 0.07 | **1.15** ± 0.12 | 0.97 | 0.96 | 1.04 | 2.5e-16 / 4.4e-16 | 2.1e-16 / 5.4e-16 |
-| HRR_P_D | 3274.9 ± 80.5 | 3611.2 ± 348.1 | 2964.0 ± 344.5 | 0.91 ± 0.09 | **1.10** ± 0.13 | 0.93 | 0.99 | 1.06 | 3.6e-16 / 1.7e-15 | 2.9e-16 / 1.2e-15 |
-| HRR_D_D | 11280.8 ± 406.3 | 7778.8 ± 477.0 | 5387.7 ± 126.7 | 1.45 ± 0.10 | **2.09** ± 0.09 | 1.65 | 1.84 | 2.07 | 4.3e-16 / 7.0e-16 | 2.9e-16 / 5.9e-16 |
-| HRR_F_P | 9261.1 ± 459.2 | 6308.4 ± 247.5 | 4602.3 ± 247.3 | 1.47 ± 0.09 | **2.01** ± 0.15 | 1.74 | 1.78 | 2.06 | 3.3e-16 / 7.5e-16 | 2.4e-16 / 6.7e-16 |
-| HRR_P_F | 9152.7 ± 836.8 | 6196.6 ± 79.0 | 4696.9 ± 128.9 | 1.48 ± 0.14 | **1.95** ± 0.19 | 1.75 | 1.77 | 1.99 | 5.7e-16 / 9.7e-16 | 2.9e-16 / 7.7e-16 |
-| HRR_D_F | 23903.5 ± 4022.0 | 20426.7 ± 320.0 | 9385.1 ± 177.0 | 1.17 ± 0.20 | **2.55** ± 0.43 | 1.59 | 1.68 | 2.49 | 5.0e-16 / 3.7e-15 | 4.7e-16 / 4.2e-15 |
-| HRR_F_D | 26135.6 ± 725.1 | 20641.3 ± 642.9 | 9314.2 ± 271.3 | 1.27 ± 0.05 | **2.81** ± 0.11 | 1.75 | 1.83 | 2.84 | 5.3e-16 / 1.3e-15 | 5.5e-16 / 1.3e-15 |
-| HRR_G_P | 16995.6 ± 395.7 | 15624.1 ± 215.6 | 7533.7 ± 78.0 | 1.09 ± 0.03 | **2.26** ± 0.06 | 1.41 | 1.67 | 2.19 | 4.0e-16 / 7.6e-16 | 3.8e-16 / 1.0e-15 |
-| HRR_P_G | 17705.3 ± 1256.7 | 14575.8 ± 511.1 | 7979.3 ± 96.3 | 1.21 ± 0.10 | **2.22** ± 0.16 | 1.40 | 1.62 | 2.22 | 3.4e-16 / 1.0e-15 | 3.4e-16 / 1.2e-15 |
-| HRR_D_G | 38175.6 ± 5357.7 | 31440.7 ± 298.2 | 15416.5 ± 178.9 | 1.21 ± 0.17 | **2.48** ± 0.35 | 1.28 | 1.51 | 2.44 | 3.5e-16 / 2.8e-15 | 3.5e-16 / 1.8e-15 |
-| HRR_F_F | 45026.1 ± 1347.7 | 36144.9 ± 434.1 | 20917.9 ± 679.4 | 1.25 ± 0.04 | **2.15** ± 0.10 | 1.38 | 1.51 | 2.00 | 1.9e-16 / 8.3e-16 | 2.3e-16 / 8.3e-16 |
-| HRR_G_D | 39390.3 ± 598.6 | 32595.5 ± 225.8 | 15609.6 ± 122.4 | 1.21 ± 0.02 | **2.52** ± 0.04 | 1.33 | 1.59 | 2.48 | 2.6e-16 / 1.1e-15 | 2.8e-16 / 1.1e-15 |
-| HRR_H_P | 34679.3 ± 4141.8 | 31495.9 ± 679.7 | 12324.4 ± 63.0 | 1.10 ± 0.13 | **2.81** ± 0.34 | 1.38 | 1.67 | 2.84 | 2.5e-16 / 9.2e-16 | 2.4e-16 / 1.1e-15 |
-| HRR_P_H | 35334.4 ± 996.5 | 29584.3 ± 2988.9 | 13502.4 ± 826.6 | 1.19 ± 0.13 | **2.62** ± 0.18 | 1.38 | 1.69 | 2.65 | 3.1e-16 / 1.2e-15 | 2.8e-16 / 7.3e-16 |
-| HRR_D_H | 58021.7 ± 9830.4 | 53533.4 ± 3474.3 | 26505.3 ± 1303.7 | 1.08 ± 0.20 | **2.19** ± 0.39 | 1.34 | 1.52 | 2.16 | 6.2e-16 / 1.7e-15 | 6.2e-16 / 1.9e-15 |
-| HRR_F_G | 72653.7 ± 1240.5 | 55509.3 ± 2586.0 | 27825.8 ± 397.1 | 1.31 ± 0.06 | **2.61** ± 0.06 | 1.51 | 1.62 | 2.59 | 1.1e-15 / 6.0e-15 | 5.9e-16 / 5.2e-15 |
-| HRR_G_F | 70602.5 ± 6238.7 | 57016.7 ± 2777.9 | 34771.5 ± 3697.8 | 1.24 ± 0.12 | **2.03** ± 0.28 | 1.46 | 1.40 | 2.14 | 1.7e-16 / 1.0e-15 | 1.9e-16 / 8.8e-16 |
-| HRR_H_D | 65358.9 ± 3724.5 | 52060.5 ± 5133.0 | 28163.8 ± 2404.8 | 1.26 ± 0.14 | **2.32** ± 0.24 | 1.44 | 1.68 | 2.33 | 1.2e-16 / 1.3e-15 | 2.0e-16 / 1.4e-15 |
-| HRR_I_P | 47935.9 ± 1140.9 | 44360.9 ± 282.9 | 19684.9 ± 885.6 | 1.08 ± 0.03 | **2.44** ± 0.12 | 1.47 | 1.61 | 2.32 | 2.5e-16 / 7.1e-16 | 1.6e-16 / 9.1e-16 |
-| HRR_P_I | 49443.2 ± 1288.4 | 45825.8 ± 823.9 | 20412.2 ± 513.3 | 1.08 ± 0.03 | **2.42** ± 0.09 | 1.43 | 1.67 | 2.39 | 4.9e-16 / 6.0e-16 | 4.9e-16 / 6.4e-16 |
-| HRR_D_I | 90169.6 ± 2272.2 | 79843.2 ± 1710.5 | 37183.1 ± 1015.3 | 1.13 ± 0.04 | **2.43** ± 0.09 | 1.55 | 1.62 | 2.31 | 3.7e-16 / 1.5e-15 | 2.4e-16 / 1.8e-15 |
-| HRR_F_H | 104611.7 ± 10865.0 | 86576.3 ± 4087.2 | 37766.7 ± 383.8 | 1.21 ± 0.14 | **2.77** ± 0.29 | 1.44 | 1.62 | 2.76 | 5.1e-16 / 4.7e-15 | 2.1e-16 / 5.8e-15 |
-| HRR_G_G | 112399.6 ± 8949.0 | 87708.3 ± 1955.3 | 41593.4 ± 509.1 | 1.28 ± 0.11 | **2.70** ± 0.22 | 1.61 | 1.63 | 2.70 | 2.8e-16 / 1.2e-15 | 2.0e-16 / 9.9e-16 |
-| HRR_H_F | 107274.7 ± 8912.4 | 89155.6 ± 4750.9 | 39350.5 ± 1088.9 | 1.20 ± 0.12 | **2.73** ± 0.24 | 1.57 | 1.61 | 2.79 | 2.3e-16 / 1.1e-15 | 1.9e-16 / 1.2e-15 |
-| HRR_I_D | 90297.0 ± 7894.8 | 80580.9 ± 1153.8 | 42130.1 ± 629.7 | 1.12 ± 0.10 | **2.14** ± 0.19 | 1.53 | 1.61 | 2.33 | 3.1e-16 / 1.4e-15 | 1.7e-16 / 1.2e-15 |
-| HRR_J_P | 73644.3 ± 5820.6 | 62341.5 ± 2772.9 | 34792.7 ± 1826.4 | 1.18 ± 0.11 | **2.12** ± 0.20 | 1.49 | 1.71 | 2.12 | 3.5e-16 / 1.0e-15 | 2.3e-16 / 8.5e-16 |
-| HRR_P_J | 77706.9 ± 2112.4 | 62845.3 ± 2225.5 | 34910.8 ± 1667.1 | 1.24 ± 0.06 | **2.23** ± 0.12 | 1.54 | 1.74 | 2.19 | 3.1e-16 / 8.1e-16 | 1.8e-16 / 8.1e-16 |
-| HRR_P_P_SAMECENTER | 1876.9 ± 89.6 | 1775.5 ± 88.0 | 2196.5 ± 55.6 | 1.06 ± 0.07 | **0.85** ± 0.05 | 1.12 | 1.09 | 0.88 | 1.9e-16 / 2.5e-16 | 1.9e-16 / 2.5e-16 |
-| HRR_D_P_SAMECENTER | 2911.5 ± 129.2 | 2871.4 ± 81.5 | 2473.2 ± 38.7 | 1.01 ± 0.05 | **1.18** ± 0.06 | 1.02 | 1.03 | 1.13 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
-| HRR_P_D_SAMECENTER | 2895.9 ± 128.5 | 2831.9 ± 33.0 | 2436.3 ± 93.1 | 1.02 ± 0.05 | **1.19** ± 0.07 | 1.01 | 1.01 | 1.12 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
-| HRR_D_D_SAMECENTER | 3921.8 ± 33.6 | 3901.9 ± 101.2 | 3125.8 ± 168.3 | 1.01 ± 0.03 | **1.25** ± 0.07 | 1.04 | 1.04 | 1.07 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
-| HRR_F_P_SAMECENTER | 3861.2 ± 31.5 | 3664.6 ± 87.3 | 3395.1 ± 79.9 | 1.05 ± 0.03 | **1.14** ± 0.03 | 1.04 | 1.04 | 1.07 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
-| HRR_P_F_SAMECENTER | 3839.4 ± 40.6 | 3739.3 ± 32.5 | 3457.2 ± 86.0 | 1.03 ± 0.01 | **1.11** ± 0.03 | 1.03 | 1.03 | 1.08 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
-| HRR_D_F_SAMECENTER | 5599.2 ± 46.7 | 5676.8 ± 64.2 | 5025.5 ± 81.3 | 0.99 ± 0.01 | **1.11** ± 0.02 | 1.02 | 1.02 | 1.15 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| HRR_F_D_SAMECENTER | 5528.1 ± 171.1 | 5549.6 ± 75.4 | 5157.7 ± 319.6 | 1.00 ± 0.03 | **1.07** ± 0.07 | 1.02 | 1.01 | 1.17 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| HRR_G_P_SAMECENTER | 5188.5 ± 92.7 | 5253.3 ± 83.1 | 4483.6 ± 65.1 | 0.99 ± 0.02 | **1.16** ± 0.03 | 1.01 | 1.01 | 1.17 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| HRR_P_G_SAMECENTER | 5297.8 ± 81.6 | 5306.0 ± 43.0 | 4718.3 ± 139.8 | 1.00 ± 0.02 | **1.12** ± 0.04 | 1.02 | 1.02 | 1.17 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
-| HRR_D_G_SAMECENTER | 10510.1 ± 594.8 | 9826.2 ± 383.3 | 7898.0 ± 300.0 | 1.07 ± 0.07 | **1.33** ± 0.09 | 1.13 | 1.31 | 1.34 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| HRR_F_F_SAMECENTER | 10609.6 ± 425.8 | 9582.3 ± 79.4 | 7963.6 ± 157.7 | 1.11 ± 0.05 | **1.33** ± 0.06 | 1.05 | 1.25 | 1.33 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| HRR_G_D_SAMECENTER | 9469.0 ± 462.8 | 9663.0 ± 457.6 | 7760.7 ± 118.1 | 0.98 ± 0.07 | **1.22** ± 0.06 | 1.02 | 1.10 | 1.22 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| HRR_H_P_SAMECENTER | 9249.4 ± 298.2 | 8483.2 ± 46.6 | 6733.1 ± 148.9 | 1.09 ± 0.04 | **1.37** ± 0.05 | 1.06 | 1.23 | 1.37 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| HRR_P_H_SAMECENTER | 8870.2 ± 105.7 | 8841.3 ± 246.7 | 6486.3 ± 351.4 | 1.00 ± 0.03 | **1.37** ± 0.08 | 0.99 | 1.24 | 1.29 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
-| HRR_D_H_SAMECENTER | 18046.9 ± 503.6 | 17846.8 ± 187.2 | 12015.0 ± 162.1 | 1.01 ± 0.03 | **1.50** ± 0.05 | 0.99 | 1.25 | 1.48 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| HRR_F_G_SAMECENTER | 18554.4 ± 2564.4 | 17821.6 ± 1578.6 | 12903.4 ± 108.9 | 1.04 ± 0.17 | **1.44** ± 0.20 | 0.96 | 1.13 | 1.43 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| HRR_G_F_SAMECENTER | 18502.4 ± 2144.7 | 18950.3 ± 1338.9 | 13020.4 ± 162.0 | 0.98 ± 0.13 | **1.42** ± 0.17 | 1.01 | 1.16 | 1.40 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| HRR_H_D_SAMECENTER | 19685.0 ± 300.4 | 17778.1 ± 349.8 | 12032.5 ± 197.1 | 1.11 ± 0.03 | **1.64** ± 0.04 | 1.09 | 1.33 | 1.65 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| HRR_I_P_SAMECENTER | 15940.0 ± 387.7 | 16873.9 ± 927.3 | 10401.7 ± 252.0 | 0.94 ± 0.06 | **1.53** ± 0.05 | 1.01 | 1.17 | 1.55 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| HRR_P_I_SAMECENTER | 16098.9 ± 1466.9 | 15119.9 ± 522.5 | 10492.0 ± 338.7 | 1.06 ± 0.10 | **1.53** ± 0.15 | 1.10 | 1.24 | 1.49 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
-| HRR_D_I_SAMECENTER | 30185.2 ± 3152.2 | 30835.8 ± 3109.1 | 18605.0 ± 226.8 | 0.98 ± 0.14 | **1.62** ± 0.17 | 1.29 | 1.31 | 1.65 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
-| HRR_F_H_SAMECENTER | 35526.2 ± 2315.8 | 35065.3 ± 1700.6 | 21039.8 ± 572.4 | 1.01 ± 0.08 | **1.69** ± 0.12 | 1.24 | 1.44 | 1.70 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
-| HRR_G_G_SAMECENTER | 37358.5 ± 3415.1 | 37133.1 ± 2810.9 | 21248.5 ± 546.4 | 1.01 ± 0.12 | **1.76** ± 0.17 | 1.22 | 1.45 | 1.73 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
-| HRR_H_F_SAMECENTER | 34643.5 ± 1947.0 | 32448.3 ± 3478.6 | 20879.1 ± 472.2 | 1.07 ± 0.13 | **1.66** ± 0.10 | 1.29 | 1.47 | 1.67 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
-| HRR_I_D_SAMECENTER | 35387.2 ± 1227.0 | 34510.5 ± 239.5 | 18679.4 ± 214.8 | 1.03 ± 0.04 | **1.89** ± 0.07 | 1.33 | 1.53 | 1.90 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
-| HRR_J_P_SAMECENTER | 30685.8 ± 929.5 | 28588.6 ± 1338.8 | 15792.7 ± 500.6 | 1.07 ± 0.06 | **1.94** ± 0.09 | 1.36 | 1.53 | 1.93 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
-| HRR_P_J_SAMECENTER | 31828.1 ± 2135.8 | 30740.0 ± 1346.2 | 16088.9 ± 344.1 | 1.04 ± 0.08 | **1.98** ± 0.14 | 1.64 | 1.51 | 2.00 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
+| VRR_P_S | 1011.0 ± 63.9 | 1089.5 ± 48.6 | 1044.2 ± 11.0 | 0.93 ± 0.07 | **0.97** ± 0.06 | 0.94 | 0.94 | 1.03 | 2.5e-16 / 3.1e-16 | 1.5e-16 / 2.0e-16 |
+| VRR_S_P | 998.0 ± 18.1 | 1078.7 ± 55.9 | 1053.2 ± 12.1 | 0.93 ± 0.05 | **0.95** ± 0.02 | 0.92 | 0.94 | 1.00 | 2.7e-16 / 2.7e-16 | 1.9e-16 / 2.1e-16 |
+| VRR_D_S | 1600.5 ± 195.4 | 1478.1 ± 114.0 | 1484.7 ± 233.7 | 1.08 ± 0.16 | **1.08** ± 0.21 | 1.16 | 1.07 | 1.04 | 3.3e-16 / 3.4e-16 | 2.2e-16 / 2.7e-16 |
+| VRR_P_P | 2267.0 ± 170.3 | 1956.5 ± 350.4 | 1940.0 ± 169.4 | 1.16 ± 0.23 | **1.17** ± 0.13 | 1.14 | 1.11 | 1.20 | 2.4e-16 / 2.9e-16 | 2.2e-16 / 2.6e-16 |
+| VRR_S_D | 1587.1 ± 115.0 | 1830.6 ± 280.4 | 1427.8 ± 115.7 | 0.87 ± 0.15 | **1.11** ± 0.12 | 0.98 | 1.07 | 1.07 | 2.2e-16 / 2.7e-16 | 2.2e-16 / 1.6e-16 |
+| VRR_D_P | 4873.4 ± 938.7 | 3453.2 ± 436.4 | 3965.6 ± 181.9 | 1.41 ± 0.33 | **1.23** ± 0.24 | 1.37 | 1.39 | 1.31 | 2.4e-16 / 3.8e-16 | 3.7e-16 / 2.7e-16 |
+| VRR_F_S | 2761.8 ± 313.2 | 2483.1 ± 341.9 | 2197.9 ± 211.5 | 1.11 ± 0.20 | **1.26** ± 0.19 | 1.17 | 1.18 | 1.18 | 2.2e-16 / 4.1e-16 | 2.2e-16 / 2.0e-16 |
+| VRR_P_D | 4741.1 ± 161.8 | 3552.9 ± 299.5 | 4003.1 ± 148.9 | 1.33 ± 0.12 | **1.18** ± 0.06 | 1.27 | 1.26 | 1.30 | 1.9e-16 / 3.6e-16 | 1.9e-16 / 2.1e-16 |
+| VRR_S_F | 2920.8 ± 254.9 | 2633.0 ± 449.3 | 2326.2 ± 243.5 | 1.11 ± 0.21 | **1.26** ± 0.17 | 1.28 | 1.26 | 1.28 | 2.6e-16 / 3.4e-16 | 3.2e-16 / 2.2e-16 |
+| VRR_D_D | 16423.6 ± 1955.0 | 11770.4 ± 833.6 | 7354.2 ± 239.3 | 1.40 ± 0.19 | **2.23** ± 0.28 | 1.65 | 2.02 | 2.21 | 3.1e-16 / 4.5e-16 | 7.4e-16 / 3.6e-16 |
+| VRR_F_P | 14294.8 ± 737.0 | 7872.7 ± 1043.7 | 5228.3 ± 33.6 | 1.82 ± 0.26 | **2.73** ± 0.14 | 1.98 | 2.80 | 2.76 | 3.7e-16 / 4.8e-16 | 2.1e-16 / 3.2e-16 |
+| VRR_G_S | 4976.5 ± 763.1 | 4433.9 ± 285.5 | 3218.3 ± 254.3 | 1.12 ± 0.19 | **1.55** ± 0.27 | 1.55 | 1.59 | 1.63 | 3.1e-16 / 3.1e-16 | 2.5e-16 / 2.3e-16 |
+| VRR_P_F | 11545.5 ± 2008.0 | 7202.4 ± 822.3 | 6442.7 ± 161.3 | 1.60 ± 0.33 | **1.79** ± 0.31 | 1.77 | 1.96 | 1.80 | 3.1e-16 / 2.6e-16 | 3.2e-16 / 3.1e-16 |
+| VRR_S_G | 5527.0 ± 287.9 | 4225.9 ± 226.2 | 3281.0 ± 179.1 | 1.31 ± 0.10 | **1.68** ± 0.13 | 1.73 | 1.71 | 1.83 | 3.6e-16 / 3.5e-16 | 3.8e-16 / 2.1e-16 |
+| VRR_D_F | 38250.1 ± 1598.9 | 28432.7 ± 1142.4 | 15360.6 ± 552.6 | 1.35 ± 0.08 | **2.49** ± 0.14 | 1.31 | 1.61 | 2.48 | 4.4e-16 / 4.7e-16 | 3.6e-16 / 3.6e-16 |
+| VRR_F_D | 41019.2 ± 4415.4 | 28960.3 ± 996.4 | 12132.4 ± 351.2 | 1.42 ± 0.16 | **3.38** ± 0.38 | 1.73 | 2.03 | 3.40 | 3.1e-16 / 5.8e-16 | 3.7e-16 / 5.4e-16 |
+| VRR_G_P | 31562.9 ± 1298.3 | 16886.7 ± 1528.9 | 9100.1 ± 339.9 | 1.87 ± 0.19 | **3.47** ± 0.19 | 1.75 | 2.71 | 3.47 | 3.8e-16 / 3.1e-16 | 4.2e-16 / 2.8e-16 |
+| VRR_H_S | 9526.0 ± 1524.9 | 8212.4 ± 966.6 | 6580.5 ± 159.6 | 1.16 ± 0.23 | **1.45** ± 0.23 | 1.59 | 1.51 | 1.50 | 3.0e-16 / 4.1e-16 | 3.0e-16 / 1.5e-16 |
+| VRR_P_G | 25525.8 ± 1702.4 | 18688.2 ± 1646.8 | 9324.1 ± 258.2 | 1.37 ± 0.15 | **2.74** ± 0.20 | 1.40 | 1.77 | 2.73 | 3.2e-16 / 2.9e-16 | 3.0e-16 / 4.0e-16 |
+| VRR_S_H | 9639.2 ± 990.6 | 8222.3 ± 418.4 | 6531.2 ± 142.8 | 1.17 ± 0.13 | **1.48** ± 0.16 | 1.59 | 1.69 | 1.49 | 3.4e-16 / 2.9e-16 | 3.4e-16 / 2.5e-16 |
+| VRR_D_G | 75220.5 ± 2738.2 | 54726.0 ± 1617.8 | 34157.6 ± 1315.6 | 1.37 ± 0.06 | **2.20** ± 0.12 | 1.57 | 1.63 | 2.00 | 2.8e-16 / 3.4e-16 | 3.2e-16 / 2.5e-16 |
+| VRR_F_F | 86875.4 ± 2637.4 | 68788.8 ± 1935.1 | 30161.0 ± 1639.5 | 1.26 ± 0.05 | **2.88** ± 0.18 | 1.77 | 2.00 | 2.81 | 2.1e-16 / 4.7e-16 | 2.3e-16 / 3.7e-16 |
+| VRR_G_D | 80363.7 ± 5325.4 | 50740.1 ± 1426.2 | 24351.9 ± 981.9 | 1.58 ± 0.11 | **3.30** ± 0.26 | 2.05 | 2.23 | 3.33 | 2.4e-16 / 4.8e-16 | 2.0e-16 / 4.0e-16 |
+| VRR_H_P | 51401.3 ± 4204.9 | 30849.1 ± 1164.8 | 14597.0 ± 966.8 | 1.67 ± 0.15 | **3.52** ± 0.37 | 1.76 | 2.46 | 3.65 | 2.1e-16 / 4.0e-16 | 2.5e-16 / 4.3e-16 |
+| VRR_I_S | 16182.1 ± 1187.6 | 14568.7 ± 994.2 | 9486.7 ± 85.0 | 1.11 ± 0.11 | **1.71** ± 0.13 | 1.74 | 1.78 | 1.72 | 2.6e-16 / 4.3e-16 | 2.3e-16 / 4.3e-16 |
+| VRR_P_H | 40450.6 ± 4217.1 | 29690.4 ± 1266.7 | 17565.7 ± 729.7 | 1.36 ± 0.15 | **2.30** ± 0.26 | 1.44 | 1.64 | 2.33 | 2.3e-16 / 3.6e-16 | 1.6e-16 / 4.7e-16 |
+| VRR_S_I | 16278.6 ± 999.1 | 15074.0 ± 1366.3 | 9458.6 ± 118.1 | 1.08 ± 0.12 | **1.72** ± 0.11 | 1.71 | 1.80 | 1.71 | 2.5e-16 / 3.8e-16 | 2.2e-16 / 3.7e-16 |
+| VRR_D_H | 171992.9 ± 104594.9 | 82079.0 ± 3965.3 | 57144.8 ± 1954.7 | 2.10 ± 1.28 | **3.01** ± 1.83 | 2.06 | 2.52 | 3.10 | 2.6e-16 / 4.2e-16 | 2.4e-16 / 5.4e-16 |
+| VRR_F_G | 168373.9 ± 840.8 | 136404.2 ± 6025.8 | 50683.6 ± 1544.9 | 1.23 ± 0.05 | **3.32** ± 0.10 | 1.97 | 2.39 | 3.29 | 1.8e-16 / 4.8e-16 | 3.1e-16 / 5.1e-16 |
+| VRR_G_F | 187077.6 ± 2820.7 | 112554.3 ± 5051.3 | 42557.7 ± 1469.7 | 1.66 ± 0.08 | **4.40** ± 0.17 | 2.35 | 2.91 | 4.35 | 2.2e-16 / 6.7e-16 | 2.1e-16 / 6.0e-16 |
+| VRR_H_D | 170070.8 ± 3345.0 | 78849.3 ± 3219.3 | 36842.3 ± 1310.8 | 2.16 ± 0.10 | **4.62** ± 0.19 | 3.18 | 3.33 | 4.34 | 1.7e-16 / 6.2e-16 | 2.9e-16 / 5.9e-16 |
+| VRR_I_P | 108092.9 ± 935.6 | 47026.6 ± 1831.9 | 28350.4 ± 1750.9 | 2.30 ± 0.09 | **3.81** ± 0.24 | 2.41 | 3.43 | 3.82 | 2.5e-16 / 4.4e-16 | 2.9e-16 / 3.4e-16 |
+| VRR_J_S | 26416.8 ± 964.0 | 26156.4 ± 1324.3 | 15508.1 ± 491.8 | 1.01 ± 0.06 | **1.70** ± 0.08 | 1.31 | 1.65 | 1.73 | 1.7e-16 / 2.8e-16 | 1.6e-16 / 2.8e-16 |
+| VRR_P_I | 67939.4 ± 4021.8 | 48684.0 ± 2517.3 | 31463.8 ± 2141.6 | 1.40 ± 0.11 | **2.16** ± 0.19 | 1.41 | 1.85 | 2.30 | 2.7e-16 / 2.4e-16 | 3.1e-16 / 3.3e-16 |
+| VRR_S_J | 26453.0 ± 663.9 | 29621.8 ± 1526.8 | 15415.9 ± 755.3 | 0.89 ± 0.05 | **1.72** ± 0.09 | 1.29 | 1.77 | 1.76 | 4.3e-16 / 2.5e-16 | 4.3e-16 / 3.1e-16 |
+| VRR_D_I | 201057.2 ± 4979.3 | 126002.6 ± 4180.5 | 77377.0 ± 4946.9 | 1.60 ± 0.07 | **2.60** ± 0.18 | 1.62 | 2.09 | 2.63 | 2.5e-16 / 2.9e-16 | 3.3e-16 / 4.1e-16 |
+| VRR_F_H | 284492.0 ± 4985.4 | 208300.4 ± 1345.6 | 100021.0 ± 6669.1 | 1.37 ± 0.03 | **2.84** ± 0.20 | 2.27 | 2.53 | 2.98 | 1.6e-16 / 5.6e-16 | 2.4e-16 / 5.4e-16 |
+| VRR_G_G | 338228.2 ± 1271.2 | 243556.1 ± 2639.2 | 83915.2 ± 2943.9 | 1.39 ± 0.02 | **4.03** ± 0.14 | 2.76 | 3.57 | 4.18 | 1.7e-16 / 5.1e-16 | 3.4e-16 / 6.2e-16 |
+| VRR_H_F | 417236.6 ± 138109.2 | 190246.0 ± 1318.2 | 70594.8 ± 3028.5 | 2.19 ± 0.73 | **5.91** ± 1.97 | 3.78 | 5.07 | 6.30 | 3.4e-16 / 5.8e-16 | 3.5e-16 / 7.2e-16 |
+| VRR_I_D | 298660.9 ± 2874.7 | 118548.0 ± 4044.6 | 57815.6 ± 20994.1 | 2.52 ± 0.09 | **5.17** ± 1.88 | 3.80 | 4.90 | 6.22 | 2.4e-16 / 9.5e-16 | 4.5e-16 / 7.2e-16 |
+| VRR_J_P | 167804.7 ± 1533.2 | 68571.0 ± 1292.0 | 37261.7 ± 1568.0 | 2.45 ± 0.05 | **4.50** ± 0.19 | 2.76 | 3.81 | 4.55 | 2.4e-16 / 5.8e-16 | 3.5e-16 / 5.1e-16 |
+| VRR_K_S | 46146.1 ± 2277.8 | 42225.1 ± 1929.0 | 22413.9 ± 970.1 | 1.09 ± 0.07 | **2.06** ± 0.14 | 1.47 | 1.93 | 2.10 | 3.6e-16 / 2.6e-16 | 2.5e-16 / 2.8e-16 |
+| VRR_P_J | 110990.3 ± 770.5 | 70313.9 ± 2304.4 | 45964.5 ± 456.1 | 1.58 ± 0.05 | **2.41** ± 0.03 | 1.75 | 2.19 | 2.46 | 1.7e-16 / 2.7e-16 | 1.6e-16 / 6.5e-16 |
+| VRR_S_K | 42181.3 ± 4400.7 | 43746.5 ± 1382.0 | 21564.8 ± 1165.4 | 0.96 ± 0.11 | **1.96** ± 0.23 | 1.32 | 1.62 | 1.94 | 2.5e-16 / 4.0e-16 | 1.6e-16 / 4.3e-16 |
+| VRR_P_S_SAMECENTER | 1003.9 ± 101.5 | 1032.7 ± 62.3 | 949.5 ± 96.2 | 0.97 ± 0.11 | **1.06** ± 0.15 | 1.04 | 1.03 | 1.04 | 1.0e-16 / 2.2e-16 | 1.0e-16 / 2.2e-16 |
+| VRR_S_P_SAMECENTER | 1018.6 ± 94.2 | 997.2 ± 107.9 | 924.5 ± 98.2 | 1.02 ± 0.15 | **1.10** ± 0.16 | 1.08 | 1.10 | 1.08 | 1.0e-16 / 2.2e-16 | 1.0e-16 / 2.2e-16 |
+| VRR_D_S_SAMECENTER | 1765.1 ± 150.3 | 1834.9 ± 117.4 | 1754.6 ± 113.1 | 0.96 ± 0.10 | **1.01** ± 0.11 | 0.99 | 0.99 | 1.00 | 1.9e-16 / 2.5e-16 | 1.9e-16 / 2.5e-16 |
+| VRR_P_P_SAMECENTER | 2238.8 ± 134.2 | 2028.4 ± 101.7 | 2069.1 ± 124.7 | 1.10 ± 0.09 | **1.08** ± 0.09 | 1.08 | 1.05 | 0.95 | 1.9e-16 / 2.5e-16 | 1.9e-16 / 2.5e-16 |
+| VRR_S_D_SAMECENTER | 1650.8 ± 45.9 | 1689.7 ± 22.6 | 1668.5 ± 31.9 | 0.98 ± 0.03 | **0.99** ± 0.03 | 0.98 | 0.98 | 0.99 | 1.9e-16 / 2.5e-16 | 1.9e-16 / 2.5e-16 |
+| VRR_D_P_SAMECENTER | 3629.2 ± 267.0 | 3570.4 ± 368.1 | 3216.8 ± 93.0 | 1.02 ± 0.13 | **1.13** ± 0.09 | 0.98 | 0.99 | 1.02 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
+| VRR_F_S_SAMECENTER | 2713.4 ± 130.8 | 2688.8 ± 34.0 | 2650.9 ± 39.3 | 1.01 ± 0.05 | **1.02** ± 0.05 | 1.01 | 1.02 | 1.05 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
+| VRR_P_D_SAMECENTER | 3527.8 ± 186.8 | 3430.1 ± 206.8 | 3243.8 ± 114.1 | 1.03 ± 0.08 | **1.09** ± 0.07 | 0.98 | 0.98 | 0.98 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
+| VRR_S_F_SAMECENTER | 2753.1 ± 97.9 | 2692.6 ± 99.0 | 2664.4 ± 59.1 | 1.02 ± 0.05 | **1.03** ± 0.04 | 1.02 | 1.04 | 1.05 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
+| VRR_D_D_SAMECENTER | 5925.8 ± 210.9 | 5105.1 ± 179.1 | 5533.0 ± 329.9 | 1.16 ± 0.06 | **1.07** ± 0.07 | 1.01 | 1.00 | 1.18 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
+| VRR_F_P_SAMECENTER | 5377.0 ± 357.2 | 5199.8 ± 285.7 | 4726.5 ± 218.7 | 1.03 ± 0.09 | **1.14** ± 0.09 | 1.04 | 1.05 | 1.27 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
+| VRR_G_S_SAMECENTER | 3434.2 ± 113.5 | 3676.6 ± 153.1 | 3409.8 ± 105.2 | 0.93 ± 0.05 | **1.01** ± 0.05 | 1.00 | 1.00 | 1.08 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
+| VRR_P_F_SAMECENTER | 5126.0 ± 407.4 | 5069.2 ± 409.9 | 4567.6 ± 311.5 | 1.01 ± 0.11 | **1.12** ± 0.12 | 1.00 | 0.99 | 1.06 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
+| VRR_S_G_SAMECENTER | 3461.3 ± 99.2 | 3731.0 ± 189.0 | 3449.3 ± 154.3 | 0.93 ± 0.05 | **1.00** ± 0.05 | 0.99 | 0.99 | 1.05 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
+| VRR_D_F_SAMECENTER | 16769.6 ± 1569.5 | 16032.6 ± 799.5 | 7523.5 ± 339.7 | 1.05 ± 0.11 | **2.23** ± 0.23 | 0.93 | 1.22 | 2.13 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| VRR_F_D_SAMECENTER | 16602.7 ± 710.5 | 16212.1 ± 1020.7 | 7277.2 ± 203.4 | 1.02 ± 0.08 | **2.28** ± 0.12 | 1.04 | 1.02 | 2.26 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| VRR_G_P_SAMECENTER | 8535.9 ± 803.0 | 9895.5 ± 675.2 | 5100.5 ± 74.5 | 0.86 ± 0.10 | **1.67** ± 0.16 | 0.83 | 0.90 | 1.66 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| VRR_H_S_SAMECENTER | 4376.1 ± 120.2 | 4374.5 ± 186.0 | 4570.8 ± 64.0 | 1.00 ± 0.05 | **0.96** ± 0.03 | 0.99 | 0.99 | 1.00 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| VRR_P_G_SAMECENTER | 9081.0 ± 567.1 | 10578.2 ± 415.0 | 5248.9 ± 159.2 | 0.86 ± 0.06 | **1.73** ± 0.12 | 0.95 | 1.09 | 1.69 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| VRR_S_H_SAMECENTER | 4489.7 ± 248.8 | 4496.2 ± 233.2 | 4574.1 ± 44.2 | 1.00 ± 0.08 | **0.98** ± 0.06 | 1.02 | 1.02 | 1.03 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| VRR_D_G_SAMECENTER | 31251.7 ± 3353.3 | 32533.8 ± 915.8 | 13532.2 ± 305.0 | 0.96 ± 0.11 | **2.31** ± 0.25 | 0.94 | 0.98 | 2.34 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| VRR_F_F_SAMECENTER | 35208.0 ± 866.3 | 35685.0 ± 670.5 | 14336.9 ± 273.5 | 0.99 ± 0.03 | **2.46** ± 0.08 | 0.97 | 0.93 | 2.41 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| VRR_G_D_SAMECENTER | 28961.8 ± 3716.3 | 31325.2 ± 1042.2 | 12854.6 ± 493.7 | 0.92 ± 0.12 | **2.25** ± 0.30 | 0.86 | 0.93 | 2.21 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| VRR_H_P_SAMECENTER | 21247.8 ± 1531.6 | 21295.5 ± 918.3 | 8313.4 ± 186.0 | 1.00 ± 0.08 | **2.56** ± 0.19 | 1.08 | 1.20 | 2.52 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| VRR_I_S_SAMECENTER | 7059.5 ± 227.1 | 6876.7 ± 220.2 | 6044.8 ± 145.2 | 1.03 ± 0.05 | **1.17** ± 0.05 | 1.06 | 1.29 | 1.15 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| VRR_P_H_SAMECENTER | 21463.1 ± 908.7 | 19903.7 ± 1311.1 | 9034.7 ± 936.2 | 1.08 ± 0.08 | **2.38** ± 0.27 | 1.05 | 1.17 | 2.44 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| VRR_S_I_SAMECENTER | 7134.6 ± 103.6 | 7015.2 ± 221.5 | 6169.7 ± 169.4 | 1.02 ± 0.04 | **1.16** ± 0.04 | 1.01 | 1.22 | 1.14 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| VRR_D_H_SAMECENTER | 49648.3 ± 1077.6 | 48743.1 ± 1870.2 | 20158.2 ± 1718.8 | 1.02 ± 0.04 | **2.46** ± 0.22 | 1.01 | 1.02 | 2.59 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| VRR_F_G_SAMECENTER | 62105.6 ± 636.0 | 62377.6 ± 1412.8 | 20272.8 ± 963.0 | 1.00 ± 0.02 | **3.06** ± 0.15 | 0.97 | 1.08 | 3.02 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| VRR_G_F_SAMECENTER | 58891.5 ± 2244.9 | 60243.0 ± 2459.6 | 20290.5 ± 1099.4 | 0.98 ± 0.05 | **2.90** ± 0.19 | 0.98 | 1.11 | 2.96 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| VRR_H_D_SAMECENTER | 50850.8 ± 1398.1 | 50071.3 ± 979.5 | 21038.8 ± 879.8 | 1.02 ± 0.03 | **2.42** ± 0.12 | 1.04 | 1.10 | 2.39 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| VRR_I_P_SAMECENTER | 30424.3 ± 1949.6 | 31791.7 ± 830.2 | 16143.8 ± 373.5 | 0.96 ± 0.07 | **1.88** ± 0.13 | 0.95 | 1.09 | 1.92 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| VRR_J_S_SAMECENTER | 11563.4 ± 1398.6 | 13454.8 ± 1346.0 | 9231.4 ± 104.8 | 0.86 ± 0.13 | **1.25** ± 0.15 | 0.83 | 1.01 | 1.22 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| VRR_P_I_SAMECENTER | 31404.8 ± 1214.0 | 30088.2 ± 692.3 | 16123.3 ± 197.1 | 1.04 ± 0.05 | **1.95** ± 0.08 | 0.99 | 1.07 | 1.86 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| VRR_S_J_SAMECENTER | 11680.5 ± 1400.1 | 13046.4 ± 1506.5 | 9281.4 ± 246.1 | 0.90 ± 0.15 | **1.26** ± 0.15 | 0.83 | 1.06 | 1.26 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| VRR_D_I_SAMECENTER | 73610.6 ± 1576.7 | 74794.8 ± 2963.1 | 28986.6 ± 1200.4 | 0.98 ± 0.04 | **2.54** ± 0.12 | 0.99 | 1.17 | 2.37 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
+| VRR_F_H_SAMECENTER | 96280.5 ± 4227.6 | 96533.7 ± 2083.5 | 35505.6 ± 1496.5 | 1.00 ± 0.05 | **2.71** ± 0.17 | 1.00 | 0.99 | 2.83 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
+| VRR_G_G_SAMECENTER | 101639.1 ± 1880.0 | 103046.8 ± 1450.8 | 36341.4 ± 1551.2 | 0.99 ± 0.02 | **2.80** ± 0.13 | 0.99 | 1.11 | 2.82 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
+| VRR_H_F_SAMECENTER | 94524.5 ± 2440.4 | 95651.2 ± 892.7 | 33193.6 ± 1271.5 | 0.99 ± 0.03 | **2.85** ± 0.13 | 0.99 | 1.18 | 2.67 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
+| VRR_I_D_SAMECENTER | 73811.0 ± 1646.0 | 74906.8 ± 1705.6 | 28496.9 ± 2808.9 | 0.99 ± 0.03 | **2.59** ± 0.26 | 0.99 | 1.24 | 2.53 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
+| VRR_J_P_SAMECENTER | 48278.7 ± 1518.9 | 48340.3 ± 1321.8 | 26145.0 ± 1292.5 | 1.00 ± 0.04 | **1.85** ± 0.11 | 1.01 | 1.23 | 1.87 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
+| VRR_K_S_SAMECENTER | 27171.7 ± 2520.8 | 27089.7 ± 1364.0 | 14127.3 ± 589.2 | 1.00 ± 0.11 | **1.92** ± 0.20 | 1.43 | 1.65 | 1.91 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
+| VRR_P_J_SAMECENTER | 48516.8 ± 2381.9 | 49511.2 ± 1650.1 | 25444.9 ± 761.2 | 0.98 ± 0.06 | **1.91** ± 0.11 | 1.00 | 1.23 | 1.86 | 2.8e-16 / 5.2e-16 | 3.1e-16 / 5.2e-16 |
+| VRR_S_K_SAMECENTER | 26632.9 ± 1104.6 | 28188.4 ± 996.8 | 13957.9 ± 400.0 | 0.94 ± 0.05 | **1.91** ± 0.10 | 1.31 | 1.63 | 1.90 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
+| HRR_P_P | 2168.3 ± 105.2 | 2235.9 ± 165.7 | 2239.2 ± 95.7 | 0.97 ± 0.09 | **0.97** ± 0.06 | 0.96 | 0.93 | 1.06 | 3.8e-16 / 5.8e-16 | 2.1e-16 / 5.8e-16 |
+| HRR_D_P | 3501.5 ± 46.9 | 3551.1 ± 154.3 | 3094.7 ± 248.7 | 0.99 ± 0.04 | **1.13** ± 0.09 | 1.00 | 1.00 | 1.08 | 2.5e-16 / 4.4e-16 | 2.1e-16 / 5.4e-16 |
+| HRR_P_D | 3333.2 ± 163.2 | 3292.0 ± 132.0 | 2941.6 ± 177.0 | 1.01 ± 0.06 | **1.13** ± 0.09 | 1.02 | 1.00 | 1.09 | 3.6e-16 / 1.7e-15 | 2.9e-16 / 1.2e-15 |
+| HRR_D_D | 10785.0 ± 712.8 | 7450.8 ± 411.8 | 5498.8 ± 167.7 | 1.45 ± 0.12 | **1.96** ± 0.14 | 1.61 | 1.79 | 1.96 | 4.3e-16 / 7.0e-16 | 2.9e-16 / 5.9e-16 |
+| HRR_F_P | 8993.2 ± 1043.4 | 6415.4 ± 131.2 | 5107.8 ± 1149.1 | 1.40 ± 0.17 | **1.76** ± 0.45 | 1.70 | 1.71 | 1.98 | 3.3e-16 / 7.5e-16 | 2.4e-16 / 6.7e-16 |
+| HRR_P_F | 8476.0 ± 1026.7 | 6643.0 ± 463.4 | 4872.7 ± 125.8 | 1.28 ± 0.18 | **1.74** ± 0.22 | 1.64 | 1.66 | 1.81 | 5.7e-16 / 9.7e-16 | 2.9e-16 / 7.7e-16 |
+| HRR_D_F | 24844.9 ± 2792.0 | 19642.6 ± 674.6 | 9601.6 ± 363.0 | 1.26 ± 0.15 | **2.59** ± 0.31 | 1.68 | 1.73 | 2.56 | 5.0e-16 / 3.7e-15 | 4.7e-16 / 4.2e-15 |
+| HRR_F_D | 26398.7 ± 2039.5 | 19962.0 ± 455.5 | 9180.4 ± 243.2 | 1.32 ± 0.11 | **2.88** ± 0.23 | 1.75 | 1.85 | 2.86 | 5.3e-16 / 1.3e-15 | 5.5e-16 / 1.3e-15 |
+| HRR_G_P | 18845.2 ± 1881.4 | 15802.4 ± 729.9 | 7669.5 ± 340.7 | 1.19 ± 0.13 | **2.46** ± 0.27 | 1.61 | 1.88 | 2.40 | 4.0e-16 / 7.6e-16 | 3.8e-16 / 1.0e-15 |
+| HRR_P_G | 16609.3 ± 2200.6 | 14720.5 ± 845.9 | 8085.2 ± 372.3 | 1.13 ± 0.16 | **2.05** ± 0.29 | 1.38 | 1.59 | 2.05 | 3.4e-16 / 1.0e-15 | 3.4e-16 / 1.2e-15 |
+| HRR_D_G | 41965.2 ± 850.2 | 32301.9 ± 684.2 | 15700.1 ± 490.3 | 1.30 ± 0.04 | **2.67** ± 0.10 | 1.39 | 1.61 | 2.68 | 3.5e-16 / 2.8e-15 | 3.5e-16 / 1.8e-15 |
+| HRR_F_F | 44588.7 ± 1251.7 | 36200.7 ± 791.3 | 21364.4 ± 395.4 | 1.23 ± 0.04 | **2.09** ± 0.07 | 1.42 | 1.53 | 2.08 | 1.9e-16 / 8.3e-16 | 2.3e-16 / 8.3e-16 |
+| HRR_G_D | 37914.6 ± 2215.8 | 31124.8 ± 1966.8 | 15727.7 ± 596.9 | 1.22 ± 0.10 | **2.41** ± 0.17 | 1.33 | 1.51 | 2.39 | 2.6e-16 / 1.1e-15 | 2.8e-16 / 1.1e-15 |
+| HRR_H_P | 35457.4 ± 2740.6 | 32185.4 ± 1585.4 | 12660.8 ± 347.1 | 1.10 ± 0.10 | **2.80** ± 0.23 | 1.43 | 1.63 | 2.81 | 2.5e-16 / 9.2e-16 | 2.4e-16 / 1.1e-15 |
+| HRR_P_H | 36658.8 ± 1538.7 | 31255.4 ± 2816.5 | 13501.9 ± 223.4 | 1.17 ± 0.12 | **2.72** ± 0.12 | 1.48 | 1.67 | 2.78 | 3.1e-16 / 1.2e-15 | 2.8e-16 / 7.3e-16 |
+| HRR_D_H | 63680.0 ± 6236.1 | 53261.8 ± 3037.1 | 26061.0 ± 501.8 | 1.20 ± 0.14 | **2.44** ± 0.24 | 1.48 | 1.56 | 2.50 | 6.2e-16 / 1.7e-15 | 6.2e-16 / 1.9e-15 |
+| HRR_F_G | 72518.9 ± 4991.2 | 55036.1 ± 2415.3 | 27866.5 ± 1073.3 | 1.32 ± 0.11 | **2.60** ± 0.21 | 1.58 | 1.64 | 2.51 | 1.1e-15 / 6.0e-15 | 5.9e-16 / 5.2e-15 |
+| HRR_G_F | 71697.1 ± 6448.5 | 54884.0 ± 1104.7 | 32771.4 ± 1889.9 | 1.31 ± 0.12 | **2.19** ± 0.23 | 1.49 | 1.43 | 2.10 | 1.7e-16 / 1.0e-15 | 1.9e-16 / 8.8e-16 |
+| HRR_H_D | 62144.6 ± 3439.3 | 56073.2 ± 2221.6 | 26921.3 ± 501.7 | 1.11 ± 0.08 | **2.31** ± 0.13 | 1.36 | 1.59 | 2.20 | 1.2e-16 / 1.3e-15 | 2.0e-16 / 1.4e-15 |
+| HRR_I_P | 46640.2 ± 2004.5 | 42724.1 ± 767.2 | 20558.9 ± 542.4 | 1.09 ± 0.05 | **2.27** ± 0.11 | 1.44 | 1.50 | 2.26 | 2.5e-16 / 7.1e-16 | 1.6e-16 / 9.1e-16 |
+| HRR_P_I | 46368.0 ± 4938.7 | 43831.5 ± 1448.9 | 20912.0 ± 504.6 | 1.06 ± 0.12 | **2.22** ± 0.24 | 1.34 | 1.49 | 2.23 | 4.9e-16 / 6.0e-16 | 4.9e-16 / 6.4e-16 |
+| HRR_D_I | 89466.6 ± 2565.2 | 77658.9 ± 5792.5 | 38132.1 ± 519.8 | 1.15 ± 0.09 | **2.35** ± 0.07 | 1.57 | 1.62 | 2.32 | 3.7e-16 / 1.5e-15 | 2.4e-16 / 1.8e-15 |
+| HRR_F_H | 104773.0 ± 6351.7 | 83094.2 ± 3769.8 | 39282.4 ± 2386.0 | 1.26 ± 0.10 | **2.67** ± 0.23 | 1.49 | 1.60 | 2.75 | 5.1e-16 / 4.7e-15 | 2.1e-16 / 5.8e-15 |
+| HRR_G_G | 113329.8 ± 8446.2 | 91503.0 ± 2286.7 | 41360.0 ± 1260.7 | 1.24 ± 0.10 | **2.74** ± 0.22 | 1.56 | 1.58 | 2.77 | 2.8e-16 / 1.2e-15 | 2.0e-16 / 9.9e-16 |
+| HRR_H_F | 108541.7 ± 8229.0 | 87611.1 ± 3095.2 | 38686.0 ± 1530.9 | 1.24 ± 0.10 | **2.81** ± 0.24 | 1.55 | 1.60 | 2.81 | 2.3e-16 / 1.1e-15 | 1.9e-16 / 1.2e-15 |
+| HRR_I_D | 95372.5 ± 4886.2 | 78417.8 ± 3470.7 | 40344.9 ± 1487.5 | 1.22 ± 0.08 | **2.36** ± 0.15 | 1.67 | 1.72 | 2.34 | 3.1e-16 / 1.4e-15 | 1.7e-16 / 1.2e-15 |
+| HRR_J_P | 73820.4 ± 4195.7 | 61950.8 ± 3434.7 | 34053.5 ± 1216.9 | 1.19 ± 0.09 | **2.17** ± 0.15 | 1.47 | 1.73 | 2.13 | 3.5e-16 / 1.0e-15 | 2.3e-16 / 8.5e-16 |
+| HRR_P_J | 73261.9 ± 7393.1 | 63589.6 ± 2295.9 | 34375.0 ± 2173.4 | 1.15 ± 0.12 | **2.13** ± 0.25 | 1.48 | 1.69 | 2.21 | 3.1e-16 / 8.1e-16 | 1.8e-16 / 8.1e-16 |
+| HRR_P_P_SAMECENTER | 1843.1 ± 77.4 | 1794.6 ± 74.4 | 2141.3 ± 23.1 | 1.03 ± 0.06 | **0.86** ± 0.04 | 1.08 | 1.06 | 0.88 | 1.9e-16 / 2.5e-16 | 1.9e-16 / 2.5e-16 |
+| HRR_D_P_SAMECENTER | 2853.6 ± 116.7 | 2813.8 ± 63.5 | 2481.3 ± 129.7 | 1.01 ± 0.05 | **1.15** ± 0.08 | 1.02 | 1.01 | 1.10 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
+| HRR_P_D_SAMECENTER | 2850.9 ± 139.4 | 2849.3 ± 95.7 | 2479.0 ± 79.0 | 1.00 ± 0.06 | **1.15** ± 0.07 | 1.01 | 1.02 | 1.11 | 2.9e-16 / 3.2e-16 | 2.9e-16 / 3.2e-16 |
+| HRR_D_D_SAMECENTER | 3977.8 ± 75.7 | 3926.5 ± 83.6 | 3253.4 ± 69.0 | 1.01 ± 0.03 | **1.22** ± 0.03 | 1.07 | 1.06 | 1.10 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
+| HRR_F_P_SAMECENTER | 3856.9 ± 85.0 | 3675.5 ± 76.9 | 3348.6 ± 160.1 | 1.05 ± 0.03 | **1.15** ± 0.06 | 1.03 | 1.03 | 1.09 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
+| HRR_P_F_SAMECENTER | 3887.3 ± 109.6 | 3719.6 ± 25.9 | 3321.5 ± 194.5 | 1.05 ± 0.03 | **1.17** ± 0.08 | 1.04 | 1.03 | 1.10 | 2.3e-16 / 3.9e-16 | 2.3e-16 / 3.9e-16 |
+| HRR_D_F_SAMECENTER | 5639.8 ± 81.2 | 5638.7 ± 164.8 | 5150.4 ± 113.9 | 1.00 ± 0.03 | **1.10** ± 0.03 | 1.01 | 1.00 | 1.12 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| HRR_F_D_SAMECENTER | 5639.9 ± 137.7 | 5617.4 ± 99.6 | 4921.5 ± 124.0 | 1.00 ± 0.03 | **1.15** ± 0.04 | 1.03 | 1.03 | 1.17 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| HRR_G_P_SAMECENTER | 5283.2 ± 295.1 | 5149.2 ± 112.3 | 4658.6 ± 170.0 | 1.03 ± 0.06 | **1.13** ± 0.08 | 1.05 | 1.04 | 1.19 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| HRR_P_G_SAMECENTER | 5303.0 ± 275.3 | 5220.5 ± 204.2 | 4548.1 ± 161.1 | 1.02 ± 0.07 | **1.17** ± 0.07 | 1.04 | 1.04 | 1.21 | 1.7e-16 / 2.7e-16 | 1.7e-16 / 2.7e-16 |
+| HRR_D_G_SAMECENTER | 10163.9 ± 389.8 | 10230.3 ± 604.2 | 7814.4 ± 160.2 | 0.99 ± 0.07 | **1.30** ± 0.06 | 1.07 | 1.26 | 1.31 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| HRR_F_F_SAMECENTER | 10611.3 ± 249.0 | 9518.5 ± 70.2 | 8216.1 ± 352.7 | 1.11 ± 0.03 | **1.29** ± 0.06 | 1.06 | 1.21 | 1.31 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| HRR_G_D_SAMECENTER | 9371.3 ± 268.1 | 9285.8 ± 235.1 | 7473.5 ± 130.8 | 1.01 ± 0.04 | **1.25** ± 0.04 | 1.03 | 1.08 | 1.25 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| HRR_H_P_SAMECENTER | 9025.1 ± 322.4 | 8410.4 ± 741.2 | 6717.7 ± 273.8 | 1.07 ± 0.10 | **1.34** ± 0.07 | 1.09 | 1.22 | 1.35 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| HRR_P_H_SAMECENTER | 8542.7 ± 356.0 | 9420.3 ± 260.6 | 6587.0 ± 203.4 | 0.91 ± 0.05 | **1.30** ± 0.07 | 0.95 | 1.18 | 1.26 | 1.3e-16 / 4.4e-16 | 1.3e-16 / 4.4e-16 |
+| HRR_D_H_SAMECENTER | 17653.3 ± 1339.4 | 17838.8 ± 587.1 | 11824.2 ± 164.2 | 0.99 ± 0.08 | **1.49** ± 0.12 | 1.00 | 1.23 | 1.48 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| HRR_F_G_SAMECENTER | 19577.3 ± 969.7 | 18306.1 ± 484.1 | 13137.3 ± 304.2 | 1.07 ± 0.06 | **1.49** ± 0.08 | 1.07 | 1.18 | 1.49 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| HRR_G_F_SAMECENTER | 19391.6 ± 827.5 | 19737.9 ± 379.9 | 13208.3 ± 355.8 | 0.98 ± 0.05 | **1.47** ± 0.07 | 1.04 | 1.26 | 1.48 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| HRR_H_D_SAMECENTER | 19808.1 ± 282.4 | 17357.7 ± 357.3 | 11860.1 ± 146.1 | 1.14 ± 0.03 | **1.67** ± 0.03 | 1.08 | 1.32 | 1.65 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| HRR_I_P_SAMECENTER | 15660.4 ± 1125.4 | 16288.3 ± 982.2 | 10399.5 ± 292.2 | 0.96 ± 0.09 | **1.51** ± 0.12 | 0.95 | 1.16 | 1.51 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| HRR_P_I_SAMECENTER | 16404.2 ± 1082.4 | 15252.9 ± 271.7 | 10325.1 ± 286.4 | 1.08 ± 0.07 | **1.59** ± 0.11 | 1.10 | 1.17 | 1.57 | 2.2e-16 / 3.6e-16 | 2.2e-16 / 3.6e-16 |
+| HRR_D_I_SAMECENTER | 35133.3 ± 1597.6 | 31789.5 ± 1974.6 | 18711.8 ± 805.6 | 1.11 ± 0.09 | **1.88** ± 0.12 | 1.38 | 1.52 | 1.86 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
+| HRR_F_H_SAMECENTER | 36423.3 ± 2766.9 | 35343.4 ± 1424.2 | 20705.9 ± 182.5 | 1.03 ± 0.09 | **1.76** ± 0.13 | 1.27 | 1.47 | 1.78 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
+| HRR_G_G_SAMECENTER | 38999.9 ± 1375.6 | 38167.5 ± 436.1 | 21333.1 ± 432.9 | 1.02 ± 0.04 | **1.83** ± 0.07 | 1.27 | 1.46 | 1.86 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
+| HRR_H_F_SAMECENTER | 37114.9 ± 825.8 | 34886.8 ± 2190.8 | 20639.1 ± 754.0 | 1.06 ± 0.07 | **1.80** ± 0.08 | 1.35 | 1.46 | 1.78 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
+| HRR_I_D_SAMECENTER | 32204.8 ± 2657.6 | 32863.5 ± 1132.8 | 18228.6 ± 735.0 | 0.98 ± 0.09 | **1.77** ± 0.16 | 1.20 | 1.44 | 1.73 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
+| HRR_J_P_SAMECENTER | 31136.5 ± 1505.1 | 28463.2 ± 1806.3 | 16371.3 ± 505.5 | 1.09 ± 0.09 | **1.90** ± 0.11 | 1.48 | 1.50 | 1.93 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
+| HRR_P_J_SAMECENTER | 33161.7 ± 1152.6 | 29545.1 ± 893.2 | 16021.9 ± 166.9 | 1.12 ± 0.05 | **2.07** ± 0.08 | 1.57 | 1.54 | 2.01 | 2.8e-16 / 5.2e-16 | 2.5e-16 / 4.7e-16 |
 
 #### clang 22.1.8, float, nprim = 1
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 5.0 ± 0.3 | 5.1 ± 0.3 | 4.9 ± 0.2 | 0.99 ± 0.08 | **1.03** ± 0.07 | 0.97 | 1.01 | 1.01 | 0.0e+00 / 0.0e+00 | 0.0e+00 / 0.0e+00 |
-| VRR_P_S | 26.4 ± 1.9 | 22.9 ± 1.4 | 22.9 ± 1.2 | 1.15 ± 0.11 | **1.15** ± 0.10 | 1.18 | 1.18 | 1.08 | 4.3e-08 / 2.0e-08 | 4.3e-08 / 2.0e-08 |
-| VRR_S_P | 26.5 ± 2.4 | 24.0 ± 1.8 | 24.3 ± 1.9 | 1.10 ± 0.13 | **1.09** ± 0.13 | 1.09 | 1.10 | 1.03 | 4.7e-08 / 7.9e-08 | 4.7e-08 / 7.9e-08 |
-| VRR_D_S | 34.2 ± 1.6 | 35.7 ± 5.2 | 31.7 ± 2.1 | 0.96 ± 0.15 | **1.08** ± 0.09 | 1.07 | 1.07 | 0.93 | 8.6e-08 / 4.5e-08 | 8.6e-08 / 4.5e-08 |
-| VRR_P_P | 54.4 ± 1.5 | 40.1 ± 1.4 | 44.1 ± 5.8 | 1.36 ± 0.06 | **1.23** ± 0.17 | 1.32 | 1.34 | 0.88 | 5.2e-08 / 8.0e-08 | 5.5e-08 / 8.0e-08 |
-| VRR_S_D | 33.1 ± 1.4 | 33.3 ± 3.4 | 30.7 ± 2.3 | 1.00 ± 0.11 | **1.08** ± 0.09 | 1.09 | 1.11 | 0.93 | 6.3e-08 / 9.1e-08 | 6.3e-08 / 9.1e-08 |
-| VRR_D_P | 193.1 ± 10.7 | 100.5 ± 4.7 | 93.0 ± 3.8 | 1.92 ± 0.14 | **2.08** ± 0.14 | 2.15 | 2.16 | 1.77 | 8.3e-08 / 8.8e-08 | 6.5e-08 / 8.4e-08 |
-| VRR_F_S | 76.7 ± 2.9 | 74.1 ± 0.9 | 64.4 ± 0.9 | 1.04 ± 0.04 | **1.19** ± 0.05 | 1.15 | 1.15 | 1.13 | 6.6e-08 / 4.9e-08 | 6.6e-08 / 4.9e-08 |
-| VRR_P_D | 158.2 ± 24.3 | 106.8 ± 16.5 | 101.9 ± 7.6 | 1.48 ± 0.32 | **1.55** ± 0.27 | 1.38 | 1.39 | 1.47 | 6.9e-08 / 1.8e-07 | 7.5e-08 / 1.6e-07 |
-| VRR_S_F | 75.9 ± 2.4 | 75.0 ± 3.1 | 64.5 ± 2.2 | 1.01 ± 0.05 | **1.18** ± 0.05 | 1.17 | 1.17 | 1.08 | 9.3e-08 / 1.8e-07 | 9.3e-08 / 1.8e-07 |
-| VRR_D_D | 748.4 ± 42.4 | 300.5 ± 3.1 | 248.0 ± 19.6 | 2.49 ± 0.14 | **3.02** ± 0.29 | 2.65 | 3.31 | 3.05 | 1.0e-07 / 1.6e-07 | 8.4e-08 / 1.3e-07 |
-| VRR_F_P | 578.5 ± 7.4 | 214.0 ± 0.8 | 176.3 ± 1.9 | 2.70 ± 0.04 | **3.28** ± 0.05 | 3.16 | 3.32 | 3.27 | 1.1e-07 / 8.5e-08 | 7.6e-08 / 7.3e-08 |
-| VRR_G_S | 166.4 ± 2.2 | 157.2 ± 0.6 | 130.0 ± 0.3 | 1.06 ± 0.01 | **1.28** ± 0.02 | 1.30 | 1.30 | 1.29 | 5.7e-08 / 6.2e-08 | 5.7e-08 / 4.3e-08 |
-| VRR_P_F | 521.7 ± 32.6 | 265.5 ± 11.8 | 251.1 ± 14.2 | 1.97 ± 0.15 | **2.08** ± 0.17 | 2.11 | 2.11 | 2.12 | 1.2e-07 / 1.7e-07 | 1.2e-07 / 2.6e-07 |
-| VRR_S_G | 176.2 ± 6.7 | 159.8 ± 0.4 | 131.8 ± 3.1 | 1.10 ± 0.04 | **1.34** ± 0.06 | 1.35 | 1.35 | 1.34 | 9.6e-08 / 3.0e-07 | 1.1e-07 / 3.0e-07 |
-| VRR_D_F | 1663.7 ± 91.5 | 929.2 ± 4.3 | 796.9 ± 39.6 | 1.79 ± 0.10 | **2.09** ± 0.15 | 2.14 | 2.09 | 2.08 | 9.6e-08 / 1.8e-07 | 1.3e-07 / 2.3e-07 |
-| VRR_F_D | 1880.0 ± 186.5 | 827.5 ± 88.4 | 541.0 ± 112.4 | 2.27 ± 0.33 | **3.48** ± 0.80 | 2.72 | 3.84 | 3.45 | 8.4e-08 / 1.4e-07 | 1.1e-07 / 1.5e-07 |
-| VRR_G_P | 1272.4 ± 46.4 | 546.6 ± 48.0 | 320.6 ± 2.9 | 2.33 ± 0.22 | **3.97** ± 0.15 | 3.27 | 3.90 | 3.94 | 8.0e-08 / 7.8e-08 | 8.2e-08 / 6.3e-08 |
-| VRR_H_S | 329.5 ± 12.0 | 303.9 ± 4.6 | 240.0 ± 0.5 | 1.08 ± 0.04 | **1.37** ± 0.05 | 1.37 | 1.37 | 1.39 | 5.7e-08 / 4.3e-08 | 7.1e-08 / 5.2e-08 |
-| VRR_P_G | 894.0 ± 67.8 | 523.9 ± 57.1 | 412.2 ± 55.6 | 1.71 ± 0.23 | **2.17** ± 0.34 | 1.99 | 2.06 | 2.17 | 1.1e-07 / 2.5e-07 | 1.3e-07 / 2.3e-07 |
-| VRR_S_H | 364.1 ± 21.1 | 301.4 ± 0.8 | 242.7 ± 2.1 | 1.21 ± 0.07 | **1.50** ± 0.09 | 1.51 | 1.51 | 1.52 | 1.2e-07 / 2.9e-07 | 1.2e-07 / 2.9e-07 |
-| VRR_D_G | 2706.9 ± 151.7 | 1783.9 ± 88.8 | 1619.0 ± 18.3 | 1.52 ± 0.11 | **1.67** ± 0.10 | 1.55 | 1.66 | 1.68 | 1.3e-07 / 2.9e-07 | 6.8e-08 / 3.3e-07 |
-| VRR_F_F | 3960.0 ± 21.2 | 2501.8 ± 36.1 | 1390.7 ± 4.3 | 1.58 ± 0.02 | **2.85** ± 0.02 | 2.30 | 2.97 | 2.86 | 1.7e-07 / 1.9e-07 | 1.0e-07 / 1.6e-07 |
-| VRR_G_D | 3711.8 ± 203.1 | 1598.6 ± 138.1 | 1042.7 ± 15.6 | 2.32 ± 0.24 | **3.56** ± 0.20 | 2.75 | 3.49 | 3.55 | 7.9e-08 / 1.1e-07 | 9.0e-08 / 9.8e-08 |
-| VRR_H_P | 2556.4 ± 164.3 | 1064.2 ± 72.2 | 668.7 ± 52.9 | 2.40 ± 0.22 | **3.82** ± 0.39 | 2.96 | 3.83 | 3.81 | 8.5e-08 / 9.0e-08 | 9.0e-08 / 8.8e-08 |
-| VRR_I_S | 634.3 ± 12.6 | 552.9 ± 9.1 | 383.6 ± 5.6 | 1.15 ± 0.03 | **1.65** ± 0.04 | 1.66 | 1.69 | 1.66 | 1.1e-07 / 4.3e-08 | 1.1e-07 / 5.7e-08 |
-| VRR_P_H | 1669.1 ± 94.3 | 902.0 ± 60.9 | 814.2 ± 107.8 | 1.85 ± 0.16 | **2.05** ± 0.29 | 1.96 | 2.00 | 2.08 | 1.1e-07 / 2.7e-07 | 8.1e-08 / 3.0e-07 |
-| VRR_S_I | 611.3 ± 8.4 | 537.7 ± 7.2 | 388.4 ± 12.4 | 1.14 ± 0.02 | **1.57** ± 0.05 | 1.61 | 1.56 | 1.58 | 1.2e-07 / 3.4e-07 | 6.3e-08 / 3.4e-07 |
-| VRR_D_H | 5776.3 ± 22.0 | 3157.9 ± 248.2 | 2559.3 ± 248.3 | 1.83 ± 0.14 | **2.26** ± 0.22 | 1.88 | 2.31 | 2.26 | 1.3e-07 / 2.9e-07 | 1.6e-07 / 3.3e-07 |
-| VRR_F_G | 7905.0 ± 32.2 | 5384.4 ± 362.0 | 2398.3 ± 141.4 | 1.47 ± 0.10 | **3.30** ± 0.19 | 2.46 | 3.36 | 3.30 | 1.5e-07 / 2.1e-07 | 1.7e-07 / 2.6e-07 |
-| VRR_G_F | 8721.4 ± 103.1 | 4186.7 ± 195.2 | 1951.0 ± 99.8 | 2.08 ± 0.10 | **4.47** ± 0.23 | 2.80 | 4.68 | 4.45 | 1.4e-07 / 1.9e-07 | 2.1e-07 / 1.4e-07 |
-| VRR_H_D | 7797.5 ± 70.5 | 2873.9 ± 27.6 | 1599.7 ± 1.9 | 2.71 ± 0.04 | **4.87** ± 0.04 | 3.31 | 4.84 | 4.88 | 1.2e-07 / 1.3e-07 | 1.4e-07 / 1.1e-07 |
-| VRR_I_P | 4947.8 ± 23.9 | 1663.9 ± 53.4 | 1002.8 ± 124.0 | 2.97 ± 0.10 | **4.93** ± 0.61 | 3.80 | 5.23 | 4.96 | 1.1e-07 / 9.6e-08 | 1.0e-07 / 7.8e-08 |
-| VRR_J_S | 1083.4 ± 82.4 | 924.6 ± 32.7 | 587.8 ± 3.0 | 1.17 ± 0.10 | **1.84** ± 0.14 | 1.59 | 1.86 | 1.85 | 7.8e-08 / 9.4e-08 | 1.1e-07 / 6.7e-08 |
-| VRR_P_I | 2734.3 ± 80.7 | 1547.4 ± 95.7 | 1186.9 ± 97.2 | 1.77 ± 0.12 | **2.30** ± 0.20 | 2.05 | 2.27 | 2.29 | 1.2e-07 / 2.7e-07 | 1.0e-07 / 2.5e-07 |
-| VRR_S_J | 1137.8 ± 59.7 | 933.6 ± 10.5 | 602.9 ± 14.8 | 1.22 ± 0.07 | **1.89** ± 0.11 | 1.77 | 1.90 | 1.89 | 1.4e-07 / 3.2e-07 | 1.1e-07 / 3.2e-07 |
-| VRR_D_I | 9304.9 ± 23.3 | 4863.1 ± 31.1 | 3621.4 ± 104.9 | 1.91 ± 0.01 | **2.57** ± 0.07 | 1.98 | 2.59 | 2.57 | 9.3e-08 / 3.0e-07 | 1.5e-07 / 3.6e-07 |
-| VRR_F_H | 13314.1 ± 58.0 | 8546.9 ± 115.5 | 4706.1 ± 128.5 | 1.56 ± 0.02 | **2.83** ± 0.08 | 2.20 | 3.04 | 2.82 | 1.5e-07 / 2.9e-07 | 1.0e-07 / 3.9e-07 |
-| VRR_G_G | 16176.5 ± 37.9 | 9959.4 ± 290.0 | 3622.7 ± 93.1 | 1.62 ± 0.05 | **4.47** ± 0.12 | 2.96 | 4.46 | 4.46 | 8.7e-08 / 1.9e-07 | 9.3e-08 / 3.1e-07 |
-| VRR_H_F | 16590.0 ± 134.7 | 10100.2 ± 6512.6 | 2970.7 ± 49.5 | 1.64 ± 1.06 | **5.58** ± 0.10 | 3.67 | 5.62 | 5.58 | 1.0e-07 / 2.3e-07 | 8.4e-08 / 2.2e-07 |
-| VRR_I_D | 13633.5 ± 36.3 | 4348.5 ± 103.1 | 2253.4 ± 86.2 | 3.14 ± 0.07 | **6.05** ± 0.23 | 3.93 | 5.98 | 5.99 | 1.4e-07 / 1.8e-07 | 8.4e-08 / 1.5e-07 |
-| VRR_J_P | 7785.1 ± 56.1 | 2510.6 ± 138.6 | 1463.0 ± 48.1 | 3.10 ± 0.17 | **5.32** ± 0.18 | 3.63 | 5.37 | 5.30 | 7.2e-08 / 1.1e-07 | 1.0e-07 / 1.1e-07 |
-| VRR_K_S | 1901.2 ± 108.0 | 1526.9 ± 41.0 | 887.7 ± 12.3 | 1.25 ± 0.08 | **2.14** ± 0.13 | 1.90 | 2.20 | 2.14 | 5.5e-08 / 1.3e-07 | 9.3e-08 / 5.2e-08 |
-| VRR_P_J | 5260.1 ± 143.8 | 2535.5 ± 161.9 | 1858.5 ± 55.0 | 2.07 ± 0.14 | **2.83** ± 0.11 | 2.45 | 2.69 | 2.83 | 6.1e-08 / 3.5e-07 | 1.2e-07 / 3.5e-07 |
-| VRR_S_K | 1860.1 ± 26.8 | 1656.8 ± 22.7 | 868.0 ± 18.1 | 1.12 ± 0.02 | **2.14** ± 0.05 | 1.89 | 2.19 | 2.12 | 7.6e-08 / 3.7e-07 | 1.3e-07 / 3.7e-07 |
-| VRR_S_S_SAMECENTER | 4.4 ± 0.9 | 4.3 ± 0.6 | 3.9 ± 0.3 | 1.02 ± 0.25 | **1.13** ± 0.25 | 1.06 | 1.13 | 1.11 | 0.0e+00 / 0.0e+00 | 0.0e+00 / 0.0e+00 |
-| VRR_P_S_SAMECENTER | 20.4 ± 1.3 | 20.9 ± 1.3 | 20.6 ± 1.2 | 0.98 ± 0.09 | **0.99** ± 0.09 | 0.95 | 0.94 | 0.96 | 3.2e-08 / 3.2e-08 | 3.2e-08 / 3.2e-08 |
-| VRR_S_P_SAMECENTER | 21.7 ± 2.4 | 22.9 ± 4.0 | 21.6 ± 1.7 | 0.95 ± 0.20 | **1.01** ± 0.14 | 1.02 | 1.02 | 1.03 | 3.2e-08 / 3.2e-08 | 3.2e-08 / 3.2e-08 |
-| VRR_D_S_SAMECENTER | 33.9 ± 1.7 | 35.0 ± 0.5 | 33.0 ± 2.4 | 0.97 ± 0.05 | **1.03** ± 0.09 | 1.03 | 1.02 | 0.99 | 4.8e-08 / 6.5e-08 | 4.8e-08 / 6.5e-08 |
-| VRR_P_P_SAMECENTER | 44.0 ± 1.5 | 39.4 ± 1.7 | 39.3 ± 0.7 | 1.12 ± 0.06 | **1.12** ± 0.04 | 1.19 | 1.18 | 0.82 | 4.8e-08 / 6.5e-08 | 4.8e-08 / 6.5e-08 |
-| VRR_S_D_SAMECENTER | 33.6 ± 2.7 | 35.5 ± 4.4 | 31.9 ± 2.9 | 0.95 ± 0.14 | **1.05** ± 0.13 | 1.06 | 1.05 | 1.02 | 4.8e-08 / 6.5e-08 | 4.8e-08 / 6.5e-08 |
-| VRR_D_P_SAMECENTER | 52.2 ± 0.4 | 64.3 ± 5.5 | 54.6 ± 1.3 | 0.81 ± 0.07 | **0.96** ± 0.02 | 1.02 | 1.01 | 0.57 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
-| VRR_F_S_SAMECENTER | 65.0 ± 2.9 | 62.2 ± 3.0 | 61.3 ± 3.2 | 1.04 ± 0.07 | **1.06** ± 0.07 | 1.07 | 1.08 | 1.02 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
-| VRR_P_D_SAMECENTER | 51.8 ± 1.8 | 51.5 ± 1.0 | 55.3 ± 2.7 | 1.01 ± 0.04 | **0.94** ± 0.06 | 1.02 | 1.02 | 0.66 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
-| VRR_S_F_SAMECENTER | 64.0 ± 3.1 | 59.8 ± 2.2 | 60.9 ± 1.3 | 1.07 ± 0.07 | **1.05** ± 0.06 | 1.10 | 1.06 | 1.01 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
-| VRR_D_D_SAMECENTER | 106.6 ± 4.0 | 97.4 ± 1.4 | 98.5 ± 1.4 | 1.09 ± 0.04 | **1.08** ± 0.04 | 1.07 | 1.06 | 0.96 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_F_P_SAMECENTER | 97.2 ± 4.2 | 86.7 ± 2.2 | 88.3 ± 2.9 | 1.12 ± 0.06 | **1.10** ± 0.06 | 1.16 | 1.15 | 0.86 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_G_S_SAMECENTER | 64.9 ± 2.0 | 75.4 ± 16.9 | 62.6 ± 4.6 | 0.86 ± 0.19 | **1.04** ± 0.08 | 1.00 | 0.92 | 0.64 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_P_F_SAMECENTER | 89.7 ± 2.4 | 84.6 ± 1.7 | 83.6 ± 0.6 | 1.06 ± 0.04 | **1.07** ± 0.03 | 1.09 | 1.08 | 0.83 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_S_G_SAMECENTER | 62.8 ± 1.2 | 67.9 ± 16.3 | 61.2 ± 5.7 | 0.92 ± 0.22 | **1.03** ± 0.10 | 1.00 | 0.97 | 0.62 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| VRR_D_F_SAMECENTER | 213.3 ± 3.8 | 194.3 ± 1.2 | 186.5 ± 2.8 | 1.10 ± 0.02 | **1.14** ± 0.03 | 1.09 | 1.17 | 1.16 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
-| VRR_F_D_SAMECENTER | 216.3 ± 1.7 | 193.3 ± 1.9 | 193.1 ± 13.2 | 1.12 ± 0.01 | **1.12** ± 0.08 | 1.07 | 1.13 | 1.11 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
-| VRR_G_P_SAMECENTER | 148.0 ± 6.7 | 136.5 ± 4.2 | 151.5 ± 27.8 | 1.08 ± 0.06 | **0.98** ± 0.18 | 1.07 | 0.95 | 0.97 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
-| VRR_H_S_SAMECENTER | 100.9 ± 5.5 | 105.5 ± 2.5 | 103.9 ± 1.1 | 0.96 ± 0.06 | **0.97** ± 0.05 | 1.04 | 1.03 | 0.79 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
-| VRR_P_G_SAMECENTER | 166.9 ± 18.3 | 146.6 ± 14.4 | 158.4 ± 23.5 | 1.14 ± 0.17 | **1.05** ± 0.19 | 1.03 | 1.03 | 1.06 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
-| VRR_S_H_SAMECENTER | 95.6 ± 6.0 | 102.2 ± 5.8 | 100.9 ± 7.3 | 0.93 ± 0.08 | **0.95** ± 0.09 | 1.00 | 1.01 | 0.75 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
-| VRR_D_G_SAMECENTER | 497.6 ± 38.4 | 455.2 ± 20.8 | 396.0 ± 44.6 | 1.09 ± 0.10 | **1.26** ± 0.17 | 1.11 | 1.19 | 1.26 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| VRR_F_F_SAMECENTER | 554.9 ± 59.4 | 533.9 ± 51.2 | 441.5 ± 21.8 | 1.04 ± 0.15 | **1.26** ± 0.15 | 1.09 | 1.25 | 1.26 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| VRR_G_D_SAMECENTER | 454.5 ± 12.7 | 442.9 ± 7.8 | 364.8 ± 6.9 | 1.03 ± 0.03 | **1.25** ± 0.04 | 1.01 | 1.26 | 1.24 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| VRR_H_P_SAMECENTER | 341.5 ± 4.7 | 311.9 ± 5.0 | 258.5 ± 19.6 | 1.09 ± 0.02 | **1.32** ± 0.10 | 1.11 | 1.39 | 1.33 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| VRR_I_S_SAMECENTER | 206.7 ± 18.2 | 178.6 ± 21.3 | 270.9 ± 9.3 | 1.16 ± 0.17 | **0.76** ± 0.07 | 1.11 | 0.76 | 0.76 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| VRR_P_H_SAMECENTER | 349.3 ± 5.7 | 303.7 ± 0.6 | 240.1 ± 9.7 | 1.15 ± 0.02 | **1.45** ± 0.06 | 1.07 | 1.45 | 1.44 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| VRR_S_I_SAMECENTER | 185.0 ± 14.0 | 162.0 ± 8.0 | 219.2 ± 50.5 | 1.14 ± 0.10 | **0.84** ± 0.20 | 1.17 | 0.86 | 0.84 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| VRR_D_H_SAMECENTER | 863.1 ± 11.5 | 880.1 ± 46.4 | 733.2 ± 21.9 | 0.98 ± 0.05 | **1.18** ± 0.04 | 1.06 | 1.17 | 1.18 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
-| VRR_F_G_SAMECENTER | 1002.6 ± 44.9 | 982.9 ± 20.2 | 884.0 ± 32.1 | 1.02 ± 0.05 | **1.13** ± 0.07 | 1.01 | 1.12 | 1.11 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
-| VRR_G_F_SAMECENTER | 974.1 ± 12.8 | 975.7 ± 34.9 | 897.5 ± 18.4 | 1.00 ± 0.04 | **1.09** ± 0.03 | 0.97 | 1.03 | 1.09 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
-| VRR_H_D_SAMECENTER | 825.3 ± 26.6 | 810.2 ± 19.1 | 807.2 ± 73.6 | 1.02 ± 0.04 | **1.02** ± 0.10 | 1.01 | 1.05 | 1.03 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
-| VRR_I_P_SAMECENTER | 559.7 ± 13.4 | 538.8 ± 30.9 | 519.3 ± 4.6 | 1.04 ± 0.06 | **1.08** ± 0.03 | 1.04 | 1.07 | 1.07 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
-| VRR_J_S_SAMECENTER | 405.7 ± 19.2 | 488.2 ± 17.4 | 375.3 ± 23.0 | 0.83 ± 0.05 | **1.08** ± 0.08 | 0.87 | 0.99 | 1.08 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
-| VRR_P_I_SAMECENTER | 646.7 ± 22.8 | 569.3 ± 50.5 | 543.6 ± 25.6 | 1.14 ± 0.11 | **1.19** ± 0.07 | 1.19 | 1.18 | 1.09 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
-| VRR_S_J_SAMECENTER | 445.4 ± 41.5 | 461.2 ± 62.9 | 347.9 ± 58.0 | 0.97 ± 0.16 | **1.28** ± 0.24 | 0.99 | 1.22 | 1.30 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
-| VRR_D_I_SAMECENTER | 1476.8 ± 21.2 | 1474.6 ± 39.8 | 1467.6 ± 53.8 | 1.00 ± 0.03 | **1.01** ± 0.04 | 1.00 | 1.07 | 1.00 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
-| VRR_F_H_SAMECENTER | 1671.4 ± 70.5 | 1675.1 ± 39.6 | 1864.5 ± 88.1 | 1.00 ± 0.05 | **0.90** ± 0.06 | 0.99 | 0.86 | 0.90 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
-| VRR_G_G_SAMECENTER | 1745.8 ± 63.2 | 1760.8 ± 26.1 | 1738.5 ± 18.9 | 0.99 ± 0.04 | **1.00** ± 0.04 | 0.97 | 1.01 | 1.00 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
-| VRR_H_F_SAMECENTER | 1633.9 ± 81.4 | 1613.3 ± 77.8 | 1657.2 ± 31.3 | 1.01 ± 0.07 | **0.99** ± 0.05 | 1.01 | 1.02 | 0.99 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
-| VRR_I_D_SAMECENTER | 1429.1 ± 45.1 | 1443.0 ± 52.6 | 1434.9 ± 102.5 | 0.99 ± 0.05 | **1.00** ± 0.08 | 0.95 | 0.99 | 1.00 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
-| VRR_J_P_SAMECENTER | 1144.4 ± 27.8 | 1038.0 ± 29.6 | 1008.5 ± 31.3 | 1.10 ± 0.04 | **1.13** ± 0.04 | 1.10 | 1.11 | 1.14 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
-| VRR_K_S_SAMECENTER | 924.1 ± 59.7 | 993.1 ± 23.0 | 382.5 ± 18.9 | 0.93 ± 0.06 | **2.42** ± 0.20 | 1.69 | 2.41 | 2.41 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
-| VRR_P_J_SAMECENTER | 1078.5 ± 96.3 | 1107.3 ± 48.5 | 1145.2 ± 10.2 | 0.97 ± 0.10 | **0.94** ± 0.08 | 0.95 | 0.99 | 0.94 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
-| VRR_S_K_SAMECENTER | 893.3 ± 56.7 | 956.4 ± 62.0 | 403.5 ± 12.7 | 0.93 ± 0.08 | **2.21** ± 0.16 | 1.75 | 2.21 | 2.22 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
-| HRR_P_P | 89.9 ± 6.2 | 81.7 ± 6.2 | 68.6 ± 1.0 | 1.10 ± 0.11 | **1.31** ± 0.09 | 1.07 | 1.08 | 1.31 | 9.9e-08 / 5.6e-08 | 9.9e-08 / 5.6e-08 |
-| HRR_D_P | 184.2 ± 11.2 | 180.2 ± 13.6 | 134.5 ± 4.5 | 1.02 ± 0.10 | **1.37** ± 0.10 | 1.11 | 1.12 | 1.35 | 7.3e-08 / 8.1e-08 | 7.3e-08 / 7.8e-08 |
-| HRR_P_D | 155.2 ± 0.8 | 149.9 ± 0.5 | 129.5 ± 1.2 | 1.03 ± 0.01 | **1.20** ± 0.01 | 1.06 | 1.06 | 1.15 | 7.6e-08 / 6.1e-07 | 1.1e-07 / 4.0e-07 |
-| HRR_D_D | 570.3 ± 13.5 | 341.6 ± 2.8 | 297.4 ± 27.3 | 1.67 ± 0.04 | **1.92** ± 0.18 | 1.78 | 1.67 | 1.96 | 7.4e-08 / 1.4e-07 | 8.4e-08 / 1.3e-07 |
-| HRR_F_P | 498.7 ± 46.1 | 347.7 ± 15.4 | 241.4 ± 3.4 | 1.43 ± 0.15 | **2.07** ± 0.19 | 1.60 | 1.61 | 2.16 | 6.9e-08 / 6.6e-08 | 7.6e-08 / 5.9e-08 |
-| HRR_P_F | 471.2 ± 11.1 | 312.6 ± 5.6 | 250.4 ± 14.7 | 1.51 ± 0.04 | **1.88** ± 0.12 | 1.72 | 1.72 | 1.94 | 1.5e-07 / 6.2e-07 | 1.2e-07 / 4.3e-07 |
-| HRR_D_F | 1311.6 ± 60.8 | 956.2 ± 20.2 | 809.4 ± 19.0 | 1.37 ± 0.07 | **1.62** ± 0.08 | 1.58 | 1.40 | 1.59 | 1.3e-07 / 2.4e-06 | 1.3e-07 / 1.6e-06 |
-| HRR_F_D | 1313.8 ± 158.7 | 890.3 ± 13.7 | 681.2 ± 9.9 | 1.48 ± 0.18 | **1.93** ± 0.23 | 1.71 | 1.55 | 1.95 | 1.4e-07 / 1.0e-07 | 2.4e-07 / 1.5e-07 |
-| HRR_G_P | 877.8 ± 65.4 | 588.2 ± 5.0 | 417.4 ± 37.8 | 1.49 ± 0.11 | **2.10** ± 0.25 | 1.67 | 1.51 | 2.10 | 9.3e-08 / 7.3e-08 | 9.3e-08 / 6.3e-08 |
-| HRR_P_G | 881.5 ± 55.1 | 569.5 ± 17.1 | 423.5 ± 15.4 | 1.55 ± 0.11 | **2.08** ± 0.15 | 1.81 | 1.65 | 2.09 | 1.3e-07 / 7.8e-07 | 1.3e-07 / 5.4e-07 |
-| HRR_D_G | 2334.1 ± 197.3 | 1943.3 ± 167.3 | 1271.2 ± 10.5 | 1.20 ± 0.14 | **1.84** ± 0.16 | 1.41 | 1.33 | 1.84 | 1.5e-07 / 2.9e-06 | 9.0e-08 / 1.9e-06 |
-| HRR_F_F | 2472.2 ± 109.8 | 2209.4 ± 4.7 | 1802.2 ± 53.3 | 1.12 ± 0.05 | **1.37** ± 0.07 | 1.15 | 1.16 | 1.37 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| HRR_G_D | 2177.8 ± 33.4 | 1617.2 ± 37.8 | 1108.8 ± 25.5 | 1.35 ± 0.04 | **1.96** ± 0.05 | 1.65 | 1.45 | 1.99 | 8.3e-08 / 1.4e-07 | 9.0e-08 / 9.8e-08 |
-| HRR_H_P | 1630.9 ± 79.0 | 1220.0 ± 142.5 | 771.9 ± 15.3 | 1.34 ± 0.17 | **2.11** ± 0.11 | 1.76 | 1.69 | 2.11 | 8.0e-08 / 1.1e-07 | 9.0e-08 / 6.9e-08 |
-| HRR_P_H | 1907.8 ± 673.6 | 1169.8 ± 62.4 | 734.5 ± 14.5 | 1.63 ± 0.58 | **2.60** ± 0.92 | 2.21 | 2.13 | 2.57 | 1.8e-07 / 6.0e-07 | 8.1e-08 / 4.0e-07 |
-| HRR_D_H | 3847.9 ± 393.1 | 3367.4 ± 235.0 | 2144.7 ± 27.5 | 1.14 ± 0.14 | **1.79** ± 0.18 | 1.39 | 1.33 | 1.80 | 1.9e-07 / 2.5e-06 | 1.9e-07 / 1.9e-06 |
-| HRR_F_G | 4703.5 ± 461.3 | 4189.8 ± 81.5 | 2668.3 ± 43.6 | 1.12 ± 0.11 | **1.76** ± 0.18 | 1.34 | 1.34 | 1.75 | 2.7e-07 / 8.1e-06 | 2.0e-07 / 7.6e-06 |
-| HRR_G_F | 4242.6 ± 73.3 | 3529.0 ± 341.3 | 2999.4 ± 42.6 | 1.20 ± 0.12 | **1.41** ± 0.03 | 1.21 | 1.25 | 1.43 | 3.2e-07 / 2.0e-07 | 1.8e-07 / 1.4e-07 |
-| HRR_H_D | 3392.7 ± 70.9 | 2767.7 ± 39.6 | 1880.0 ± 14.5 | 1.23 ± 0.03 | **1.80** ± 0.04 | 1.47 | 1.54 | 1.82 | 1.8e-07 / 1.6e-07 | 1.4e-07 / 1.1e-07 |
-| HRR_I_P | 2563.7 ± 232.2 | 1995.8 ± 14.2 | 1103.6 ± 9.2 | 1.28 ± 0.12 | **2.32** ± 0.21 | 1.67 | 1.72 | 2.30 | 9.6e-08 / 6.6e-08 | 1.6e-07 / 7.8e-08 |
-| HRR_P_I | 2420.4 ± 93.1 | 2091.2 ± 32.9 | 1369.5 ± 40.0 | 1.16 ± 0.05 | **1.77** ± 0.09 | 1.51 | 1.59 | 1.76 | 1.7e-07 / 5.5e-07 | 1.3e-07 / 4.2e-07 |
-| HRR_D_I | 5971.0 ± 875.7 | 5212.0 ± 142.0 | 2977.0 ± 38.4 | 1.15 ± 0.17 | **2.01** ± 0.30 | 1.35 | 1.55 | 2.01 | 1.0e-07 / 1.9e-06 | 1.6e-07 / 1.3e-06 |
-| HRR_F_H | 7583.2 ± 840.2 | 6359.8 ± 519.6 | 3540.1 ± 24.2 | 1.19 ± 0.16 | **2.14** ± 0.24 | 1.45 | 1.52 | 2.14 | 1.1e-07 / 6.9e-06 | 1.4e-07 / 7.0e-06 |
-| HRR_G_G | 7509.9 ± 393.5 | 6330.4 ± 436.8 | 4000.5 ± 38.1 | 1.19 ± 0.10 | **1.88** ± 0.10 | 1.20 | 1.23 | 1.86 | 1.2e-07 / 3.1e-07 | 1.1e-07 / 3.1e-07 |
-| HRR_H_F | 6273.6 ± 320.6 | 5950.6 ± 406.1 | 3515.7 ± 3.4 | 1.05 ± 0.09 | **1.78** ± 0.09 | 1.13 | 1.27 | 1.78 | 1.1e-07 / 2.2e-07 | 8.4e-08 / 2.2e-07 |
-| HRR_I_D | 5193.3 ± 309.9 | 4292.0 ± 382.4 | 2699.3 ± 32.6 | 1.21 ± 0.13 | **1.92** ± 0.12 | 1.49 | 1.51 | 1.93 | 8.8e-08 / 1.5e-07 | 1.1e-07 / 1.5e-07 |
-| HRR_J_P | 3791.1 ± 39.1 | 2983.6 ± 132.3 | 1741.4 ± 68.5 | 1.27 ± 0.06 | **2.18** ± 0.09 | 1.65 | 1.78 | 2.18 | 1.1e-07 / 9.0e-08 | 1.0e-07 / 7.1e-08 |
-| HRR_P_J | 3455.3 ± 324.3 | 3234.9 ± 28.5 | 2081.0 ± 20.0 | 1.07 ± 0.10 | **1.66** ± 0.16 | 1.43 | 1.61 | 1.66 | 9.2e-08 / 4.6e-07 | 1.2e-07 / 4.2e-07 |
-| HRR_P_P_SAMECENTER | 54.3 ± 0.6 | 53.5 ± 2.0 | 52.5 ± 0.4 | 1.02 ± 0.04 | **1.04** ± 0.01 | 1.06 | 1.07 | 1.02 | 4.8e-08 / 6.5e-08 | 4.8e-08 / 6.5e-08 |
-| HRR_D_P_SAMECENTER | 136.7 ± 11.5 | 133.8 ± 19.7 | 121.7 ± 3.2 | 1.02 ± 0.17 | **1.12** ± 0.10 | 1.00 | 0.99 | 1.04 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
-| HRR_P_D_SAMECENTER | 131.3 ± 12.4 | 126.7 ± 7.6 | 118.9 ± 3.4 | 1.04 ± 0.12 | **1.10** ± 0.11 | 0.97 | 0.98 | 1.12 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
-| HRR_D_D_SAMECENTER | 210.8 ± 6.0 | 222.7 ± 1.3 | 185.5 ± 37.8 | 0.95 ± 0.03 | **1.14** ± 0.23 | 1.14 | 1.15 | 1.14 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| HRR_F_P_SAMECENTER | 214.7 ± 34.3 | 207.6 ± 24.6 | 144.2 ± 2.4 | 1.03 ± 0.21 | **1.49** ± 0.24 | 1.08 | 1.06 | 1.39 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| HRR_P_F_SAMECENTER | 201.0 ± 14.6 | 197.0 ± 20.8 | 148.5 ± 0.5 | 1.02 ± 0.13 | **1.35** ± 0.10 | 1.05 | 1.03 | 1.31 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
-| HRR_D_F_SAMECENTER | 361.5 ± 20.6 | 352.8 ± 25.1 | 277.3 ± 1.5 | 1.02 ± 0.09 | **1.30** ± 0.07 | 1.14 | 1.14 | 1.30 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
-| HRR_F_D_SAMECENTER | 351.0 ± 6.6 | 346.4 ± 8.9 | 284.2 ± 7.2 | 1.01 ± 0.03 | **1.24** ± 0.04 | 1.12 | 1.13 | 1.23 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
-| HRR_G_P_SAMECENTER | 294.7 ± 12.0 | 294.7 ± 15.4 | 245.9 ± 27.0 | 1.00 ± 0.07 | **1.20** ± 0.14 | 1.09 | 1.08 | 1.17 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
-| HRR_P_G_SAMECENTER | 272.7 ± 11.2 | 277.1 ± 8.4 | 233.2 ± 7.8 | 0.98 ± 0.05 | **1.17** ± 0.06 | 1.05 | 1.04 | 1.15 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
-| HRR_D_G_SAMECENTER | 607.1 ± 18.5 | 634.2 ± 29.1 | 560.6 ± 15.7 | 0.96 ± 0.05 | **1.08** ± 0.04 | 1.04 | 1.04 | 1.08 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| HRR_F_F_SAMECENTER | 646.0 ± 15.3 | 658.9 ± 17.9 | 630.4 ± 4.7 | 0.98 ± 0.04 | **1.02** ± 0.03 | 1.00 | 1.02 | 1.02 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| HRR_G_D_SAMECENTER | 653.3 ± 27.2 | 613.8 ± 9.4 | 563.4 ± 14.7 | 1.06 ± 0.05 | **1.16** ± 0.06 | 1.10 | 1.13 | 1.16 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| HRR_H_P_SAMECENTER | 467.9 ± 5.0 | 473.6 ± 13.5 | 396.7 ± 6.9 | 0.99 ± 0.03 | **1.18** ± 0.02 | 1.06 | 1.00 | 1.18 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| HRR_P_H_SAMECENTER | 456.3 ± 14.8 | 456.9 ± 28.1 | 417.4 ± 3.7 | 1.00 ± 0.07 | **1.09** ± 0.04 | 1.02 | 0.99 | 1.10 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
-| HRR_D_H_SAMECENTER | 971.6 ± 27.6 | 967.9 ± 100.4 | 936.9 ± 16.4 | 1.00 ± 0.11 | **1.04** ± 0.03 | 0.98 | 1.06 | 1.03 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
-| HRR_F_G_SAMECENTER | 1183.0 ± 68.0 | 1183.3 ± 68.9 | 1094.3 ± 18.8 | 1.00 ± 0.08 | **1.08** ± 0.06 | 1.04 | 1.11 | 1.08 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
-| HRR_G_F_SAMECENTER | 1185.8 ± 39.3 | 1220.8 ± 13.0 | 1090.7 ± 7.7 | 0.97 ± 0.03 | **1.09** ± 0.04 | 1.02 | 1.10 | 1.09 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
-| HRR_H_D_SAMECENTER | 1055.8 ± 67.6 | 1039.7 ± 69.0 | 937.7 ± 10.5 | 1.02 ± 0.09 | **1.13** ± 0.07 | 0.99 | 1.08 | 1.12 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
-| HRR_I_P_SAMECENTER | 883.8 ± 70.7 | 759.7 ± 15.2 | 660.5 ± 20.9 | 1.16 ± 0.10 | **1.34** ± 0.12 | 1.07 | 1.22 | 1.34 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
-| HRR_P_I_SAMECENTER | 927.3 ± 53.8 | 836.8 ± 34.2 | 668.9 ± 22.9 | 1.11 ± 0.08 | **1.39** ± 0.09 | 1.11 | 1.29 | 1.40 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
-| HRR_D_I_SAMECENTER | 1804.5 ± 65.8 | 1898.0 ± 51.0 | 1335.5 ± 28.9 | 0.95 ± 0.04 | **1.35** ± 0.06 | 1.23 | 1.49 | 1.36 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
-| HRR_F_H_SAMECENTER | 2020.4 ± 156.7 | 1998.4 ± 118.5 | 1537.2 ± 16.3 | 1.01 ± 0.10 | **1.31** ± 0.10 | 1.21 | 1.43 | 1.32 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
-| HRR_G_G_SAMECENTER | 2127.0 ± 23.9 | 2121.7 ± 33.0 | 1598.8 ± 57.2 | 1.00 ± 0.02 | **1.33** ± 0.05 | 1.24 | 1.43 | 1.33 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
-| HRR_H_F_SAMECENTER | 2024.3 ± 142.5 | 2076.0 ± 17.4 | 1507.4 ± 40.8 | 0.98 ± 0.07 | **1.34** ± 0.10 | 1.20 | 1.43 | 1.34 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
-| HRR_I_D_SAMECENTER | 1770.1 ± 24.1 | 1828.1 ± 22.8 | 1285.6 ± 22.8 | 0.97 ± 0.02 | **1.38** ± 0.03 | 1.30 | 1.45 | 1.22 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
-| HRR_J_P_SAMECENTER | 1485.0 ± 37.6 | 1575.6 ± 45.3 | 933.7 ± 0.4 | 0.94 ± 0.04 | **1.59** ± 0.04 | 1.26 | 1.58 | 1.59 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
-| HRR_P_J_SAMECENTER | 1470.5 ± 36.1 | 1597.3 ± 32.6 | 954.1 ± 9.6 | 0.92 ± 0.03 | **1.54** ± 0.04 | 1.30 | 1.60 | 1.55 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
+| VRR_P_S | 27.7 ± 1.3 | 24.4 ± 1.5 | 24.8 ± 1.4 | 1.13 ± 0.09 | **1.11** ± 0.08 | 1.18 | 1.16 | 1.07 | 4.3e-08 / 2.0e-08 | 4.3e-08 / 2.0e-08 |
+| VRR_S_P | 26.7 ± 1.9 | 24.2 ± 1.5 | 23.5 ± 1.0 | 1.10 ± 0.11 | **1.13** ± 0.10 | 1.14 | 1.14 | 1.08 | 4.7e-08 / 7.9e-08 | 4.7e-08 / 7.9e-08 |
+| VRR_D_S | 35.0 ± 2.2 | 36.0 ± 3.9 | 33.5 ± 3.5 | 0.97 ± 0.12 | **1.04** ± 0.13 | 1.08 | 1.08 | 0.93 | 8.6e-08 / 4.5e-08 | 8.6e-08 / 4.5e-08 |
+| VRR_P_P | 53.8 ± 1.2 | 41.3 ± 2.7 | 44.0 ± 6.0 | 1.30 ± 0.09 | **1.22** ± 0.17 | 1.27 | 1.26 | 0.87 | 5.2e-08 / 8.0e-08 | 5.5e-08 / 8.0e-08 |
+| VRR_S_D | 34.5 ± 1.8 | 34.4 ± 2.1 | 32.1 ± 2.0 | 1.01 ± 0.08 | **1.08** ± 0.09 | 1.07 | 1.04 | 0.93 | 6.3e-08 / 9.1e-08 | 6.3e-08 / 9.1e-08 |
+| VRR_D_P | 192.2 ± 9.8 | 102.0 ± 9.1 | 91.1 ± 1.6 | 1.88 ± 0.19 | **2.11** ± 0.11 | 2.10 | 2.14 | 1.76 | 8.3e-08 / 8.8e-08 | 6.5e-08 / 8.4e-08 |
+| VRR_F_S | 75.0 ± 1.3 | 74.7 ± 1.3 | 64.3 ± 1.8 | 1.00 ± 0.03 | **1.17** ± 0.04 | 1.14 | 1.15 | 1.11 | 6.6e-08 / 4.9e-08 | 6.6e-08 / 4.9e-08 |
+| VRR_P_D | 162.7 ± 21.9 | 96.9 ± 1.5 | 96.4 ± 1.2 | 1.68 ± 0.23 | **1.69** ± 0.23 | 1.69 | 1.67 | 1.53 | 6.9e-08 / 1.8e-07 | 7.5e-08 / 1.6e-07 |
+| VRR_S_F | 75.3 ± 1.2 | 74.5 ± 1.5 | 63.2 ± 0.5 | 1.01 ± 0.03 | **1.19** ± 0.02 | 1.19 | 1.19 | 1.14 | 9.3e-08 / 1.8e-07 | 9.3e-08 / 1.8e-07 |
+| VRR_D_D | 751.5 ± 21.5 | 331.5 ± 45.2 | 265.2 ± 19.1 | 2.27 ± 0.32 | **2.83** ± 0.22 | 2.29 | 2.80 | 2.83 | 1.0e-07 / 1.6e-07 | 8.4e-08 / 1.3e-07 |
+| VRR_F_P | 594.9 ± 25.2 | 231.6 ± 15.4 | 177.6 ± 1.2 | 2.57 ± 0.20 | **3.35** ± 0.14 | 3.12 | 3.35 | 3.35 | 1.1e-07 / 8.5e-08 | 7.6e-08 / 7.3e-08 |
+| VRR_G_S | 171.4 ± 3.9 | 159.9 ± 1.3 | 132.2 ± 2.9 | 1.07 ± 0.03 | **1.30** ± 0.04 | 1.32 | 1.32 | 1.31 | 5.7e-08 / 6.2e-08 | 5.7e-08 / 4.3e-08 |
+| VRR_P_F | 525.4 ± 34.9 | 242.2 ± 19.5 | 238.3 ± 25.6 | 2.17 ± 0.23 | **2.20** ± 0.28 | 2.47 | 2.23 | 2.23 | 1.2e-07 / 1.7e-07 | 1.2e-07 / 2.6e-07 |
+| VRR_S_G | 172.6 ± 8.5 | 159.5 ± 0.8 | 132.7 ± 9.2 | 1.08 ± 0.05 | **1.30** ± 0.11 | 1.30 | 1.31 | 1.32 | 9.6e-08 / 3.0e-07 | 1.1e-07 / 3.0e-07 |
+| VRR_D_F | 1587.8 ± 45.0 | 996.4 ± 49.3 | 772.8 ± 26.3 | 1.59 ± 0.09 | **2.05** ± 0.09 | 2.01 | 1.99 | 2.06 | 9.6e-08 / 1.8e-07 | 1.3e-07 / 2.3e-07 |
+| VRR_F_D | 1804.5 ± 146.9 | 870.4 ± 93.5 | 588.5 ± 93.1 | 2.07 ± 0.28 | **3.07** ± 0.55 | 2.52 | 3.58 | 3.06 | 8.4e-08 / 1.4e-07 | 1.1e-07 / 1.5e-07 |
+| VRR_G_P | 1282.4 ± 85.1 | 517.9 ± 39.1 | 326.8 ± 17.9 | 2.48 ± 0.25 | **3.92** ± 0.34 | 3.26 | 3.94 | 3.92 | 8.0e-08 / 7.8e-08 | 8.2e-08 / 6.3e-08 |
+| VRR_H_S | 335.1 ± 16.6 | 304.4 ± 2.5 | 242.6 ± 4.0 | 1.10 ± 0.06 | **1.38** ± 0.07 | 1.39 | 1.39 | 1.40 | 5.7e-08 / 4.3e-08 | 7.1e-08 / 5.2e-08 |
+| VRR_P_G | 907.8 ± 97.6 | 510.3 ± 36.4 | 410.1 ± 37.1 | 1.78 ± 0.23 | **2.21** ± 0.31 | 1.94 | 2.03 | 2.20 | 1.1e-07 / 2.5e-07 | 1.3e-07 / 2.3e-07 |
+| VRR_S_H | 349.4 ± 19.0 | 307.4 ± 2.3 | 244.7 ± 2.0 | 1.14 ± 0.06 | **1.43** ± 0.08 | 1.42 | 1.43 | 1.45 | 1.2e-07 / 2.9e-07 | 1.2e-07 / 2.9e-07 |
+| VRR_D_G | 3151.1 ± 111.1 | 1901.7 ± 89.6 | 1623.9 ± 12.3 | 1.66 ± 0.10 | **1.94** ± 0.07 | 1.89 | 2.01 | 1.93 | 1.3e-07 / 2.9e-07 | 6.8e-08 / 3.3e-07 |
+| VRR_F_F | 3863.7 ± 206.2 | 2374.5 ± 112.5 | 1428.9 ± 47.8 | 1.63 ± 0.12 | **2.70** ± 0.17 | 2.21 | 2.75 | 2.71 | 1.7e-07 / 1.9e-07 | 1.0e-07 / 1.6e-07 |
+| VRR_G_D | 3641.4 ± 462.4 | 1717.4 ± 112.3 | 1074.8 ± 21.3 | 2.12 ± 0.30 | **3.39** ± 0.44 | 2.85 | 3.47 | 3.38 | 7.9e-08 / 1.1e-07 | 9.0e-08 / 9.8e-08 |
+| VRR_H_P | 2485.1 ± 67.7 | 996.8 ± 42.2 | 641.6 ± 55.6 | 2.49 ± 0.13 | **3.87** ± 0.35 | 3.01 | 4.02 | 3.89 | 8.5e-08 / 9.0e-08 | 9.0e-08 / 8.8e-08 |
+| VRR_I_S | 634.0 ± 76.2 | 541.3 ± 10.0 | 383.6 ± 6.9 | 1.17 ± 0.14 | **1.65** ± 0.20 | 1.68 | 1.65 | 1.65 | 1.1e-07 / 4.3e-08 | 1.1e-07 / 5.7e-08 |
+| VRR_P_H | 1735.2 ± 108.7 | 903.6 ± 46.9 | 802.7 ± 48.4 | 1.92 ± 0.16 | **2.16** ± 0.19 | 1.97 | 2.23 | 2.17 | 1.1e-07 / 2.7e-07 | 8.1e-08 / 3.0e-07 |
+| VRR_S_I | 656.0 ± 35.9 | 537.1 ± 11.6 | 383.5 ± 7.5 | 1.22 ± 0.07 | **1.71** ± 0.10 | 1.74 | 1.73 | 1.71 | 1.2e-07 / 3.4e-07 | 6.3e-08 / 3.4e-07 |
+| VRR_D_H | 5772.1 ± 20.3 | 3355.4 ± 258.5 | 2650.7 ± 184.3 | 1.72 ± 0.13 | **2.18** ± 0.15 | 1.96 | 2.26 | 2.19 | 1.3e-07 / 2.9e-07 | 1.6e-07 / 3.3e-07 |
+| VRR_F_G | 7970.1 ± 59.5 | 5447.8 ± 252.3 | 2556.4 ± 99.6 | 1.46 ± 0.07 | **3.12** ± 0.12 | 2.34 | 3.12 | 3.11 | 1.5e-07 / 2.1e-07 | 1.7e-07 / 2.6e-07 |
+| VRR_G_F | 8740.7 ± 115.1 | 4110.2 ± 162.1 | 1984.2 ± 49.1 | 2.13 ± 0.09 | **4.41** ± 0.12 | 2.92 | 4.47 | 4.40 | 1.4e-07 / 1.9e-07 | 2.1e-07 / 1.4e-07 |
+| VRR_H_D | 7749.4 ± 28.3 | 2967.3 ± 93.9 | 1614.4 ± 24.1 | 2.61 ± 0.08 | **4.80** ± 0.07 | 3.35 | 4.87 | 4.79 | 1.2e-07 / 1.3e-07 | 1.4e-07 / 1.1e-07 |
+| VRR_I_P | 4944.4 ± 40.9 | 2010.8 ± 721.4 | 982.7 ± 87.2 | 2.46 ± 0.88 | **5.03** ± 0.45 | 3.62 | 5.33 | 5.01 | 1.1e-07 / 9.6e-08 | 1.0e-07 / 7.8e-08 |
+| VRR_J_S | 1119.4 ± 38.8 | 929.6 ± 23.3 | 587.1 ± 5.9 | 1.20 ± 0.05 | **1.91** ± 0.07 | 1.58 | 1.88 | 1.91 | 7.8e-08 / 9.4e-08 | 1.1e-07 / 6.7e-08 |
+| VRR_P_I | 2842.4 ± 91.7 | 1612.7 ± 114.2 | 1174.0 ± 101.3 | 1.76 ± 0.14 | **2.42** ± 0.22 | 2.09 | 2.43 | 2.42 | 1.2e-07 / 2.7e-07 | 1.0e-07 / 2.5e-07 |
+| VRR_S_J | 1098.4 ± 31.5 | 920.2 ± 17.8 | 599.6 ± 3.1 | 1.19 ± 0.04 | **1.83** ± 0.05 | 1.62 | 1.82 | 1.83 | 1.4e-07 / 3.2e-07 | 1.1e-07 / 3.2e-07 |
+| VRR_D_I | 9326.6 ± 29.6 | 4875.7 ± 92.6 | 3499.5 ± 29.2 | 1.91 ± 0.04 | **2.67** ± 0.02 | 1.94 | 2.59 | 2.66 | 9.3e-08 / 3.0e-07 | 1.5e-07 / 3.6e-07 |
+| VRR_F_H | 13401.6 ± 125.0 | 8380.4 ± 266.8 | 5427.0 ± 2666.8 | 1.60 ± 0.05 | **2.47** ± 1.21 | 2.36 | 3.03 | 3.20 | 1.5e-07 / 2.9e-07 | 1.0e-07 / 3.9e-07 |
+| VRR_G_G | 16252.2 ± 101.5 | 11740.5 ± 3038.9 | 3670.6 ± 147.5 | 1.38 ± 0.36 | **4.43** ± 0.18 | 2.94 | 4.54 | 4.43 | 8.7e-08 / 1.9e-07 | 9.3e-08 / 3.1e-07 |
+| VRR_H_F | 16514.1 ± 108.9 | 6565.5 ± 203.8 | 2991.1 ± 178.5 | 2.52 ± 0.08 | **5.52** ± 0.33 | 3.75 | 5.58 | 5.54 | 1.0e-07 / 2.3e-07 | 8.4e-08 / 2.2e-07 |
+| VRR_I_D | 13696.8 ± 63.5 | 4177.7 ± 97.9 | 2296.7 ± 51.4 | 3.28 ± 0.08 | **5.96** ± 0.14 | 4.11 | 6.17 | 5.99 | 1.4e-07 / 1.8e-07 | 8.4e-08 / 1.5e-07 |
+| VRR_J_P | 7784.0 ± 164.8 | 2610.3 ± 114.2 | 1499.9 ± 29.9 | 2.98 ± 0.14 | **5.19** ± 0.15 | 3.68 | 5.37 | 5.18 | 7.2e-08 / 1.1e-07 | 1.0e-07 / 1.1e-07 |
+| VRR_K_S | 2055.1 ± 326.9 | 1567.3 ± 38.9 | 891.1 ± 10.3 | 1.31 ± 0.21 | **2.31** ± 0.37 | 1.96 | 2.37 | 2.30 | 5.5e-08 / 1.3e-07 | 9.3e-08 / 5.2e-08 |
+| VRR_P_J | 5201.5 ± 45.9 | 2582.8 ± 174.0 | 1884.0 ± 91.0 | 2.01 ± 0.14 | **2.76** ± 0.14 | 2.24 | 2.70 | 2.74 | 6.1e-08 / 3.5e-07 | 1.2e-07 / 3.5e-07 |
+| VRR_S_K | 1870.1 ± 42.1 | 1647.2 ± 73.3 | 865.3 ± 20.0 | 1.14 ± 0.06 | **2.16** ± 0.07 | 1.99 | 2.21 | 2.15 | 7.6e-08 / 3.7e-07 | 1.3e-07 / 3.7e-07 |
+| VRR_P_S_SAMECENTER | 22.1 ± 1.5 | 21.7 ± 1.3 | 22.1 ± 1.1 | 1.02 ± 0.09 | **1.00** ± 0.08 | 1.02 | 1.02 | 1.02 | 3.2e-08 / 3.2e-08 | 3.2e-08 / 3.2e-08 |
+| VRR_S_P_SAMECENTER | 22.3 ± 1.0 | 21.8 ± 0.6 | 22.0 ± 0.6 | 1.02 ± 0.05 | **1.01** ± 0.05 | 1.02 | 1.02 | 1.02 | 3.2e-08 / 3.2e-08 | 3.2e-08 / 3.2e-08 |
+| VRR_D_S_SAMECENTER | 34.5 ± 1.5 | 36.9 ± 2.5 | 33.9 ± 2.0 | 0.94 ± 0.07 | **1.02** ± 0.07 | 1.02 | 1.02 | 0.99 | 4.8e-08 / 6.5e-08 | 4.8e-08 / 6.5e-08 |
+| VRR_P_P_SAMECENTER | 44.8 ± 0.5 | 40.6 ± 1.6 | 40.1 ± 1.5 | 1.10 ± 0.04 | **1.12** ± 0.04 | 1.14 | 1.13 | 0.82 | 4.8e-08 / 6.5e-08 | 4.8e-08 / 6.5e-08 |
+| VRR_S_D_SAMECENTER | 34.1 ± 2.5 | 35.9 ± 2.8 | 33.3 ± 2.7 | 0.95 ± 0.10 | **1.02** ± 0.11 | 1.04 | 1.03 | 1.00 | 4.8e-08 / 6.5e-08 | 4.8e-08 / 6.5e-08 |
+| VRR_D_P_SAMECENTER | 55.0 ± 7.1 | 54.2 ± 6.2 | 61.1 ± 20.1 | 1.01 ± 0.17 | **0.90** ± 0.32 | 0.99 | 1.03 | 0.60 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
+| VRR_F_S_SAMECENTER | 68.8 ± 9.2 | 59.7 ± 2.1 | 59.4 ± 1.9 | 1.15 ± 0.16 | **1.16** ± 0.16 | 1.16 | 1.17 | 1.12 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
+| VRR_P_D_SAMECENTER | 52.0 ± 2.7 | 52.4 ± 2.6 | 54.7 ± 2.9 | 0.99 ± 0.07 | **0.95** ± 0.07 | 1.02 | 1.02 | 0.63 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
+| VRR_S_F_SAMECENTER | 63.3 ± 1.7 | 59.8 ± 1.9 | 59.2 ± 2.5 | 1.06 ± 0.04 | **1.07** ± 0.05 | 1.06 | 1.07 | 1.03 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
+| VRR_D_D_SAMECENTER | 107.6 ± 3.8 | 100.9 ± 4.9 | 101.6 ± 4.3 | 1.07 ± 0.06 | **1.06** ± 0.06 | 1.06 | 1.06 | 0.83 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_F_P_SAMECENTER | 94.8 ± 2.1 | 86.5 ± 1.9 | 87.9 ± 2.5 | 1.10 ± 0.03 | **1.08** ± 0.04 | 1.15 | 1.15 | 0.88 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_G_S_SAMECENTER | 62.8 ± 1.7 | 61.4 ± 7.5 | 57.7 ± 4.7 | 1.02 ± 0.13 | **1.09** ± 0.09 | 1.02 | 1.02 | 0.64 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_P_F_SAMECENTER | 94.3 ± 4.8 | 87.3 ± 4.0 | 92.6 ± 8.5 | 1.08 ± 0.07 | **1.02** ± 0.11 | 1.10 | 1.09 | 0.76 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_S_G_SAMECENTER | 61.1 ± 2.3 | 55.4 ± 3.8 | 55.3 ± 2.9 | 1.10 ± 0.09 | **1.11** ± 0.07 | 1.05 | 1.04 | 0.64 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| VRR_D_F_SAMECENTER | 215.7 ± 5.1 | 196.2 ± 3.8 | 188.4 ± 9.9 | 1.10 ± 0.03 | **1.14** ± 0.07 | 1.09 | 1.14 | 1.14 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
+| VRR_F_D_SAMECENTER | 218.5 ± 4.8 | 195.9 ± 4.9 | 195.3 ± 21.2 | 1.12 ± 0.04 | **1.12** ± 0.12 | 1.10 | 1.11 | 1.13 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
+| VRR_G_P_SAMECENTER | 146.3 ± 3.7 | 141.7 ± 8.7 | 160.7 ± 22.9 | 1.03 ± 0.07 | **0.91** ± 0.13 | 1.06 | 0.84 | 0.92 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
+| VRR_H_S_SAMECENTER | 109.1 ± 3.2 | 121.6 ± 2.6 | 116.2 ± 4.8 | 0.90 ± 0.03 | **0.94** ± 0.05 | 1.02 | 1.02 | 0.81 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
+| VRR_P_G_SAMECENTER | 144.8 ± 2.1 | 139.9 ± 9.4 | 155.0 ± 19.5 | 1.04 ± 0.07 | **0.93** ± 0.12 | 1.07 | 0.95 | 0.97 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
+| VRR_S_H_SAMECENTER | 100.6 ± 4.9 | 116.7 ± 13.7 | 109.3 ± 9.9 | 0.86 ± 0.11 | **0.92** ± 0.09 | 1.00 | 1.00 | 0.78 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
+| VRR_D_G_SAMECENTER | 473.8 ± 11.5 | 489.0 ± 66.3 | 361.1 ± 4.3 | 0.97 ± 0.13 | **1.31** ± 0.04 | 1.07 | 1.30 | 1.30 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| VRR_F_F_SAMECENTER | 521.2 ± 37.2 | 507.6 ± 6.1 | 436.8 ± 10.0 | 1.03 ± 0.07 | **1.19** ± 0.09 | 1.03 | 1.17 | 1.20 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| VRR_G_D_SAMECENTER | 452.0 ± 12.6 | 447.6 ± 11.9 | 372.2 ± 8.0 | 1.01 ± 0.04 | **1.21** ± 0.04 | 0.93 | 1.22 | 1.22 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| VRR_H_P_SAMECENTER | 373.8 ± 46.6 | 325.6 ± 37.3 | 240.3 ± 12.8 | 1.15 ± 0.19 | **1.56** ± 0.21 | 1.11 | 1.54 | 1.56 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| VRR_I_S_SAMECENTER | 192.5 ± 26.3 | 171.9 ± 15.0 | 241.3 ± 47.1 | 1.12 ± 0.18 | **0.80** ± 0.19 | 1.10 | 0.83 | 0.78 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| VRR_P_H_SAMECENTER | 364.2 ± 30.0 | 312.1 ± 8.3 | 242.5 ± 12.5 | 1.17 ± 0.10 | **1.50** ± 0.15 | 1.18 | 1.47 | 1.40 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| VRR_S_I_SAMECENTER | 205.2 ± 32.5 | 190.1 ± 20.7 | 263.0 ± 9.9 | 1.08 ± 0.21 | **0.78** ± 0.13 | 1.15 | 0.82 | 0.78 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| VRR_D_H_SAMECENTER | 846.3 ± 41.9 | 821.0 ± 41.1 | 794.6 ± 68.8 | 1.03 ± 0.07 | **1.07** ± 0.11 | 1.04 | 1.11 | 1.10 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
+| VRR_F_G_SAMECENTER | 1004.6 ± 28.9 | 1006.1 ± 53.0 | 913.6 ± 41.3 | 1.00 ± 0.06 | **1.10** ± 0.06 | 1.05 | 1.12 | 1.11 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
+| VRR_G_F_SAMECENTER | 972.6 ± 44.3 | 1004.4 ± 28.9 | 911.3 ± 35.9 | 0.97 ± 0.05 | **1.07** ± 0.06 | 0.97 | 1.07 | 1.07 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
+| VRR_H_D_SAMECENTER | 814.7 ± 29.2 | 819.1 ± 34.9 | 766.7 ± 43.9 | 0.99 ± 0.06 | **1.06** ± 0.07 | 1.01 | 1.05 | 1.05 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
+| VRR_I_P_SAMECENTER | 558.1 ± 47.9 | 586.2 ± 47.0 | 561.2 ± 46.1 | 0.95 ± 0.11 | **0.99** ± 0.12 | 0.95 | 0.97 | 0.98 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
+| VRR_J_S_SAMECENTER | 425.0 ± 30.8 | 495.6 ± 16.7 | 367.7 ± 11.9 | 0.86 ± 0.07 | **1.16** ± 0.09 | 0.87 | 1.05 | 1.15 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
+| VRR_P_I_SAMECENTER | 615.7 ± 55.0 | 549.4 ± 35.1 | 569.7 ± 20.3 | 1.12 ± 0.12 | **1.08** ± 0.10 | 1.12 | 1.11 | 1.09 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 9.7e-08 |
+| VRR_S_J_SAMECENTER | 433.8 ± 47.7 | 438.2 ± 73.7 | 329.0 ± 54.7 | 0.99 ± 0.20 | **1.32** ± 0.26 | 1.02 | 1.23 | 1.32 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
+| VRR_D_I_SAMECENTER | 1453.2 ± 43.2 | 1448.3 ± 17.8 | 1469.0 ± 31.1 | 1.00 ± 0.03 | **0.99** ± 0.04 | 1.00 | 1.00 | 0.99 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
+| VRR_F_H_SAMECENTER | 1682.1 ± 93.3 | 1710.3 ± 36.7 | 1851.7 ± 79.2 | 0.98 ± 0.06 | **0.91** ± 0.06 | 1.00 | 0.89 | 0.91 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
+| VRR_G_G_SAMECENTER | 1759.1 ± 81.2 | 1702.9 ± 126.1 | 1698.3 ± 33.1 | 1.03 ± 0.09 | **1.04** ± 0.05 | 1.00 | 1.03 | 1.04 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
+| VRR_H_F_SAMECENTER | 1672.4 ± 70.3 | 1643.2 ± 74.7 | 1662.3 ± 75.4 | 1.02 ± 0.06 | **1.01** ± 0.06 | 1.00 | 0.98 | 1.01 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
+| VRR_I_D_SAMECENTER | 1480.1 ± 31.0 | 1457.5 ± 38.6 | 1520.9 ± 63.6 | 1.02 ± 0.03 | **0.97** ± 0.05 | 0.98 | 1.02 | 0.98 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
+| VRR_J_P_SAMECENTER | 1158.4 ± 54.7 | 1055.2 ± 25.6 | 1078.6 ± 66.5 | 1.10 ± 0.06 | **1.07** ± 0.08 | 1.10 | 1.11 | 1.07 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
+| VRR_K_S_SAMECENTER | 879.7 ± 65.3 | 942.4 ± 102.1 | 397.1 ± 19.4 | 0.93 ± 0.12 | **2.22** ± 0.20 | 1.53 | 2.22 | 2.23 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
+| VRR_P_J_SAMECENTER | 1166.8 ± 23.7 | 1037.0 ± 42.7 | 1078.6 ± 53.5 | 1.13 ± 0.05 | **1.08** ± 0.06 | 1.12 | 1.13 | 1.09 | 7.7e-08 / 1.2e-07 | 8.1e-08 / 1.3e-07 |
+| VRR_S_K_SAMECENTER | 880.2 ± 50.6 | 949.5 ± 60.6 | 394.7 ± 14.9 | 0.93 ± 0.08 | **2.23** ± 0.15 | 1.63 | 2.21 | 2.25 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
+| HRR_P_P | 90.6 ± 4.2 | 80.6 ± 3.5 | 68.5 ± 1.1 | 1.12 ± 0.07 | **1.32** ± 0.06 | 1.06 | 1.09 | 1.33 | 9.9e-08 / 5.6e-08 | 9.9e-08 / 5.6e-08 |
+| HRR_D_P | 192.6 ± 24.6 | 181.0 ± 15.8 | 130.0 ± 1.1 | 1.06 ± 0.16 | **1.48** ± 0.19 | 1.17 | 1.14 | 1.45 | 7.3e-08 / 8.1e-08 | 7.3e-08 / 7.8e-08 |
+| HRR_P_D | 162.2 ± 8.3 | 157.9 ± 13.2 | 131.5 ± 0.7 | 1.03 ± 0.10 | **1.23** ± 0.06 | 1.10 | 1.11 | 1.21 | 7.6e-08 / 6.1e-07 | 1.1e-07 / 4.0e-07 |
+| HRR_D_D | 536.4 ± 62.2 | 353.7 ± 5.5 | 304.6 ± 33.0 | 1.52 ± 0.18 | **1.76** ± 0.28 | 1.64 | 1.58 | 1.74 | 7.4e-08 / 1.4e-07 | 8.4e-08 / 1.3e-07 |
+| HRR_F_P | 528.8 ± 5.8 | 336.0 ± 15.0 | 262.6 ± 25.1 | 1.57 ± 0.07 | **2.01** ± 0.19 | 1.72 | 1.76 | 2.09 | 6.9e-08 / 6.6e-08 | 7.6e-08 / 5.9e-08 |
+| HRR_P_F | 484.9 ± 25.3 | 333.1 ± 30.9 | 259.1 ± 28.6 | 1.46 ± 0.15 | **1.87** ± 0.23 | 1.76 | 1.75 | 1.98 | 1.5e-07 / 6.2e-07 | 1.2e-07 / 4.3e-07 |
+| HRR_D_F | 1356.3 ± 17.0 | 995.3 ± 22.6 | 819.1 ± 24.9 | 1.36 ± 0.04 | **1.66** ± 0.05 | 1.55 | 1.45 | 1.69 | 1.3e-07 / 2.4e-06 | 1.3e-07 / 1.6e-06 |
+| HRR_F_D | 1234.9 ± 67.4 | 894.8 ± 26.1 | 678.5 ± 6.9 | 1.38 ± 0.09 | **1.82** ± 0.10 | 1.62 | 1.47 | 1.81 | 1.4e-07 / 1.0e-07 | 2.4e-07 / 1.5e-07 |
+| HRR_G_P | 917.9 ± 53.0 | 613.3 ± 37.0 | 416.2 ± 30.0 | 1.50 ± 0.12 | **2.21** ± 0.20 | 1.74 | 1.61 | 2.19 | 9.3e-08 / 7.3e-08 | 9.3e-08 / 6.3e-08 |
+| HRR_P_G | 911.5 ± 59.8 | 584.1 ± 12.4 | 413.8 ± 6.2 | 1.56 ± 0.11 | **2.20** ± 0.15 | 1.84 | 1.62 | 2.18 | 1.3e-07 / 7.8e-07 | 1.3e-07 / 5.4e-07 |
+| HRR_D_G | 2400.6 ± 126.5 | 1764.6 ± 95.5 | 1299.9 ± 40.0 | 1.36 ± 0.10 | **1.85** ± 0.11 | 1.44 | 1.33 | 1.88 | 1.5e-07 / 2.9e-06 | 9.0e-08 / 1.9e-06 |
+| HRR_F_F | 2437.8 ± 266.8 | 2044.5 ± 177.1 | 1788.3 ± 47.2 | 1.19 ± 0.17 | **1.36** ± 0.15 | 1.23 | 1.22 | 1.42 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| HRR_G_D | 1978.2 ± 118.7 | 1703.3 ± 94.7 | 1121.1 ± 17.1 | 1.16 ± 0.09 | **1.76** ± 0.11 | 1.40 | 1.39 | 1.75 | 8.3e-08 / 1.4e-07 | 9.0e-08 / 9.8e-08 |
+| HRR_H_P | 1614.0 ± 101.6 | 1278.8 ± 21.6 | 705.3 ± 39.7 | 1.26 ± 0.08 | **2.29** ± 0.19 | 1.72 | 1.70 | 2.31 | 8.0e-08 / 1.1e-07 | 9.0e-08 / 6.9e-08 |
+| HRR_P_H | 1470.9 ± 83.8 | 1219.7 ± 44.0 | 739.6 ± 11.8 | 1.21 ± 0.08 | **1.99** ± 0.12 | 1.69 | 1.59 | 2.00 | 1.8e-07 / 6.0e-07 | 8.1e-08 / 4.0e-07 |
+| HRR_D_H | 4082.8 ± 350.2 | 3525.0 ± 181.9 | 2130.5 ± 18.7 | 1.16 ± 0.12 | **1.92** ± 0.17 | 1.36 | 1.56 | 1.91 | 1.9e-07 / 2.5e-06 | 1.9e-07 / 1.9e-06 |
+| HRR_F_G | 4959.0 ± 277.9 | 4017.7 ± 449.9 | 2694.0 ± 47.8 | 1.23 ± 0.15 | **1.84** ± 0.11 | 1.32 | 1.38 | 1.80 | 2.7e-07 / 8.1e-06 | 2.0e-07 / 7.6e-06 |
+| HRR_G_F | 4127.4 ± 151.9 | 3535.4 ± 303.1 | 3025.8 ± 92.2 | 1.17 ± 0.11 | **1.36** ± 0.07 | 1.22 | 1.22 | 1.38 | 3.2e-07 / 2.0e-07 | 1.8e-07 / 1.4e-07 |
+| HRR_H_D | 3275.5 ± 75.5 | 2680.7 ± 64.9 | 1896.8 ± 38.9 | 1.22 ± 0.04 | **1.73** ± 0.05 | 1.38 | 1.64 | 1.72 | 1.8e-07 / 1.6e-07 | 1.4e-07 / 1.1e-07 |
+| HRR_I_P | 2371.8 ± 213.4 | 2011.3 ± 80.5 | 1180.2 ± 62.5 | 1.18 ± 0.12 | **2.01** ± 0.21 | 1.52 | 1.66 | 2.01 | 9.6e-08 / 6.6e-08 | 1.6e-07 / 7.8e-08 |
+| HRR_P_I | 2409.8 ± 190.8 | 2022.8 ± 60.4 | 1328.2 ± 36.2 | 1.19 ± 0.10 | **1.81** ± 0.15 | 1.54 | 1.61 | 1.81 | 1.7e-07 / 5.5e-07 | 1.3e-07 / 4.2e-07 |
+| HRR_D_I | 6202.1 ± 603.2 | 5048.0 ± 737.4 | 3003.1 ± 25.5 | 1.23 ± 0.22 | **2.07** ± 0.20 | 1.42 | 1.51 | 2.05 | 1.0e-07 / 1.9e-06 | 1.6e-07 / 1.3e-06 |
+| HRR_F_H | 7560.7 ± 641.2 | 6692.5 ± 98.8 | 3572.1 ± 28.6 | 1.13 ± 0.10 | **2.12** ± 0.18 | 1.30 | 1.42 | 2.12 | 1.1e-07 / 6.9e-06 | 1.4e-07 / 7.0e-06 |
+| HRR_G_G | 7789.7 ± 475.9 | 6304.4 ± 422.2 | 4033.8 ± 59.6 | 1.24 ± 0.11 | **1.93** ± 0.12 | 1.21 | 1.26 | 1.84 | 1.2e-07 / 3.1e-07 | 1.1e-07 / 3.1e-07 |
+| HRR_H_F | 6429.0 ± 460.4 | 5524.1 ± 344.8 | 3516.4 ± 23.7 | 1.16 ± 0.11 | **1.83** ± 0.13 | 1.18 | 1.26 | 1.83 | 1.1e-07 / 2.2e-07 | 8.4e-08 / 2.2e-07 |
+| HRR_I_D | 5127.5 ± 230.2 | 4403.2 ± 168.5 | 2686.0 ± 33.5 | 1.16 ± 0.07 | **1.91** ± 0.09 | 1.46 | 1.59 | 1.83 | 8.8e-08 / 1.5e-07 | 1.1e-07 / 1.5e-07 |
+| HRR_J_P | 3679.0 ± 57.7 | 3009.2 ± 132.1 | 1788.4 ± 24.5 | 1.22 ± 0.06 | **2.06** ± 0.04 | 1.58 | 1.68 | 2.07 | 1.1e-07 / 9.0e-08 | 1.0e-07 / 7.1e-08 |
+| HRR_P_J | 3513.0 ± 325.9 | 3152.6 ± 97.2 | 2105.7 ± 15.3 | 1.11 ± 0.11 | **1.67** ± 0.16 | 1.48 | 1.61 | 1.67 | 9.2e-08 / 4.6e-07 | 1.2e-07 / 4.2e-07 |
+| HRR_P_P_SAMECENTER | 55.5 ± 2.3 | 53.9 ± 3.7 | 52.6 ± 2.0 | 1.03 ± 0.08 | **1.06** ± 0.06 | 1.05 | 1.07 | 1.03 | 4.8e-08 / 6.5e-08 | 4.8e-08 / 6.5e-08 |
+| HRR_D_P_SAMECENTER | 128.9 ± 3.5 | 124.8 ± 3.0 | 118.0 ± 3.2 | 1.03 ± 0.04 | **1.09** ± 0.04 | 1.02 | 1.02 | 0.96 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
+| HRR_P_D_SAMECENTER | 129.8 ± 1.9 | 123.1 ± 2.9 | 117.8 ± 3.5 | 1.05 ± 0.03 | **1.10** ± 0.04 | 1.01 | 0.98 | 1.13 | 9.3e-08 / 5.9e-08 | 9.3e-08 / 5.9e-08 |
+| HRR_D_D_SAMECENTER | 232.0 ± 10.2 | 237.4 ± 17.8 | 170.4 ± 2.3 | 0.98 ± 0.09 | **1.36** ± 0.06 | 1.15 | 1.15 | 1.37 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| HRR_F_P_SAMECENTER | 193.2 ± 5.8 | 194.9 ± 3.9 | 146.9 ± 1.8 | 0.99 ± 0.04 | **1.32** ± 0.04 | 1.05 | 1.00 | 1.23 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| HRR_P_F_SAMECENTER | 198.0 ± 13.0 | 194.1 ± 15.2 | 148.5 ± 2.7 | 1.02 ± 0.10 | **1.33** ± 0.09 | 1.01 | 1.02 | 1.29 | 7.5e-08 / 1.2e-07 | 7.5e-08 / 1.2e-07 |
+| HRR_D_F_SAMECENTER | 353.0 ± 16.8 | 346.5 ± 13.4 | 288.8 ± 21.7 | 1.02 ± 0.06 | **1.22** ± 0.11 | 1.14 | 1.13 | 1.20 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
+| HRR_F_D_SAMECENTER | 349.8 ± 7.7 | 339.2 ± 5.0 | 284.4 ± 5.1 | 1.03 ± 0.03 | **1.23** ± 0.03 | 1.10 | 1.11 | 1.14 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
+| HRR_G_P_SAMECENTER | 280.0 ± 11.2 | 285.1 ± 14.6 | 240.4 ± 13.9 | 0.98 ± 0.06 | **1.16** ± 0.08 | 1.07 | 1.05 | 1.15 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
+| HRR_P_G_SAMECENTER | 269.4 ± 5.1 | 281.8 ± 11.7 | 235.0 ± 7.6 | 0.96 ± 0.04 | **1.15** ± 0.04 | 1.04 | 1.04 | 1.13 | 8.9e-08 / 8.0e-08 | 8.9e-08 / 8.0e-08 |
+| HRR_D_G_SAMECENTER | 621.1 ± 19.3 | 635.2 ± 8.9 | 578.9 ± 22.1 | 0.98 ± 0.03 | **1.07** ± 0.05 | 1.03 | 1.03 | 1.08 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| HRR_F_F_SAMECENTER | 639.2 ± 15.7 | 642.6 ± 16.1 | 631.2 ± 4.3 | 0.99 ± 0.03 | **1.01** ± 0.03 | 1.00 | 0.99 | 1.00 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| HRR_G_D_SAMECENTER | 647.6 ± 29.1 | 628.2 ± 17.4 | 588.6 ± 25.6 | 1.03 ± 0.05 | **1.10** ± 0.07 | 1.08 | 1.11 | 1.10 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| HRR_H_P_SAMECENTER | 477.6 ± 26.1 | 476.7 ± 24.4 | 409.1 ± 14.5 | 1.00 ± 0.08 | **1.17** ± 0.08 | 1.06 | 1.05 | 1.16 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| HRR_P_H_SAMECENTER | 455.4 ± 17.6 | 446.7 ± 23.0 | 411.5 ± 17.6 | 1.02 ± 0.07 | **1.11** ± 0.06 | 0.93 | 1.00 | 1.11 | 1.3e-07 / 1.0e-07 | 1.3e-07 / 1.0e-07 |
+| HRR_D_H_SAMECENTER | 1039.9 ± 84.0 | 1011.2 ± 86.8 | 958.1 ± 36.1 | 1.03 ± 0.12 | **1.09** ± 0.10 | 0.98 | 1.11 | 1.07 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
+| HRR_F_G_SAMECENTER | 1207.7 ± 85.8 | 1214.1 ± 105.5 | 1098.8 ± 11.9 | 0.99 ± 0.11 | **1.10** ± 0.08 | 1.04 | 1.13 | 1.09 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
+| HRR_G_F_SAMECENTER | 1197.8 ± 15.3 | 1178.2 ± 45.1 | 1097.0 ± 19.3 | 1.02 ± 0.04 | **1.09** ± 0.02 | 1.01 | 1.10 | 1.09 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
+| HRR_H_D_SAMECENTER | 1031.6 ± 83.2 | 1015.3 ± 67.5 | 948.0 ± 16.1 | 1.02 ± 0.11 | **1.09** ± 0.09 | 1.01 | 1.08 | 1.09 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
+| HRR_I_P_SAMECENTER | 855.3 ± 53.5 | 842.2 ± 48.3 | 643.2 ± 9.6 | 1.02 ± 0.09 | **1.33** ± 0.09 | 1.06 | 1.21 | 1.33 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
+| HRR_P_I_SAMECENTER | 930.8 ± 48.9 | 807.9 ± 61.7 | 637.9 ± 7.7 | 1.15 ± 0.11 | **1.46** ± 0.08 | 1.11 | 1.34 | 1.45 | 1.2e-07 / 9.2e-08 | 1.2e-07 / 5.1e-08 |
+| HRR_D_I_SAMECENTER | 1836.2 ± 154.6 | 1850.3 ± 112.9 | 1330.5 ± 47.6 | 0.99 ± 0.10 | **1.38** ± 0.13 | 1.32 | 1.51 | 1.39 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
+| HRR_F_H_SAMECENTER | 2060.1 ± 115.2 | 2107.0 ± 103.2 | 1527.5 ± 30.2 | 0.98 ± 0.07 | **1.35** ± 0.08 | 1.20 | 1.46 | 1.35 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
+| HRR_G_G_SAMECENTER | 2198.8 ± 252.8 | 2114.8 ± 107.0 | 1600.1 ± 42.1 | 1.04 ± 0.13 | **1.37** ± 0.16 | 1.24 | 1.47 | 1.37 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
+| HRR_H_F_SAMECENTER | 2126.5 ± 52.0 | 2096.4 ± 51.3 | 1511.7 ± 20.1 | 1.01 ± 0.04 | **1.41** ± 0.04 | 1.27 | 1.49 | 1.40 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
+| HRR_I_D_SAMECENTER | 1905.7 ± 104.6 | 1870.2 ± 117.0 | 1325.6 ± 38.5 | 1.02 ± 0.08 | **1.44** ± 0.09 | 1.33 | 1.52 | 1.45 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
+| HRR_J_P_SAMECENTER | 1536.8 ± 74.7 | 1448.3 ± 87.6 | 949.7 ± 8.3 | 1.06 ± 0.08 | **1.62** ± 0.08 | 1.33 | 1.67 | 1.61 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
+| HRR_P_J_SAMECENTER | 1487.8 ± 101.6 | 1457.9 ± 116.9 | 956.3 ± 9.9 | 1.02 ± 0.11 | **1.56** ± 0.11 | 1.37 | 1.65 | 1.56 | 7.7e-08 / 1.2e-07 | 9.2e-08 / 1.7e-07 |
 
 #### clang 22.1.8, float, nprim = 2
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 10.5 ± 0.5 | 10.2 ± 0.5 | 10.1 ± 0.2 | 1.04 ± 0.07 | **1.04** ± 0.06 | 1.01 | 1.06 | 1.05 | 3.3e-08 / 3.9e-08 | 3.3e-08 / 3.9e-08 |
-| VRR_P_S | 52.8 ± 5.1 | 46.9 ± 4.2 | 49.4 ± 4.3 | 1.13 ± 0.15 | **1.07** ± 0.14 | 1.08 | 1.08 | 1.01 | 6.0e-08 / 5.2e-08 | 5.1e-08 / 7.8e-08 |
-| VRR_S_P | 57.9 ± 1.6 | 52.0 ± 0.1 | 51.9 ± 0.5 | 1.11 ± 0.03 | **1.12** ± 0.03 | 1.12 | 1.10 | 1.02 | 6.3e-08 / 5.7e-08 | 5.6e-08 / 7.4e-08 |
-| VRR_D_S | 75.1 ± 7.2 | 73.4 ± 10.7 | 70.9 ± 7.8 | 1.02 ± 0.18 | **1.06** ± 0.15 | 1.14 | 1.06 | 0.95 | 1.1e-07 / 8.0e-08 | 7.4e-08 / 8.3e-08 |
-| VRR_P_P | 105.0 ± 2.0 | 91.0 ± 3.1 | 97.8 ± 4.6 | 1.15 ± 0.04 | **1.07** ± 0.05 | 1.10 | 1.11 | 0.89 | 8.1e-08 / 1.1e-07 | 6.4e-08 / 9.7e-08 |
-| VRR_S_D | 69.3 ± 6.2 | 74.2 ± 3.2 | 66.3 ± 6.8 | 0.93 ± 0.09 | **1.05** ± 0.14 | 1.04 | 1.06 | 0.93 | 9.2e-08 / 7.9e-08 | 9.2e-08 / 7.4e-08 |
-| VRR_D_P | 376.6 ± 28.7 | 208.4 ± 3.9 | 192.2 ± 2.2 | 1.81 ± 0.14 | **1.96** ± 0.15 | 1.94 | 1.93 | 1.69 | 6.8e-08 / 1.1e-07 | 7.7e-08 / 1.3e-07 |
-| VRR_F_S | 156.6 ± 5.9 | 153.9 ± 4.5 | 136.8 ± 5.7 | 1.02 ± 0.05 | **1.14** ± 0.06 | 1.14 | 1.06 | 1.10 | 1.3e-07 / 7.9e-08 | 1.2e-07 / 1.1e-07 |
-| VRR_P_D | 284.9 ± 39.3 | 196.2 ± 1.6 | 198.7 ± 4.2 | 1.45 ± 0.20 | **1.43** ± 0.20 | 1.43 | 1.44 | 1.29 | 8.5e-08 / 1.8e-07 | 8.4e-08 / 1.5e-07 |
-| VRR_S_F | 154.0 ± 10.2 | 157.1 ± 8.8 | 137.4 ± 7.5 | 0.98 ± 0.08 | **1.12** ± 0.10 | 1.13 | 1.13 | 1.07 | 1.0e-07 / 1.0e-07 | 1.0e-07 / 1.5e-07 |
-| VRR_D_D | 1469.9 ± 75.0 | 770.2 ± 9.0 | 598.5 ± 28.6 | 1.91 ± 0.10 | **2.46** ± 0.17 | 2.44 | 2.62 | 2.47 | 8.2e-08 / 1.9e-07 | 8.3e-08 / 2.3e-07 |
-| VRR_F_P | 1104.4 ± 44.0 | 460.5 ± 15.7 | 366.9 ± 3.3 | 2.40 ± 0.13 | **3.01** ± 0.12 | 2.77 | 3.04 | 3.05 | 8.2e-08 / 1.5e-07 | 9.3e-08 / 2.0e-07 |
-| VRR_G_S | 346.5 ± 12.5 | 325.0 ± 5.6 | 258.8 ± 0.5 | 1.07 ± 0.04 | **1.34** ± 0.05 | 1.34 | 1.33 | 1.34 | 9.1e-08 / 1.2e-07 | 6.9e-08 / 1.4e-07 |
-| VRR_P_F | 1055.2 ± 65.0 | 561.9 ± 24.4 | 542.1 ± 19.7 | 1.88 ± 0.14 | **1.95** ± 0.14 | 2.15 | 1.92 | 1.95 | 7.4e-08 / 1.2e-07 | 7.4e-08 / 1.6e-07 |
-| VRR_S_G | 373.0 ± 7.5 | 334.2 ± 4.1 | 263.0 ± 2.3 | 1.12 ± 0.03 | **1.42** ± 0.03 | 1.40 | 1.42 | 1.45 | 7.7e-08 / 1.0e-07 | 7.8e-08 / 9.8e-08 |
-| VRR_D_F | 3404.9 ± 192.3 | 2054.0 ± 39.2 | 1868.6 ± 83.1 | 1.66 ± 0.10 | **1.82** ± 0.13 | 1.95 | 1.96 | 1.82 | 1.1e-07 / 1.7e-07 | 8.0e-08 / 4.3e-07 |
-| VRR_F_D | 3884.4 ± 385.3 | 1862.9 ± 123.3 | 1228.6 ± 113.1 | 2.09 ± 0.25 | **3.16** ± 0.43 | 2.83 | 3.41 | 3.16 | 1.4e-07 / 1.8e-07 | 1.4e-07 / 2.8e-07 |
-| VRR_G_P | 2562.6 ± 165.2 | 1242.2 ± 40.6 | 683.7 ± 12.2 | 2.06 ± 0.15 | **3.75** ± 0.25 | 2.64 | 3.72 | 3.72 | 1.2e-07 / 1.5e-07 | 1.4e-07 / 1.4e-07 |
-| VRR_H_S | 736.2 ± 69.7 | 638.3 ± 29.8 | 475.5 ± 14.5 | 1.15 ± 0.12 | **1.55** ± 0.15 | 1.58 | 1.57 | 1.54 | 1.0e-07 / 1.4e-07 | 8.0e-08 / 1.2e-07 |
-| VRR_P_G | 1864.7 ± 116.9 | 1155.3 ± 117.5 | 882.6 ± 137.5 | 1.61 ± 0.19 | **2.11** ± 0.35 | 1.70 | 2.05 | 2.13 | 1.2e-07 / 1.4e-07 | 1.1e-07 / 1.8e-07 |
-| VRR_S_H | 772.5 ± 27.1 | 611.6 ± 4.2 | 470.4 ± 6.8 | 1.26 ± 0.05 | **1.64** ± 0.06 | 1.65 | 1.65 | 1.57 | 8.6e-08 / 1.0e-07 | 8.6e-08 / 1.1e-07 |
-| VRR_D_G | 5818.7 ± 225.3 | 4122.3 ± 433.2 | 3587.0 ± 76.3 | 1.41 ± 0.16 | **1.62** ± 0.07 | 1.50 | 1.56 | 1.62 | 1.7e-07 / 2.3e-07 | 8.7e-08 / 5.3e-07 |
-| VRR_F_F | 8075.5 ± 84.8 | 5435.7 ± 21.9 | 3294.7 ± 55.3 | 1.49 ± 0.02 | **2.45** ± 0.05 | 2.38 | 2.49 | 2.46 | 9.9e-08 / 2.7e-07 | 9.4e-08 / 7.0e-07 |
-| VRR_G_D | 7729.8 ± 271.3 | 3647.3 ± 129.5 | 2287.7 ± 110.6 | 2.12 ± 0.11 | **3.38** ± 0.20 | 3.02 | 3.22 | 3.39 | 1.1e-07 / 3.1e-07 | 9.5e-08 / 6.7e-07 |
-| VRR_H_P | 5146.5 ± 381.9 | 2227.7 ± 79.4 | 1336.3 ± 72.0 | 2.31 ± 0.19 | **3.85** ± 0.35 | 2.70 | 3.85 | 3.86 | 9.3e-08 / 2.1e-07 | 1.3e-07 / 3.0e-07 |
-| VRR_I_S | 1383.4 ± 22.4 | 1258.9 ± 65.2 | 771.1 ± 18.8 | 1.10 ± 0.06 | **1.79** ± 0.05 | 1.81 | 1.80 | 1.79 | 1.2e-07 / 1.5e-07 | 1.2e-07 / 1.8e-07 |
-| VRR_P_H | 3489.4 ± 177.5 | 1962.7 ± 125.3 | 1708.1 ± 188.7 | 1.78 ± 0.15 | **2.04** ± 0.25 | 1.87 | 1.98 | 2.05 | 1.2e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
-| VRR_S_I | 1334.5 ± 17.6 | 1185.6 ± 36.7 | 776.6 ± 18.0 | 1.13 ± 0.04 | **1.72** ± 0.05 | 1.69 | 1.74 | 1.73 | 1.2e-07 / 1.2e-07 | 1.4e-07 / 1.1e-07 |
-| VRR_D_H | 11643.6 ± 107.6 | 6554.5 ± 344.2 | 5402.4 ± 483.8 | 1.78 ± 0.09 | **2.16** ± 0.19 | 1.83 | 2.18 | 2.08 | 7.8e-08 / 2.2e-07 | 8.3e-08 / 2.2e-07 |
-| VRR_F_G | 16056.8 ± 194.8 | 11385.3 ± 376.4 | 5328.8 ± 76.4 | 1.41 ± 0.05 | **3.01** ± 0.06 | 2.44 | 3.18 | 2.99 | 9.5e-08 / 3.6e-07 | 1.9e-07 / 8.1e-07 |
-| VRR_G_F | 17947.9 ± 608.2 | 9115.2 ± 294.0 | 4195.3 ± 267.5 | 1.97 ± 0.09 | **4.28** ± 0.31 | 2.95 | 4.44 | 4.27 | 7.4e-08 / 6.3e-07 | 1.2e-07 / 7.3e-07 |
-| VRR_H_D | 16007.2 ± 344.6 | 6116.4 ± 258.6 | 3912.8 ± 524.2 | 2.62 ± 0.12 | **4.09** ± 0.56 | 3.91 | 4.49 | 4.44 | 9.8e-08 / 3.7e-07 | 1.0e-07 / 4.0e-07 |
-| VRR_I_P | 10021.8 ± 44.7 | 3333.5 ± 100.8 | 1987.7 ± 153.2 | 3.01 ± 0.09 | **5.04** ± 0.39 | 3.63 | 5.19 | 5.07 | 1.2e-07 / 2.3e-07 | 9.3e-08 / 2.8e-07 |
-| VRR_J_S | 2328.2 ± 103.5 | 2084.2 ± 33.2 | 1197.3 ± 18.9 | 1.12 ± 0.05 | **1.94** ± 0.09 | 1.61 | 1.94 | 1.94 | 1.1e-07 / 1.7e-07 | 1.1e-07 / 1.7e-07 |
-| VRR_P_I | 5461.7 ± 477.9 | 3363.0 ± 96.8 | 2478.0 ± 180.5 | 1.62 ± 0.15 | **2.20** ± 0.25 | 1.90 | 2.19 | 2.20 | 8.1e-08 / 1.6e-07 | 8.0e-08 / 1.9e-07 |
-| VRR_S_J | 2391.7 ± 48.7 | 2169.8 ± 98.4 | 1217.0 ± 23.3 | 1.10 ± 0.05 | **1.97** ± 0.05 | 1.65 | 1.96 | 1.96 | 9.5e-08 / 1.5e-07 | 7.2e-08 / 1.1e-07 |
-| VRR_D_I | 18894.4 ± 49.0 | 9751.6 ± 200.1 | 7575.1 ± 265.2 | 1.94 ± 0.04 | **2.49** ± 0.09 | 1.93 | 2.59 | 1.79 | 1.5e-07 / 2.8e-07 | 1.4e-07 / 2.7e-07 |
-| VRR_F_H | 26854.1 ± 240.0 | 17445.6 ± 132.2 | 9499.5 ± 146.4 | 1.54 ± 0.02 | **2.83** ± 0.05 | 2.28 | 2.94 | 2.83 | 1.4e-07 / 3.7e-07 | 1.4e-07 / 7.7e-07 |
-| VRR_G_G | 33596.9 ± 1241.8 | 20767.3 ± 459.4 | 8072.4 ± 261.3 | 1.62 ± 0.07 | **4.16** ± 0.20 | 3.34 | 4.25 | 4.13 | 1.6e-07 / 5.5e-07 | 1.2e-07 / 8.9e-07 |
-| VRR_H_F | 33700.4 ± 470.4 | 17698.4 ± 6191.7 | 6694.6 ± 16.6 | 1.90 ± 0.67 | **5.03** ± 0.07 | 3.76 | 5.10 | 4.98 | 1.1e-07 / 1.1e-06 | 1.5e-07 / 9.1e-07 |
-| VRR_I_D | 27548.7 ± 5.7 | 9331.8 ± 414.2 | 4706.7 ± 33.1 | 2.95 ± 0.13 | **5.85** ± 0.04 | 4.66 | 5.59 | 5.84 | 1.1e-07 / 7.0e-07 | 1.7e-07 / 5.5e-07 |
-| VRR_J_P | 15801.9 ± 178.5 | 5091.6 ± 213.6 | 3037.0 ± 85.4 | 3.10 ± 0.13 | **5.20** ± 0.16 | 3.60 | 5.17 | 5.20 | 8.5e-08 / 3.6e-07 | 1.4e-07 / 2.7e-07 |
-| VRR_K_S | 3687.9 ± 128.1 | 3314.3 ± 186.8 | 1793.5 ± 4.2 | 1.11 ± 0.07 | **2.06** ± 0.07 | 1.75 | 2.08 | 2.05 | 1.7e-07 / 1.7e-07 | 9.5e-08 / 1.8e-07 |
-| VRR_P_J | 10562.8 ± 129.2 | 5324.1 ± 280.5 | 3963.0 ± 159.8 | 1.98 ± 0.11 | **2.67** ± 0.11 | 2.35 | 2.66 | 2.74 | 1.0e-07 / 2.1e-07 | 1.7e-07 / 2.2e-07 |
-| VRR_S_K | 3609.9 ± 100.1 | 3481.2 ± 88.8 | 1785.6 ± 11.8 | 1.04 ± 0.04 | **2.02** ± 0.06 | 1.73 | 2.08 | 2.02 | 1.4e-07 / 1.5e-07 | 1.4e-07 / 1.1e-07 |
-| VRR_S_S_SAMECENTER | 9.8 ± 0.5 | 9.6 ± 0.4 | 9.5 ± 0.2 | 1.02 ± 0.07 | **1.04** ± 0.06 | 1.02 | 1.08 | 1.04 | 3.3e-08 / 3.9e-08 | 3.3e-08 / 3.9e-08 |
-| VRR_P_S_SAMECENTER | 44.5 ± 4.4 | 44.5 ± 4.6 | 44.7 ± 4.7 | 1.00 ± 0.14 | **0.99** ± 0.14 | 1.00 | 1.01 | 1.00 | 3.9e-08 / 3.7e-08 | 3.9e-08 / 3.7e-08 |
-| VRR_S_P_SAMECENTER | 44.2 ± 4.8 | 45.1 ± 5.7 | 45.2 ± 5.5 | 0.98 ± 0.16 | **0.98** ± 0.16 | 0.99 | 0.99 | 0.99 | 3.9e-08 / 3.7e-08 | 3.9e-08 / 3.7e-08 |
-| VRR_D_S_SAMECENTER | 73.9 ± 5.8 | 75.5 ± 5.1 | 70.5 ± 6.4 | 0.98 ± 0.10 | **1.05** ± 0.13 | 1.06 | 1.05 | 1.03 | 5.8e-08 / 1.0e-07 | 5.8e-08 / 1.0e-07 |
-| VRR_P_P_SAMECENTER | 84.2 ± 4.0 | 85.7 ± 7.6 | 86.6 ± 5.0 | 0.98 ± 0.10 | **0.97** ± 0.07 | 0.98 | 0.98 | 0.78 | 5.8e-08 / 1.0e-07 | 5.8e-08 / 1.0e-07 |
-| VRR_S_D_SAMECENTER | 70.0 ± 7.8 | 71.8 ± 4.4 | 65.6 ± 8.3 | 0.97 ± 0.12 | **1.07** ± 0.18 | 1.07 | 1.05 | 1.03 | 5.8e-08 / 1.0e-07 | 5.8e-08 / 1.0e-07 |
-| VRR_D_P_SAMECENTER | 138.0 ± 3.8 | 154.6 ± 9.9 | 154.9 ± 12.6 | 0.89 ± 0.06 | **0.89** ± 0.08 | 0.92 | 0.93 | 0.73 | 5.9e-08 / 9.0e-08 | 5.9e-08 / 9.0e-08 |
-| VRR_F_S_SAMECENTER | 129.3 ± 5.4 | 128.1 ± 1.4 | 125.9 ± 0.8 | 1.01 ± 0.04 | **1.03** ± 0.04 | 1.03 | 1.03 | 1.01 | 6.3e-08 / 9.0e-08 | 6.3e-08 / 9.0e-08 |
-| VRR_P_D_SAMECENTER | 131.0 ± 3.8 | 133.8 ± 6.3 | 132.1 ± 7.1 | 0.98 ± 0.05 | **0.99** ± 0.06 | 0.99 | 0.97 | 0.72 | 5.9e-08 / 9.0e-08 | 5.9e-08 / 9.0e-08 |
-| VRR_S_F_SAMECENTER | 125.6 ± 7.5 | 125.3 ± 9.5 | 123.4 ± 6.1 | 1.00 ± 0.10 | **1.02** ± 0.08 | 1.02 | 1.03 | 1.01 | 6.3e-08 / 9.0e-08 | 6.3e-08 / 9.0e-08 |
-| VRR_D_D_SAMECENTER | 283.8 ± 27.8 | 281.4 ± 25.6 | 286.1 ± 32.6 | 1.01 ± 0.13 | **0.99** ± 0.15 | 0.98 | 1.00 | 0.86 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
-| VRR_F_P_SAMECENTER | 233.6 ± 13.9 | 233.4 ± 11.2 | 236.3 ± 7.9 | 1.00 ± 0.08 | **0.99** ± 0.07 | 1.03 | 1.02 | 0.83 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
-| VRR_G_S_SAMECENTER | 141.3 ± 8.3 | 152.0 ± 25.8 | 139.8 ± 9.0 | 0.93 ± 0.17 | **1.01** ± 0.09 | 1.00 | 1.01 | 0.71 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
-| VRR_P_F_SAMECENTER | 232.8 ± 8.2 | 243.1 ± 7.0 | 242.1 ± 7.8 | 0.96 ± 0.04 | **0.96** ± 0.05 | 1.04 | 1.03 | 0.84 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
-| VRR_S_G_SAMECENTER | 134.4 ± 6.5 | 141.4 ± 21.9 | 132.1 ± 4.0 | 0.95 ± 0.15 | **1.02** ± 0.06 | 1.02 | 1.01 | 0.69 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
-| VRR_D_F_SAMECENTER | 530.5 ± 20.6 | 514.8 ± 17.1 | 534.8 ± 39.3 | 1.03 ± 0.05 | **0.99** ± 0.08 | 1.02 | 1.00 | 0.99 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
-| VRR_F_D_SAMECENTER | 509.5 ± 14.0 | 498.1 ± 27.4 | 519.6 ± 43.6 | 1.02 ± 0.06 | **0.98** ± 0.09 | 1.01 | 0.97 | 0.98 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
-| VRR_G_P_SAMECENTER | 372.9 ± 22.5 | 377.4 ± 23.6 | 408.3 ± 41.0 | 0.99 ± 0.09 | **0.91** ± 0.11 | 0.97 | 0.86 | 0.91 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
-| VRR_H_S_SAMECENTER | 237.6 ± 8.0 | 265.0 ± 11.6 | 257.7 ± 24.8 | 0.90 ± 0.05 | **0.92** ± 0.09 | 0.95 | 0.95 | 0.84 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
-| VRR_P_G_SAMECENTER | 380.2 ± 35.0 | 374.8 ± 32.3 | 387.4 ± 35.1 | 1.01 ± 0.13 | **0.98** ± 0.13 | 1.03 | 0.97 | 0.98 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
-| VRR_S_H_SAMECENTER | 213.9 ± 10.1 | 232.4 ± 4.4 | 226.6 ± 8.3 | 0.92 ± 0.05 | **0.94** ± 0.06 | 0.96 | 0.96 | 0.82 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
-| VRR_D_G_SAMECENTER | 1190.4 ± 77.2 | 1176.3 ± 85.8 | 952.3 ± 65.7 | 1.01 ± 0.10 | **1.25** ± 0.12 | 0.99 | 1.25 | 1.25 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| VRR_F_F_SAMECENTER | 1392.2 ± 81.7 | 1302.0 ± 34.3 | 1053.2 ± 28.2 | 1.07 ± 0.07 | **1.32** ± 0.09 | 1.09 | 1.31 | 1.32 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| VRR_G_D_SAMECENTER | 1102.1 ± 67.2 | 1145.8 ± 23.4 | 913.8 ± 9.7 | 0.96 ± 0.06 | **1.21** ± 0.07 | 0.97 | 1.19 | 1.21 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| VRR_H_P_SAMECENTER | 922.3 ± 47.1 | 889.0 ± 68.7 | 692.9 ± 70.6 | 1.04 ± 0.10 | **1.33** ± 0.15 | 1.02 | 1.33 | 1.33 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| VRR_I_S_SAMECENTER | 446.5 ± 25.0 | 436.3 ± 32.7 | 459.3 ± 30.5 | 1.02 ± 0.10 | **0.97** ± 0.08 | 1.02 | 0.99 | 0.96 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| VRR_P_H_SAMECENTER | 865.7 ± 17.6 | 825.9 ± 42.0 | 615.5 ± 23.8 | 1.05 ± 0.06 | **1.41** ± 0.06 | 0.95 | 1.40 | 1.40 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| VRR_S_I_SAMECENTER | 407.0 ± 13.1 | 413.7 ± 34.3 | 404.8 ± 48.4 | 0.98 ± 0.09 | **1.01** ± 0.12 | 1.02 | 1.02 | 0.99 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| VRR_D_H_SAMECENTER | 1962.6 ± 77.4 | 1975.4 ± 113.7 | 1782.4 ± 67.0 | 0.99 ± 0.07 | **1.10** ± 0.06 | 1.04 | 1.10 | 1.10 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
-| VRR_F_G_SAMECENTER | 2245.2 ± 108.7 | 2154.8 ± 20.6 | 2085.5 ± 74.1 | 1.04 ± 0.05 | **1.08** ± 0.06 | 1.03 | 1.07 | 1.07 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
-| VRR_G_F_SAMECENTER | 2206.8 ± 35.0 | 2193.2 ± 40.9 | 2099.3 ± 38.4 | 1.01 ± 0.02 | **1.05** ± 0.03 | 0.99 | 1.03 | 1.06 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
-| VRR_H_D_SAMECENTER | 1969.5 ± 39.7 | 1910.7 ± 44.2 | 1891.5 ± 133.4 | 1.03 ± 0.03 | **1.04** ± 0.08 | 1.02 | 1.02 | 1.04 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
-| VRR_I_P_SAMECENTER | 1374.6 ± 43.8 | 1369.7 ± 82.3 | 1302.6 ± 59.3 | 1.00 ± 0.07 | **1.06** ± 0.06 | 1.01 | 1.03 | 1.06 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
-| VRR_J_S_SAMECENTER | 894.4 ± 24.1 | 1017.7 ± 30.4 | 788.1 ± 39.8 | 0.88 ± 0.04 | **1.13** ± 0.06 | 0.92 | 1.11 | 1.15 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
-| VRR_P_I_SAMECENTER | 1463.8 ± 28.2 | 1397.5 ± 75.3 | 1330.2 ± 55.2 | 1.05 ± 0.06 | **1.10** ± 0.05 | 1.05 | 1.09 | 1.07 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
-| VRR_S_J_SAMECENTER | 992.3 ± 167.8 | 976.8 ± 191.9 | 780.8 ± 175.3 | 1.02 ± 0.26 | **1.27** ± 0.36 | 1.02 | 1.29 | 1.27 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
-| VRR_D_I_SAMECENTER | 3273.0 ± 59.3 | 3272.0 ± 131.7 | 2994.1 ± 157.9 | 1.00 ± 0.04 | **1.09** ± 0.06 | 0.99 | 1.11 | 1.09 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
-| VRR_F_H_SAMECENTER | 3624.6 ± 250.2 | 3577.0 ± 39.6 | 3590.3 ± 203.4 | 1.01 ± 0.07 | **1.01** ± 0.09 | 1.02 | 0.97 | 1.01 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
-| VRR_G_G_SAMECENTER | 3780.8 ± 272.8 | 3756.8 ± 68.9 | 3496.1 ± 49.8 | 1.01 ± 0.07 | **1.08** ± 0.08 | 0.99 | 1.10 | 1.05 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
-| VRR_H_F_SAMECENTER | 3589.5 ± 285.9 | 3452.8 ± 101.0 | 3288.3 ± 59.8 | 1.04 ± 0.09 | **1.09** ± 0.09 | 1.03 | 1.11 | 1.09 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
-| VRR_I_D_SAMECENTER | 3169.6 ± 206.4 | 3130.8 ± 148.4 | 2983.9 ± 296.0 | 1.01 ± 0.08 | **1.06** ± 0.13 | 0.97 | 1.07 | 1.06 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
-| VRR_J_P_SAMECENTER | 2669.6 ± 37.1 | 2373.1 ± 61.9 | 2073.5 ± 17.5 | 1.12 ± 0.03 | **1.29** ± 0.02 | 1.13 | 1.27 | 1.29 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
-| VRR_K_S_SAMECENTER | 1896.3 ± 94.4 | 1945.2 ± 47.3 | 856.4 ± 14.7 | 0.97 ± 0.05 | **2.21** ± 0.12 | 1.61 | 2.26 | 2.24 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
-| VRR_P_J_SAMECENTER | 2519.2 ± 314.4 | 2547.3 ± 102.3 | 2298.7 ± 47.5 | 0.99 ± 0.13 | **1.10** ± 0.14 | 0.97 | 1.14 | 1.10 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
-| VRR_S_K_SAMECENTER | 1929.1 ± 151.0 | 1947.7 ± 159.6 | 900.6 ± 32.7 | 0.99 ± 0.11 | **2.14** ± 0.18 | 1.66 | 2.12 | 2.13 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
-| HRR_P_P | 143.6 ± 5.0 | 132.2 ± 3.4 | 120.2 ± 0.9 | 1.09 ± 0.05 | **1.19** ± 0.04 | 1.06 | 1.06 | 1.21 | 6.8e-08 / 1.3e-07 | 7.8e-08 / 2.0e-07 |
-| HRR_D_P | 271.6 ± 15.3 | 269.4 ± 14.8 | 212.9 ± 5.0 | 1.01 ± 0.08 | **1.28** ± 0.08 | 1.12 | 1.12 | 1.27 | 1.4e-07 / 1.4e-07 | 7.7e-08 / 2.0e-07 |
-| HRR_P_D | 237.7 ± 1.7 | 233.5 ± 2.1 | 209.3 ± 6.4 | 1.02 ± 0.01 | **1.14** ± 0.04 | 1.08 | 1.06 | 1.10 | 1.2e-07 / 3.5e-07 | 1.2e-07 / 4.3e-07 |
-| HRR_D_D | 991.9 ± 23.6 | 574.8 ± 27.2 | 452.6 ± 17.6 | 1.73 ± 0.09 | **2.19** ± 0.10 | 1.86 | 1.72 | 2.22 | 7.4e-08 / 2.7e-07 | 9.4e-08 / 2.5e-07 |
-| HRR_F_P | 809.2 ± 99.3 | 552.1 ± 44.6 | 395.5 ± 8.9 | 1.47 ± 0.22 | **2.05** ± 0.26 | 1.77 | 1.76 | 2.15 | 1.1e-07 / 2.1e-07 | 1.1e-07 / 2.5e-07 |
-| HRR_P_F | 799.7 ± 16.5 | 534.9 ± 20.7 | 401.0 ± 6.5 | 1.49 ± 0.07 | **1.99** ± 0.05 | 1.66 | 1.68 | 2.03 | 7.4e-08 / 2.9e-07 | 8.9e-08 / 2.7e-07 |
-| HRR_D_F | 2084.5 ± 88.4 | 1572.9 ± 22.9 | 1109.5 ± 23.9 | 1.33 ± 0.06 | **1.88** ± 0.09 | 1.57 | 1.56 | 1.85 | 1.6e-07 / 6.3e-07 | 1.2e-07 / 6.3e-07 |
-| HRR_F_D | 2210.3 ± 283.8 | 1477.1 ± 34.3 | 995.1 ± 12.1 | 1.50 ± 0.20 | **2.22** ± 0.29 | 1.79 | 1.70 | 2.23 | 1.3e-07 / 4.2e-07 | 9.1e-08 / 4.2e-07 |
-| HRR_G_P | 1595.2 ± 172.9 | 1094.1 ± 33.7 | 699.7 ± 28.4 | 1.46 ± 0.16 | **2.28** ± 0.26 | 1.64 | 1.61 | 2.15 | 1.4e-07 / 1.7e-07 | 1.2e-07 / 1.7e-07 |
-| HRR_P_G | 1645.3 ± 110.8 | 1064.9 ± 11.5 | 695.6 ± 15.5 | 1.55 ± 0.11 | **2.37** ± 0.17 | 1.98 | 1.83 | 2.35 | 1.8e-07 / 2.2e-07 | 1.1e-07 / 2.2e-07 |
-| HRR_D_G | 3736.1 ± 309.7 | 2913.7 ± 237.6 | 1783.8 ± 12.3 | 1.28 ± 0.15 | **2.09** ± 0.17 | 1.55 | 1.44 | 2.09 | 1.7e-07 / 6.1e-07 | 1.7e-07 / 5.2e-07 |
-| HRR_F_F | 3970.6 ± 267.6 | 3380.0 ± 130.4 | 2417.2 ± 36.3 | 1.17 ± 0.09 | **1.64** ± 0.11 | 1.29 | 1.30 | 1.62 | 9.4e-08 / 7.6e-07 | 1.6e-07 / 7.6e-07 |
-| HRR_G_D | 3903.4 ± 12.5 | 2624.6 ± 90.6 | 1656.9 ± 16.7 | 1.49 ± 0.05 | **2.36** ± 0.02 | 1.90 | 1.65 | 2.37 | 1.0e-07 / 5.9e-07 | 7.7e-08 / 5.9e-07 |
-| HRR_H_P | 2968.1 ± 213.8 | 2095.1 ± 292.5 | 1245.1 ± 6.5 | 1.42 ± 0.22 | **2.38** ± 0.17 | 1.90 | 1.86 | 2.39 | 1.3e-07 / 2.5e-07 | 1.0e-07 / 3.4e-07 |
-| HRR_P_H | 3126.6 ± 789.0 | 2175.5 ± 147.7 | 1231.3 ± 34.0 | 1.44 ± 0.38 | **2.54** ± 0.64 | 1.99 | 2.16 | 2.52 | 1.3e-07 / 2.8e-07 | 1.3e-07 / 1.9e-07 |
-| HRR_D_H | 6266.0 ± 675.5 | 5233.3 ± 245.4 | 3642.0 ± 816.5 | 1.20 ± 0.14 | **1.72** ± 0.43 | 1.54 | 1.47 | 2.01 | 1.1e-07 / 4.1e-07 | 1.2e-07 / 5.2e-07 |
-| HRR_F_G | 7493.4 ± 638.1 | 6345.3 ± 135.3 | 3872.3 ± 20.0 | 1.18 ± 0.10 | **1.94** ± 0.17 | 1.51 | 1.52 | 1.94 | 1.3e-07 / 9.2e-07 | 1.1e-07 / 1.4e-06 |
-| HRR_G_F | 6963.5 ± 182.7 | 5660.3 ± 690.0 | 3963.1 ± 61.6 | 1.23 ± 0.15 | **1.76** ± 0.05 | 1.41 | 1.46 | 1.77 | 2.1e-07 / 9.0e-07 | 2.8e-07 / 9.0e-07 |
-| HRR_H_D | 5795.2 ± 62.5 | 4728.0 ± 48.9 | 2900.9 ± 83.4 | 1.23 ± 0.02 | **2.00** ± 0.06 | 1.55 | 1.62 | 2.00 | 1.4e-07 / 5.4e-07 | 1.7e-07 / 5.5e-07 |
-| HRR_I_P | 4687.3 ± 494.1 | 3524.2 ± 63.7 | 1915.1 ± 14.4 | 1.33 ± 0.14 | **2.45** ± 0.26 | 1.85 | 1.88 | 2.44 | 1.3e-07 / 2.5e-07 | 1.3e-07 / 2.9e-07 |
-| HRR_P_I | 4419.1 ± 172.3 | 3797.0 ± 25.7 | 2161.4 ± 62.8 | 1.16 ± 0.05 | **2.04** ± 0.10 | 1.68 | 1.76 | 2.04 | 1.3e-07 / 2.2e-07 | 8.4e-08 / 1.9e-07 |
-| HRR_D_I | 9753.8 ± 1303.0 | 8260.4 ± 164.0 | 4566.0 ± 55.2 | 1.18 ± 0.16 | **2.14** ± 0.29 | 1.52 | 1.72 | 2.10 | 1.6e-07 / 4.0e-07 | 2.1e-07 / 5.5e-07 |
-| HRR_F_H | 12526.8 ± 1595.3 | 9856.5 ± 598.1 | 5448.1 ± 118.0 | 1.27 ± 0.18 | **2.30** ± 0.30 | 1.66 | 1.75 | 2.28 | 1.7e-07 / 1.0e-06 | 2.1e-07 / 1.2e-06 |
-| HRR_G_G | 12167.1 ± 769.4 | 9741.1 ± 522.4 | 6063.9 ± 122.3 | 1.25 ± 0.10 | **2.01** ± 0.13 | 1.40 | 1.45 | 2.03 | 1.2e-07 / 1.1e-06 | 1.6e-07 / 1.4e-06 |
-| HRR_H_F | 10451.7 ± 522.9 | 9397.2 ± 492.5 | 5272.6 ± 1.8 | 1.11 ± 0.08 | **1.98** ± 0.10 | 1.31 | 1.48 | 1.96 | 1.5e-07 / 1.3e-06 | 1.9e-07 / 1.5e-06 |
-| HRR_I_D | 8880.1 ± 359.1 | 7261.0 ± 535.0 | 4199.4 ± 23.6 | 1.22 ± 0.10 | **2.11** ± 0.09 | 1.62 | 1.64 | 2.12 | 1.7e-07 / 5.8e-07 | 1.7e-07 / 6.4e-07 |
-| HRR_J_P | 6940.2 ± 121.0 | 5344.2 ± 224.4 | 3604.2 ± 662.2 | 1.30 ± 0.06 | **1.93** ± 0.36 | 1.78 | 1.89 | 2.16 | 1.5e-07 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| HRR_P_J | 6277.7 ± 734.9 | 5626.0 ± 106.4 | 3481.0 ± 48.8 | 1.12 ± 0.13 | **1.80** ± 0.21 | 1.56 | 1.73 | 1.80 | 1.5e-07 / 2.0e-07 | 1.8e-07 / 1.8e-07 |
-| HRR_P_P_SAMECENTER | 96.5 ± 7.2 | 94.2 ± 7.1 | 88.0 ± 1.0 | 1.02 ± 0.11 | **1.10** ± 0.08 | 1.06 | 1.06 | 1.15 | 5.8e-08 / 1.0e-07 | 5.8e-08 / 1.0e-07 |
-| HRR_D_P_SAMECENTER | 195.4 ± 4.2 | 196.7 ± 2.4 | 164.3 ± 5.5 | 0.99 ± 0.02 | **1.19** ± 0.05 | 0.99 | 0.99 | 1.12 | 6.3e-08 / 9.0e-08 | 6.3e-08 / 9.0e-08 |
-| HRR_P_D_SAMECENTER | 193.3 ± 14.2 | 192.8 ± 13.4 | 165.6 ± 6.7 | 1.00 ± 0.10 | **1.17** ± 0.10 | 1.00 | 0.99 | 1.19 | 6.3e-08 / 9.0e-08 | 6.3e-08 / 9.0e-08 |
-| HRR_D_D_SAMECENTER | 299.7 ± 9.4 | 316.2 ± 5.7 | 237.0 ± 5.3 | 0.95 ± 0.03 | **1.26** ± 0.05 | 1.13 | 1.13 | 1.23 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
-| HRR_F_P_SAMECENTER | 273.3 ± 24.9 | 276.1 ± 13.4 | 212.9 ± 3.1 | 0.99 ± 0.10 | **1.28** ± 0.12 | 1.02 | 1.01 | 1.26 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
-| HRR_P_F_SAMECENTER | 278.5 ± 8.5 | 272.3 ± 11.3 | 234.5 ± 14.5 | 1.02 ± 0.05 | **1.19** ± 0.08 | 1.07 | 1.06 | 1.21 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
-| HRR_D_F_SAMECENTER | 487.4 ± 19.0 | 495.9 ± 16.7 | 390.7 ± 2.1 | 0.98 ± 0.05 | **1.25** ± 0.05 | 1.08 | 1.08 | 1.25 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
-| HRR_F_D_SAMECENTER | 492.4 ± 17.2 | 487.5 ± 26.2 | 392.2 ± 5.0 | 1.01 ± 0.06 | **1.26** ± 0.05 | 1.09 | 1.09 | 1.23 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
-| HRR_G_P_SAMECENTER | 424.0 ± 13.2 | 422.2 ± 16.2 | 351.7 ± 24.2 | 1.00 ± 0.05 | **1.21** ± 0.09 | 1.05 | 1.03 | 1.21 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
-| HRR_P_G_SAMECENTER | 405.6 ± 11.8 | 419.1 ± 18.7 | 346.3 ± 16.5 | 0.97 ± 0.05 | **1.17** ± 0.07 | 0.98 | 0.99 | 1.17 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
-| HRR_D_G_SAMECENTER | 842.6 ± 50.9 | 874.9 ± 40.0 | 766.9 ± 11.6 | 0.96 ± 0.07 | **1.10** ± 0.07 | 1.01 | 1.06 | 1.10 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| HRR_F_F_SAMECENTER | 895.8 ± 6.8 | 910.0 ± 15.4 | 838.3 ± 8.3 | 0.98 ± 0.02 | **1.07** ± 0.01 | 0.97 | 1.07 | 1.06 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| HRR_G_D_SAMECENTER | 907.8 ± 35.0 | 892.9 ± 41.8 | 760.3 ± 4.2 | 1.02 ± 0.06 | **1.19** ± 0.05 | 1.06 | 1.15 | 1.19 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| HRR_H_P_SAMECENTER | 663.6 ± 34.3 | 694.0 ± 30.4 | 590.7 ± 1.4 | 0.96 ± 0.06 | **1.12** ± 0.06 | 0.97 | 1.02 | 1.14 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| HRR_P_H_SAMECENTER | 712.4 ± 31.4 | 691.5 ± 35.4 | 605.9 ± 3.8 | 1.03 ± 0.07 | **1.18** ± 0.05 | 1.02 | 1.08 | 1.18 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
-| HRR_D_H_SAMECENTER | 1375.0 ± 86.0 | 1442.5 ± 145.0 | 1246.9 ± 21.7 | 0.95 ± 0.11 | **1.10** ± 0.07 | 0.92 | 1.06 | 1.10 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
-| HRR_F_G_SAMECENTER | 1666.1 ± 163.0 | 1709.1 ± 159.0 | 1403.5 ± 19.8 | 0.97 ± 0.13 | **1.19** ± 0.12 | 0.99 | 1.13 | 1.19 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
-| HRR_G_F_SAMECENTER | 1722.5 ± 83.4 | 1798.5 ± 31.9 | 1412.3 ± 3.4 | 0.96 ± 0.05 | **1.22** ± 0.06 | 0.99 | 1.14 | 1.22 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
-| HRR_H_D_SAMECENTER | 1523.0 ± 147.3 | 1534.7 ± 143.1 | 1248.6 ± 12.6 | 0.99 ± 0.13 | **1.22** ± 0.12 | 0.96 | 1.11 | 1.21 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
-| HRR_I_P_SAMECENTER | 1391.4 ± 88.1 | 1247.3 ± 6.2 | 959.9 ± 25.1 | 1.12 ± 0.07 | **1.45** ± 0.10 | 1.04 | 1.19 | 1.46 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
-| HRR_P_I_SAMECENTER | 1436.4 ± 96.6 | 1378.9 ± 79.7 | 967.6 ± 3.6 | 1.04 ± 0.09 | **1.48** ± 0.10 | 1.07 | 1.28 | 1.49 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
-| HRR_D_I_SAMECENTER | 2767.8 ± 180.1 | 2951.6 ± 101.0 | 1771.3 ± 19.3 | 0.94 ± 0.07 | **1.56** ± 0.10 | 1.32 | 1.64 | 1.55 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
-| HRR_F_H_SAMECENTER | 2993.4 ± 262.0 | 2925.3 ± 256.1 | 2000.1 ± 9.4 | 1.02 ± 0.13 | **1.50** ± 0.13 | 1.28 | 1.57 | 1.50 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
-| HRR_G_G_SAMECENTER | 3192.7 ± 93.9 | 3112.4 ± 6.9 | 2070.3 ± 62.1 | 1.03 ± 0.03 | **1.54** ± 0.06 | 1.34 | 1.62 | 1.55 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
-| HRR_H_F_SAMECENTER | 2996.7 ± 277.9 | 3103.6 ± 74.4 | 1996.2 ± 44.4 | 0.97 ± 0.09 | **1.50** ± 0.14 | 1.22 | 1.56 | 1.49 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
-| HRR_I_D_SAMECENTER | 2617.5 ± 45.2 | 2774.7 ± 169.3 | 1721.3 ± 33.3 | 0.94 ± 0.06 | **1.52** ± 0.04 | 1.37 | 1.58 | 1.37 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
-| HRR_J_P_SAMECENTER | 2376.8 ± 9.6 | 2522.5 ± 20.8 | 1376.8 ± 7.8 | 0.94 ± 0.01 | **1.73** ± 0.01 | 1.29 | 1.70 | 1.73 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
-| HRR_P_J_SAMECENTER | 2369.2 ± 98.5 | 2641.4 ± 81.6 | 1387.5 ± 33.5 | 0.90 ± 0.05 | **1.71** ± 0.08 | 1.28 | 1.71 | 1.64 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
+| VRR_P_S | 56.7 ± 4.5 | 51.2 ± 3.1 | 51.1 ± 3.0 | 1.11 ± 0.11 | **1.11** ± 0.11 | 1.11 | 1.11 | 1.04 | 6.0e-08 / 5.2e-08 | 5.1e-08 / 7.8e-08 |
+| VRR_S_P | 55.0 ± 5.7 | 50.0 ± 4.0 | 50.0 ± 4.1 | 1.10 ± 0.14 | **1.10** ± 0.15 | 1.10 | 1.10 | 1.02 | 6.3e-08 / 5.7e-08 | 5.6e-08 / 7.4e-08 |
+| VRR_D_S | 72.1 ± 6.7 | 75.2 ± 2.6 | 69.2 ± 6.6 | 0.96 ± 0.10 | **1.04** ± 0.14 | 1.05 | 1.05 | 0.94 | 1.1e-07 / 8.0e-08 | 7.4e-08 / 8.3e-08 |
+| VRR_P_P | 108.2 ± 2.9 | 93.3 ± 3.7 | 97.3 ± 5.9 | 1.16 ± 0.06 | **1.11** ± 0.07 | 1.14 | 1.12 | 0.87 | 8.1e-08 / 1.1e-07 | 6.4e-08 / 9.7e-08 |
+| VRR_S_D | 70.1 ± 7.2 | 72.8 ± 6.8 | 67.7 ± 7.3 | 0.96 ± 0.13 | **1.03** ± 0.15 | 1.06 | 1.05 | 0.92 | 9.2e-08 / 7.9e-08 | 9.2e-08 / 7.4e-08 |
+| VRR_D_P | 378.9 ± 15.4 | 209.5 ± 6.9 | 197.7 ± 10.9 | 1.81 ± 0.09 | **1.92** ± 0.13 | 1.97 | 1.97 | 1.68 | 6.8e-08 / 1.1e-07 | 7.7e-08 / 1.3e-07 |
+| VRR_F_S | 152.7 ± 1.9 | 151.8 ± 1.5 | 135.6 ± 4.8 | 1.01 ± 0.02 | **1.13** ± 0.04 | 1.12 | 1.12 | 1.07 | 1.3e-07 / 7.9e-08 | 1.2e-07 / 1.1e-07 |
+| VRR_P_D | 319.1 ± 35.4 | 202.7 ± 6.9 | 204.0 ± 7.6 | 1.57 ± 0.18 | **1.56** ± 0.18 | 1.58 | 1.57 | 1.41 | 8.5e-08 / 1.8e-07 | 8.4e-08 / 1.5e-07 |
+| VRR_S_F | 150.2 ± 2.5 | 155.5 ± 6.4 | 133.5 ± 0.7 | 0.97 ± 0.04 | **1.13** ± 0.02 | 1.13 | 1.12 | 1.08 | 1.0e-07 / 1.0e-07 | 1.0e-07 / 1.5e-07 |
+| VRR_D_D | 1616.8 ± 111.0 | 800.6 ± 29.6 | 612.1 ± 30.7 | 2.02 ± 0.16 | **2.64** ± 0.22 | 2.35 | 2.68 | 2.62 | 8.2e-08 / 1.9e-07 | 8.3e-08 / 2.3e-07 |
+| VRR_F_P | 1205.6 ± 108.8 | 508.5 ± 45.8 | 370.7 ± 11.1 | 2.37 ± 0.30 | **3.25** ± 0.31 | 2.61 | 3.27 | 3.25 | 8.2e-08 / 1.5e-07 | 9.3e-08 / 2.0e-07 |
+| VRR_G_S | 360.1 ± 8.5 | 332.6 ± 5.2 | 269.0 ± 14.7 | 1.08 ± 0.03 | **1.34** ± 0.08 | 1.38 | 1.38 | 1.39 | 9.1e-08 / 1.2e-07 | 6.9e-08 / 1.4e-07 |
+| VRR_P_F | 1046.5 ± 105.3 | 530.1 ± 59.8 | 491.3 ± 37.8 | 1.97 ± 0.30 | **2.13** ± 0.27 | 2.30 | 2.11 | 2.14 | 7.4e-08 / 1.2e-07 | 7.4e-08 / 1.6e-07 |
+| VRR_S_G | 375.2 ± 14.2 | 343.6 ± 17.7 | 267.9 ± 11.9 | 1.09 ± 0.07 | **1.40** ± 0.08 | 1.40 | 1.41 | 1.42 | 7.7e-08 / 1.0e-07 | 7.8e-08 / 9.8e-08 |
+| VRR_D_F | 3244.2 ± 103.8 | 2290.8 ± 128.5 | 1745.1 ± 24.8 | 1.42 ± 0.09 | **1.86** ± 0.07 | 1.78 | 1.77 | 1.86 | 1.1e-07 / 1.7e-07 | 8.0e-08 / 4.3e-07 |
+| VRR_F_D | 3752.7 ± 271.8 | 1960.9 ± 199.3 | 1333.5 ± 130.3 | 1.91 ± 0.24 | **2.81** ± 0.34 | 2.58 | 3.09 | 2.81 | 1.4e-07 / 1.8e-07 | 1.4e-07 / 2.8e-07 |
+| VRR_G_P | 2589.3 ± 175.1 | 1162.6 ± 51.7 | 698.6 ± 43.6 | 2.23 ± 0.18 | **3.71** ± 0.34 | 2.76 | 3.72 | 3.73 | 1.2e-07 / 1.5e-07 | 1.4e-07 / 1.4e-07 |
+| VRR_H_S | 711.2 ± 34.0 | 627.9 ± 15.4 | 466.3 ± 4.2 | 1.13 ± 0.06 | **1.53** ± 0.07 | 1.53 | 1.53 | 1.46 | 1.0e-07 / 1.4e-07 | 8.0e-08 / 1.2e-07 |
+| VRR_P_G | 1962.8 ± 127.4 | 1184.0 ± 126.6 | 870.2 ± 79.2 | 1.66 ± 0.21 | **2.26** ± 0.25 | 1.74 | 2.13 | 2.26 | 1.2e-07 / 1.4e-07 | 1.1e-07 / 1.8e-07 |
+| VRR_S_H | 753.2 ± 66.8 | 647.2 ± 20.8 | 474.8 ± 6.7 | 1.16 ± 0.11 | **1.59** ± 0.14 | 1.61 | 1.60 | 1.52 | 8.6e-08 / 1.0e-07 | 8.6e-08 / 1.1e-07 |
+| VRR_D_G | 6659.9 ± 369.5 | 3975.0 ± 149.8 | 3555.4 ± 33.6 | 1.68 ± 0.11 | **1.87** ± 0.11 | 1.75 | 1.91 | 1.87 | 1.7e-07 / 2.3e-07 | 8.7e-08 / 5.3e-07 |
+| VRR_F_F | 7842.9 ± 475.9 | 5289.3 ± 151.8 | 3342.9 ± 207.3 | 1.48 ± 0.10 | **2.35** ± 0.20 | 2.25 | 2.37 | 2.36 | 9.9e-08 / 2.7e-07 | 9.4e-08 / 7.0e-07 |
+| VRR_G_D | 7278.7 ± 747.7 | 3791.5 ± 178.9 | 2351.8 ± 83.2 | 1.92 ± 0.22 | **3.09** ± 0.34 | 2.95 | 3.06 | 3.09 | 1.1e-07 / 3.1e-07 | 9.5e-08 / 6.7e-07 |
+| VRR_H_P | 4916.8 ± 147.1 | 2076.7 ± 155.5 | 1302.5 ± 61.2 | 2.37 ± 0.19 | **3.77** ± 0.21 | 2.68 | 3.81 | 3.78 | 9.3e-08 / 2.1e-07 | 1.3e-07 / 3.0e-07 |
+| VRR_I_S | 1382.9 ± 76.9 | 1181.5 ± 29.8 | 775.1 ± 14.6 | 1.17 ± 0.07 | **1.78** ± 0.10 | 1.82 | 1.79 | 1.79 | 1.2e-07 / 1.5e-07 | 1.2e-07 / 1.8e-07 |
+| VRR_P_H | 3566.8 ± 187.0 | 1948.9 ± 90.8 | 1644.1 ± 110.9 | 1.83 ± 0.13 | **2.17** ± 0.19 | 1.93 | 2.17 | 2.16 | 1.2e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
+| VRR_S_I | 1381.7 ± 57.5 | 1169.6 ± 28.6 | 764.6 ± 16.3 | 1.18 ± 0.06 | **1.81** ± 0.08 | 1.80 | 1.81 | 1.81 | 1.2e-07 / 1.2e-07 | 1.4e-07 / 1.1e-07 |
+| VRR_D_H | 11618.3 ± 83.4 | 6759.4 ± 262.1 | 5486.6 ± 367.0 | 1.72 ± 0.07 | **2.12** ± 0.14 | 1.87 | 2.14 | 2.12 | 7.8e-08 / 2.2e-07 | 8.3e-08 / 2.2e-07 |
+| VRR_F_G | 16281.3 ± 402.0 | 11409.0 ± 263.4 | 5197.2 ± 152.9 | 1.43 ± 0.05 | **3.13** ± 0.12 | 2.32 | 2.98 | 3.12 | 9.5e-08 / 3.6e-07 | 1.9e-07 / 8.1e-07 |
+| VRR_G_F | 17565.5 ± 221.8 | 9215.9 ± 200.3 | 4380.1 ± 227.2 | 1.91 ± 0.05 | **4.01** ± 0.21 | 2.93 | 4.14 | 3.97 | 7.4e-08 / 6.3e-07 | 1.2e-07 / 7.3e-07 |
+| VRR_H_D | 15807.4 ± 180.2 | 6203.0 ± 62.0 | 3577.0 ± 93.6 | 2.55 ± 0.04 | **4.42** ± 0.13 | 3.94 | 4.52 | 4.44 | 9.8e-08 / 3.7e-07 | 1.0e-07 / 4.0e-07 |
+| VRR_I_P | 10065.1 ± 99.7 | 3804.2 ± 859.0 | 2018.5 ± 160.7 | 2.65 ± 0.60 | **4.99** ± 0.40 | 3.48 | 5.20 | 4.97 | 1.2e-07 / 2.3e-07 | 9.3e-08 / 2.8e-07 |
+| VRR_J_S | 2385.3 ± 133.2 | 2112.7 ± 72.7 | 1207.2 ± 9.0 | 1.13 ± 0.07 | **1.98** ± 0.11 | 1.57 | 1.98 | 1.98 | 1.1e-07 / 1.7e-07 | 1.1e-07 / 1.7e-07 |
+| VRR_P_I | 5676.4 ± 311.6 | 3396.3 ± 187.1 | 2434.4 ± 151.7 | 1.67 ± 0.13 | **2.33** ± 0.19 | 1.94 | 2.32 | 2.34 | 8.1e-08 / 1.6e-07 | 8.0e-08 / 1.9e-07 |
+| VRR_S_J | 2373.9 ± 91.6 | 2043.9 ± 56.0 | 1211.4 ± 6.9 | 1.16 ± 0.05 | **1.96** ± 0.08 | 1.59 | 1.95 | 1.96 | 9.5e-08 / 1.5e-07 | 7.2e-08 / 1.1e-07 |
+| VRR_D_I | 19512.9 ± 1471.0 | 9789.0 ± 154.2 | 7234.8 ± 66.2 | 1.99 ± 0.15 | **2.70** ± 0.20 | 2.02 | 2.63 | 2.61 | 1.5e-07 / 2.8e-07 | 1.4e-07 / 2.7e-07 |
+| VRR_F_H | 27320.1 ± 417.5 | 17038.8 ± 252.5 | 10423.6 ± 2655.3 | 1.60 ± 0.03 | **2.62** ± 0.67 | 2.22 | 2.87 | 2.93 | 1.4e-07 / 3.7e-07 | 1.4e-07 / 7.7e-07 |
+| VRR_G_G | 33007.9 ± 55.2 | 23590.8 ± 3230.1 | 8031.8 ± 285.6 | 1.40 ± 0.19 | **4.11** ± 0.15 | 3.22 | 4.04 | 4.09 | 1.6e-07 / 5.5e-07 | 1.2e-07 / 8.9e-07 |
+| VRR_H_F | 33466.9 ± 282.8 | 14209.3 ± 177.1 | 6559.4 ± 264.9 | 2.36 ± 0.04 | **5.10** ± 0.21 | 4.07 | 5.21 | 5.13 | 1.1e-07 / 1.1e-06 | 1.5e-07 / 9.1e-07 |
+| VRR_I_D | 27548.6 ± 189.0 | 8950.2 ± 181.5 | 4831.2 ± 161.1 | 3.08 ± 0.07 | **5.70** ± 0.19 | 4.67 | 5.86 | 5.69 | 1.1e-07 / 7.0e-07 | 1.7e-07 / 5.5e-07 |
+| VRR_J_P | 16257.1 ± 1262.0 | 5239.0 ± 217.4 | 3008.4 ± 48.2 | 3.10 ± 0.27 | **5.40** ± 0.43 | 3.73 | 5.14 | 5.40 | 8.5e-08 / 3.6e-07 | 1.4e-07 / 2.7e-07 |
+| VRR_K_S | 3833.1 ± 428.1 | 3428.8 ± 96.3 | 1805.3 ± 29.1 | 1.12 ± 0.13 | **2.12** ± 0.24 | 1.75 | 2.16 | 2.12 | 1.7e-07 / 1.7e-07 | 9.5e-08 / 1.8e-07 |
+| VRR_P_J | 10527.1 ± 79.0 | 5366.1 ± 266.3 | 3890.2 ± 123.3 | 1.96 ± 0.10 | **2.71** ± 0.09 | 2.16 | 2.68 | 2.71 | 1.0e-07 / 2.1e-07 | 1.7e-07 / 2.2e-07 |
+| VRR_S_K | 3606.5 ± 47.1 | 3451.8 ± 140.0 | 1767.1 ± 14.0 | 1.04 ± 0.04 | **2.04** ± 0.03 | 1.80 | 2.08 | 2.04 | 1.4e-07 / 1.5e-07 | 1.4e-07 / 1.1e-07 |
+| VRR_P_S_SAMECENTER | 45.6 ± 3.7 | 45.4 ± 3.9 | 45.9 ± 3.4 | 1.00 ± 0.12 | **0.99** ± 0.11 | 1.00 | 1.00 | 1.00 | 3.9e-08 / 3.7e-08 | 3.9e-08 / 3.7e-08 |
+| VRR_S_P_SAMECENTER | 47.2 ± 0.7 | 47.8 ± 0.5 | 48.3 ± 1.7 | 0.99 ± 0.02 | **0.98** ± 0.04 | 0.99 | 0.99 | 0.97 | 3.9e-08 / 3.7e-08 | 3.9e-08 / 3.7e-08 |
+| VRR_D_S_SAMECENTER | 74.8 ± 4.5 | 77.2 ± 4.3 | 71.4 ± 5.3 | 0.97 ± 0.08 | **1.05** ± 0.10 | 1.04 | 1.03 | 1.01 | 5.8e-08 / 1.0e-07 | 5.8e-08 / 1.0e-07 |
+| VRR_P_P_SAMECENTER | 91.8 ± 3.5 | 86.5 ± 5.5 | 88.1 ± 3.9 | 1.06 ± 0.08 | **1.04** ± 0.06 | 1.07 | 1.08 | 0.86 | 5.8e-08 / 1.0e-07 | 5.8e-08 / 1.0e-07 |
+| VRR_S_D_SAMECENTER | 72.6 ± 6.1 | 73.7 ± 4.5 | 69.3 ± 6.1 | 0.99 ± 0.10 | **1.05** ± 0.13 | 1.05 | 1.05 | 1.02 | 5.8e-08 / 1.0e-07 | 5.8e-08 / 1.0e-07 |
+| VRR_D_P_SAMECENTER | 135.7 ± 11.5 | 146.1 ± 16.5 | 137.7 ± 7.6 | 0.93 ± 0.13 | **0.99** ± 0.10 | 0.98 | 0.98 | 0.74 | 5.9e-08 / 9.0e-08 | 5.9e-08 / 9.0e-08 |
+| VRR_F_S_SAMECENTER | 131.3 ± 8.0 | 124.9 ± 6.2 | 125.2 ± 6.2 | 1.05 ± 0.08 | **1.05** ± 0.08 | 1.05 | 1.07 | 1.05 | 6.3e-08 / 9.0e-08 | 6.3e-08 / 9.0e-08 |
+| VRR_P_D_SAMECENTER | 131.9 ± 11.9 | 135.2 ± 12.1 | 140.3 ± 13.9 | 0.98 ± 0.12 | **0.94** ± 0.13 | 0.99 | 0.99 | 0.69 | 5.9e-08 / 9.0e-08 | 5.9e-08 / 9.0e-08 |
+| VRR_S_F_SAMECENTER | 128.1 ± 6.5 | 127.4 ± 12.4 | 123.2 ± 6.1 | 1.01 ± 0.11 | **1.04** ± 0.07 | 1.03 | 1.04 | 1.03 | 6.3e-08 / 9.0e-08 | 6.3e-08 / 9.0e-08 |
+| VRR_D_D_SAMECENTER | 281.8 ± 14.6 | 271.3 ± 20.1 | 275.3 ± 19.4 | 1.04 ± 0.09 | **1.02** ± 0.09 | 1.03 | 1.01 | 0.88 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
+| VRR_F_P_SAMECENTER | 216.5 ± 12.6 | 218.8 ± 12.0 | 216.9 ± 11.3 | 0.99 ± 0.08 | **1.00** ± 0.08 | 1.01 | 0.99 | 0.83 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
+| VRR_G_S_SAMECENTER | 132.7 ± 3.7 | 131.5 ± 4.1 | 131.5 ± 3.5 | 1.01 ± 0.04 | **1.01** ± 0.04 | 1.01 | 1.00 | 0.70 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
+| VRR_P_F_SAMECENTER | 233.6 ± 18.9 | 240.0 ± 20.5 | 240.9 ± 23.2 | 0.97 ± 0.11 | **0.97** ± 0.12 | 1.00 | 1.00 | 0.79 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
+| VRR_S_G_SAMECENTER | 136.7 ± 7.5 | 137.9 ± 10.1 | 134.9 ± 6.7 | 0.99 ± 0.09 | **1.01** ± 0.07 | 1.01 | 1.00 | 0.71 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
+| VRR_D_F_SAMECENTER | 557.5 ± 38.1 | 537.9 ± 20.4 | 558.8 ± 37.7 | 1.04 ± 0.08 | **1.00** ± 0.10 | 1.03 | 1.00 | 0.99 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
+| VRR_F_D_SAMECENTER | 514.5 ± 8.6 | 505.4 ± 7.3 | 532.1 ± 31.1 | 1.02 ± 0.02 | **0.97** ± 0.06 | 1.00 | 0.95 | 0.96 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
+| VRR_G_P_SAMECENTER | 389.3 ± 43.1 | 382.8 ± 46.2 | 431.8 ± 50.7 | 1.02 ± 0.17 | **0.90** ± 0.15 | 1.01 | 0.89 | 0.91 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
+| VRR_H_S_SAMECENTER | 229.5 ± 11.6 | 249.9 ± 7.9 | 242.4 ± 13.2 | 0.92 ± 0.05 | **0.95** ± 0.07 | 0.98 | 0.99 | 0.85 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
+| VRR_P_G_SAMECENTER | 367.6 ± 16.8 | 366.4 ± 11.5 | 387.6 ± 22.4 | 1.00 ± 0.06 | **0.95** ± 0.07 | 1.01 | 0.93 | 0.95 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
+| VRR_S_H_SAMECENTER | 218.1 ± 8.3 | 239.5 ± 8.1 | 233.8 ± 11.8 | 0.91 ± 0.05 | **0.93** ± 0.06 | 0.95 | 0.96 | 0.82 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
+| VRR_D_G_SAMECENTER | 1152.5 ± 96.2 | 1163.7 ± 63.9 | 920.0 ± 27.4 | 0.99 ± 0.10 | **1.25** ± 0.11 | 0.99 | 1.24 | 1.26 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| VRR_F_F_SAMECENTER | 1338.8 ± 65.3 | 1270.1 ± 39.1 | 1052.2 ± 25.2 | 1.05 ± 0.06 | **1.27** ± 0.07 | 1.06 | 1.27 | 1.27 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| VRR_G_D_SAMECENTER | 1088.5 ± 73.0 | 1144.5 ± 42.5 | 916.7 ± 41.9 | 0.95 ± 0.07 | **1.19** ± 0.10 | 0.94 | 1.16 | 1.19 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| VRR_H_P_SAMECENTER | 894.9 ± 112.0 | 844.2 ± 66.1 | 630.1 ± 73.5 | 1.06 ± 0.16 | **1.42** ± 0.24 | 1.00 | 1.42 | 1.41 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| VRR_I_S_SAMECENTER | 407.5 ± 15.9 | 410.9 ± 29.1 | 424.5 ± 55.0 | 0.99 ± 0.08 | **0.96** ± 0.13 | 0.97 | 0.98 | 0.96 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| VRR_P_H_SAMECENTER | 881.5 ± 66.4 | 822.4 ± 22.7 | 668.3 ± 84.2 | 1.07 ± 0.09 | **1.32** ± 0.19 | 0.99 | 1.41 | 1.41 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| VRR_S_I_SAMECENTER | 424.7 ± 37.6 | 429.6 ± 16.8 | 452.2 ± 21.1 | 0.99 ± 0.10 | **0.94** ± 0.09 | 0.97 | 0.96 | 0.94 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| VRR_D_H_SAMECENTER | 2004.0 ± 55.7 | 1944.1 ± 63.2 | 1882.4 ± 74.4 | 1.03 ± 0.04 | **1.06** ± 0.05 | 1.01 | 1.04 | 1.07 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
+| VRR_F_G_SAMECENTER | 2183.2 ± 41.8 | 2219.3 ± 174.4 | 2117.3 ± 119.3 | 0.98 ± 0.08 | **1.03** ± 0.06 | 1.01 | 1.05 | 1.04 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
+| VRR_G_F_SAMECENTER | 2184.5 ± 88.1 | 2192.5 ± 78.7 | 2104.7 ± 42.6 | 1.00 ± 0.05 | **1.04** ± 0.05 | 1.00 | 1.02 | 1.04 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
+| VRR_H_D_SAMECENTER | 1842.9 ± 61.2 | 1874.1 ± 45.8 | 1859.3 ± 88.5 | 0.98 ± 0.04 | **0.99** ± 0.06 | 1.00 | 0.98 | 0.99 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
+| VRR_I_P_SAMECENTER | 1355.5 ± 107.3 | 1425.1 ± 88.2 | 1379.0 ± 79.7 | 0.95 ± 0.10 | **0.98** ± 0.10 | 0.94 | 0.95 | 0.98 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
+| VRR_J_S_SAMECENTER | 931.0 ± 77.8 | 1015.6 ± 48.2 | 785.4 ± 30.8 | 0.92 ± 0.09 | **1.19** ± 0.11 | 0.92 | 1.16 | 1.16 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
+| VRR_P_I_SAMECENTER | 1459.1 ± 57.1 | 1404.1 ± 38.1 | 1389.4 ± 44.1 | 1.04 ± 0.05 | **1.05** ± 0.05 | 1.02 | 1.06 | 1.05 | 1.2e-07 / 1.6e-07 | 1.2e-07 / 1.6e-07 |
+| VRR_S_J_SAMECENTER | 965.8 ± 102.6 | 936.0 ± 120.8 | 726.6 ± 84.3 | 1.03 ± 0.17 | **1.33** ± 0.21 | 1.06 | 1.31 | 1.33 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
+| VRR_D_I_SAMECENTER | 3218.8 ± 130.8 | 3253.1 ± 151.7 | 3000.0 ± 115.2 | 0.99 ± 0.06 | **1.07** ± 0.06 | 0.99 | 1.09 | 1.07 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
+| VRR_F_H_SAMECENTER | 3798.1 ± 354.4 | 3576.0 ± 24.0 | 3529.3 ± 139.6 | 1.06 ± 0.10 | **1.08** ± 0.11 | 1.06 | 1.04 | 1.07 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
+| VRR_G_G_SAMECENTER | 3806.9 ± 90.7 | 3666.3 ± 254.6 | 3447.1 ± 68.8 | 1.04 ± 0.08 | **1.10** ± 0.03 | 1.01 | 1.11 | 1.11 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
+| VRR_H_F_SAMECENTER | 3627.9 ± 131.5 | 3520.1 ± 139.1 | 3294.0 ± 154.5 | 1.03 ± 0.06 | **1.10** ± 0.07 | 1.01 | 1.07 | 1.10 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
+| VRR_I_D_SAMECENTER | 3300.5 ± 16.0 | 3122.0 ± 43.8 | 3124.0 ± 56.6 | 1.06 ± 0.02 | **1.06** ± 0.02 | 1.00 | 1.08 | 1.06 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
+| VRR_J_P_SAMECENTER | 2699.9 ± 127.0 | 2417.6 ± 50.1 | 2147.2 ± 98.4 | 1.12 ± 0.06 | **1.26** ± 0.08 | 1.14 | 1.27 | 1.26 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
+| VRR_K_S_SAMECENTER | 1800.6 ± 105.0 | 1852.6 ± 147.0 | 863.3 ± 22.0 | 0.97 ± 0.10 | **2.09** ± 0.13 | 1.52 | 2.09 | 2.09 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
+| VRR_P_J_SAMECENTER | 2742.9 ± 62.1 | 2480.6 ± 103.7 | 2196.2 ± 158.0 | 1.11 ± 0.05 | **1.25** ± 0.09 | 1.12 | 1.28 | 1.25 | 1.0e-07 / 2.3e-07 | 1.1e-07 / 2.3e-07 |
+| VRR_S_K_SAMECENTER | 1784.5 ± 91.5 | 1835.4 ± 97.3 | 863.0 ± 25.9 | 0.97 ± 0.07 | **2.07** ± 0.12 | 1.56 | 2.07 | 2.07 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
+| HRR_P_P | 142.0 ± 6.1 | 127.7 ± 5.9 | 116.5 ± 6.8 | 1.11 ± 0.07 | **1.22** ± 0.09 | 1.12 | 1.12 | 1.24 | 6.8e-08 / 1.3e-07 | 7.8e-08 / 2.0e-07 |
+| HRR_D_P | 263.2 ± 7.2 | 259.9 ± 8.3 | 206.5 ± 1.6 | 1.01 ± 0.04 | **1.27** ± 0.04 | 1.07 | 1.10 | 1.25 | 1.4e-07 / 1.4e-07 | 7.7e-08 / 2.0e-07 |
+| HRR_P_D | 237.4 ± 5.2 | 234.1 ± 3.1 | 209.2 ± 3.4 | 1.01 ± 0.03 | **1.13** ± 0.03 | 1.07 | 1.07 | 1.11 | 1.2e-07 / 3.5e-07 | 1.2e-07 / 4.3e-07 |
+| HRR_D_D | 870.6 ± 141.1 | 600.4 ± 35.0 | 473.5 ± 25.5 | 1.45 ± 0.25 | **1.84** ± 0.31 | 1.67 | 1.53 | 1.84 | 7.4e-08 / 2.7e-07 | 9.4e-08 / 2.5e-07 |
+| HRR_F_P | 890.9 ± 34.6 | 556.6 ± 25.1 | 397.5 ± 11.2 | 1.60 ± 0.10 | **2.24** ± 0.11 | 1.96 | 1.95 | 2.30 | 1.1e-07 / 2.1e-07 | 1.1e-07 / 2.5e-07 |
+| HRR_P_F | 855.3 ± 68.7 | 559.0 ± 46.5 | 399.5 ± 12.1 | 1.53 ± 0.18 | **2.14** ± 0.18 | 1.95 | 1.96 | 2.18 | 7.4e-08 / 2.9e-07 | 8.9e-08 / 2.7e-07 |
+| HRR_D_F | 2187.4 ± 130.8 | 1602.2 ± 44.6 | 1120.9 ± 17.3 | 1.37 ± 0.09 | **1.95** ± 0.12 | 1.57 | 1.62 | 1.98 | 1.6e-07 / 6.3e-07 | 1.2e-07 / 6.3e-07 |
+| HRR_F_D | 2110.2 ± 191.9 | 1558.0 ± 39.2 | 995.0 ± 19.5 | 1.35 ± 0.13 | **2.12** ± 0.20 | 1.67 | 1.62 | 2.13 | 1.3e-07 / 4.2e-07 | 9.1e-08 / 4.2e-07 |
+| HRR_G_P | 1623.8 ± 117.8 | 1094.5 ± 26.3 | 700.1 ± 30.3 | 1.48 ± 0.11 | **2.32** ± 0.20 | 1.79 | 1.78 | 2.31 | 1.4e-07 / 1.7e-07 | 1.2e-07 / 1.7e-07 |
+| HRR_P_G | 1624.9 ± 103.2 | 1038.2 ± 18.1 | 698.8 ± 11.4 | 1.57 ± 0.10 | **2.33** ± 0.15 | 1.97 | 1.81 | 2.31 | 1.8e-07 / 2.2e-07 | 1.1e-07 / 2.2e-07 |
+| HRR_D_G | 3887.7 ± 236.1 | 2775.7 ± 143.2 | 1829.2 ± 34.2 | 1.40 ± 0.11 | **2.13** ± 0.14 | 1.53 | 1.42 | 2.13 | 1.7e-07 / 6.1e-07 | 1.7e-07 / 5.2e-07 |
+| HRR_F_F | 3932.8 ± 355.2 | 3168.8 ± 246.5 | 2387.6 ± 38.0 | 1.24 ± 0.15 | **1.65** ± 0.15 | 1.36 | 1.34 | 1.68 | 9.4e-08 / 7.6e-07 | 1.6e-07 / 7.6e-07 |
+| HRR_G_D | 3433.3 ± 251.7 | 2747.1 ± 144.2 | 1672.0 ± 15.0 | 1.25 ± 0.11 | **2.05** ± 0.15 | 1.57 | 1.54 | 2.04 | 1.0e-07 / 5.9e-07 | 7.7e-08 / 5.9e-07 |
+| HRR_H_P | 2845.5 ± 107.8 | 2293.0 ± 86.6 | 1201.7 ± 40.9 | 1.24 ± 0.07 | **2.37** ± 0.12 | 1.69 | 1.78 | 2.39 | 1.3e-07 / 2.5e-07 | 1.0e-07 / 3.4e-07 |
+| HRR_P_H | 2613.0 ± 170.6 | 2176.7 ± 54.6 | 1238.4 ± 49.0 | 1.20 ± 0.08 | **2.11** ± 0.16 | 1.69 | 1.71 | 2.15 | 1.3e-07 / 2.8e-07 | 1.3e-07 / 1.9e-07 |
+| HRR_D_H | 6611.7 ± 590.0 | 5404.1 ± 219.4 | 3072.0 ± 56.3 | 1.22 ± 0.12 | **2.15** ± 0.20 | 1.51 | 1.69 | 2.17 | 1.1e-07 / 4.1e-07 | 1.2e-07 / 5.2e-07 |
+| HRR_F_G | 8042.8 ± 681.7 | 6102.4 ± 585.7 | 3844.8 ± 39.6 | 1.32 ± 0.17 | **2.09** ± 0.18 | 1.54 | 1.61 | 1.86 | 1.3e-07 / 9.2e-07 | 1.1e-07 / 1.4e-06 |
+| HRR_G_F | 6936.6 ± 398.8 | 5700.5 ± 509.2 | 4088.8 ± 284.9 | 1.22 ± 0.13 | **1.70** ± 0.15 | 1.47 | 1.44 | 1.75 | 2.1e-07 / 9.0e-07 | 2.8e-07 / 9.0e-07 |
+| HRR_H_D | 5766.6 ± 330.6 | 4577.8 ± 151.7 | 2930.6 ± 28.3 | 1.26 ± 0.08 | **1.97** ± 0.11 | 1.51 | 1.77 | 1.96 | 1.4e-07 / 5.4e-07 | 1.7e-07 / 5.5e-07 |
+| HRR_I_P | 4313.1 ± 411.0 | 3561.5 ± 143.3 | 1970.1 ± 61.2 | 1.21 ± 0.13 | **2.19** ± 0.22 | 1.69 | 1.79 | 2.19 | 1.3e-07 / 2.5e-07 | 1.3e-07 / 2.9e-07 |
+| HRR_P_I | 4585.5 ± 603.9 | 3692.0 ± 117.5 | 2106.0 ± 59.5 | 1.24 ± 0.17 | **2.18** ± 0.29 | 1.74 | 1.85 | 2.17 | 1.3e-07 / 2.2e-07 | 8.4e-08 / 1.9e-07 |
+| HRR_D_I | 10162.2 ± 971.6 | 7756.1 ± 873.6 | 4640.7 ± 72.3 | 1.31 ± 0.19 | **2.19** ± 0.21 | 1.58 | 1.68 | 2.13 | 1.6e-07 / 4.0e-07 | 2.1e-07 / 5.5e-07 |
+| HRR_F_H | 12105.4 ± 966.0 | 10130.0 ± 95.9 | 5394.1 ± 32.1 | 1.20 ± 0.10 | **2.24** ± 0.18 | 1.49 | 1.62 | 2.25 | 1.7e-07 / 1.0e-06 | 2.1e-07 / 1.2e-06 |
+| HRR_G_G | 12489.2 ± 741.4 | 9731.9 ± 545.3 | 6021.0 ± 150.3 | 1.28 ± 0.10 | **2.07** ± 0.13 | 1.41 | 1.46 | 1.87 | 1.2e-07 / 1.1e-06 | 1.6e-07 / 1.4e-06 |
+| HRR_H_F | 10767.0 ± 788.4 | 8905.5 ± 447.1 | 5348.4 ± 40.0 | 1.21 ± 0.11 | **2.01** ± 0.15 | 1.38 | 1.48 | 2.03 | 1.5e-07 / 1.3e-06 | 1.9e-07 / 1.5e-06 |
+| HRR_I_D | 8776.3 ± 396.4 | 7184.9 ± 234.5 | 4231.6 ± 77.9 | 1.22 ± 0.07 | **2.07** ± 0.10 | 1.61 | 1.73 | 2.01 | 1.7e-07 / 5.8e-07 | 1.7e-07 / 6.4e-07 |
+| HRR_J_P | 6813.7 ± 151.1 | 5370.9 ± 273.0 | 3228.2 ± 23.2 | 1.27 ± 0.07 | **2.11** ± 0.05 | 1.72 | 1.81 | 2.10 | 1.5e-07 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| HRR_P_J | 6448.1 ± 638.8 | 5517.9 ± 255.7 | 3482.8 ± 21.5 | 1.17 ± 0.13 | **1.85** ± 0.18 | 1.59 | 1.77 | 1.86 | 1.5e-07 / 2.0e-07 | 1.8e-07 / 1.8e-07 |
+| HRR_P_P_SAMECENTER | 97.3 ± 2.9 | 94.9 ± 3.9 | 85.6 ± 3.7 | 1.03 ± 0.05 | **1.14** ± 0.06 | 1.07 | 1.06 | 1.15 | 5.8e-08 / 1.0e-07 | 5.8e-08 / 1.0e-07 |
+| HRR_D_P_SAMECENTER | 189.2 ± 5.1 | 184.5 ± 9.9 | 165.4 ± 6.3 | 1.03 ± 0.06 | **1.14** ± 0.05 | 1.00 | 0.99 | 1.08 | 6.3e-08 / 9.0e-08 | 6.3e-08 / 9.0e-08 |
+| HRR_P_D_SAMECENTER | 192.1 ± 7.1 | 184.9 ± 5.5 | 164.4 ± 5.1 | 1.04 ± 0.05 | **1.17** ± 0.06 | 1.00 | 0.98 | 1.18 | 6.3e-08 / 9.0e-08 | 6.3e-08 / 9.0e-08 |
+| HRR_D_D_SAMECENTER | 295.0 ± 11.4 | 315.5 ± 18.1 | 237.7 ± 4.0 | 0.94 ± 0.06 | **1.24** ± 0.05 | 1.11 | 1.12 | 1.22 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
+| HRR_F_P_SAMECENTER | 271.9 ± 23.1 | 271.2 ± 17.3 | 214.3 ± 1.3 | 1.00 ± 0.11 | **1.27** ± 0.11 | 1.00 | 1.00 | 1.25 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
+| HRR_P_F_SAMECENTER | 276.5 ± 14.1 | 272.8 ± 18.3 | 218.2 ± 4.4 | 1.01 ± 0.09 | **1.27** ± 0.07 | 1.01 | 1.02 | 1.23 | 8.9e-08 / 1.5e-07 | 8.9e-08 / 1.5e-07 |
+| HRR_D_F_SAMECENTER | 505.5 ± 18.1 | 491.1 ± 26.3 | 392.8 ± 11.8 | 1.03 ± 0.07 | **1.29** ± 0.06 | 1.12 | 1.11 | 1.26 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
+| HRR_F_D_SAMECENTER | 477.7 ± 14.5 | 475.1 ± 7.6 | 397.2 ± 8.5 | 1.01 ± 0.03 | **1.20** ± 0.04 | 1.06 | 1.07 | 1.19 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
+| HRR_G_P_SAMECENTER | 408.2 ± 16.0 | 418.9 ± 20.9 | 347.2 ± 21.5 | 0.97 ± 0.06 | **1.18** ± 0.09 | 1.03 | 1.03 | 1.17 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
+| HRR_P_G_SAMECENTER | 396.9 ± 9.5 | 406.9 ± 7.9 | 337.3 ± 8.9 | 0.98 ± 0.03 | **1.18** ± 0.04 | 1.00 | 1.01 | 1.15 | 6.7e-08 / 1.6e-07 | 6.7e-08 / 1.6e-07 |
+| HRR_D_G_SAMECENTER | 860.5 ± 51.1 | 883.4 ± 8.4 | 769.6 ± 11.7 | 0.97 ± 0.06 | **1.12** ± 0.07 | 1.00 | 1.08 | 1.12 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| HRR_F_F_SAMECENTER | 895.9 ± 19.9 | 914.5 ± 19.8 | 835.1 ± 6.7 | 0.98 ± 0.03 | **1.07** ± 0.03 | 0.95 | 1.05 | 1.07 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| HRR_G_D_SAMECENTER | 889.4 ± 33.7 | 908.4 ± 37.7 | 769.7 ± 19.4 | 0.98 ± 0.06 | **1.16** ± 0.05 | 1.06 | 1.11 | 1.14 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| HRR_H_P_SAMECENTER | 710.3 ± 21.8 | 734.6 ± 13.9 | 591.4 ± 11.5 | 0.97 ± 0.03 | **1.20** ± 0.04 | 1.04 | 1.11 | 1.19 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| HRR_P_H_SAMECENTER | 705.4 ± 33.8 | 692.1 ± 21.7 | 586.2 ± 10.3 | 1.02 ± 0.06 | **1.20** ± 0.06 | 1.01 | 1.11 | 1.20 | 1.0e-07 / 2.0e-07 | 1.0e-07 / 2.0e-07 |
+| HRR_D_H_SAMECENTER | 1490.4 ± 161.4 | 1514.2 ± 159.9 | 1271.1 ± 6.0 | 0.98 ± 0.15 | **1.17** ± 0.13 | 0.94 | 1.14 | 1.18 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
+| HRR_F_G_SAMECENTER | 1695.1 ± 143.2 | 1709.1 ± 127.4 | 1419.4 ± 18.2 | 0.99 ± 0.11 | **1.19** ± 0.10 | 1.01 | 1.16 | 1.19 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
+| HRR_G_F_SAMECENTER | 1723.8 ± 33.3 | 1759.5 ± 65.0 | 1407.1 ± 19.7 | 0.98 ± 0.04 | **1.23** ± 0.03 | 0.97 | 1.13 | 1.22 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
+| HRR_H_D_SAMECENTER | 1501.8 ± 154.0 | 1523.7 ± 121.4 | 1281.5 ± 41.4 | 0.99 ± 0.13 | **1.17** ± 0.13 | 0.97 | 1.10 | 1.19 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
+| HRR_I_P_SAMECENTER | 1309.9 ± 52.3 | 1351.5 ± 93.9 | 973.9 ± 13.2 | 0.97 ± 0.08 | **1.35** ± 0.06 | 1.02 | 1.20 | 1.35 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
+| HRR_P_I_SAMECENTER | 1427.8 ± 92.5 | 1315.3 ± 99.6 | 953.3 ± 10.2 | 1.09 ± 0.11 | **1.50** ± 0.10 | 1.08 | 1.31 | 1.47 | 1.4e-07 / 1.6e-07 | 1.4e-07 / 1.6e-07 |
+| HRR_D_I_SAMECENTER | 2781.0 ± 304.6 | 2828.2 ± 258.5 | 1758.4 ± 62.1 | 0.98 ± 0.14 | **1.58** ± 0.18 | 1.39 | 1.67 | 1.59 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
+| HRR_F_H_SAMECENTER | 3050.5 ± 226.7 | 3132.3 ± 157.0 | 1980.6 ± 32.9 | 0.97 ± 0.09 | **1.54** ± 0.12 | 1.25 | 1.61 | 1.54 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
+| HRR_G_G_SAMECENTER | 3144.0 ± 356.2 | 3040.0 ± 198.4 | 2033.5 ± 40.5 | 1.03 ± 0.14 | **1.55** ± 0.18 | 1.33 | 1.62 | 1.54 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
+| HRR_H_F_SAMECENTER | 3126.3 ± 49.2 | 3082.3 ± 72.3 | 1986.6 ± 29.1 | 1.01 ± 0.03 | **1.57** ± 0.03 | 1.29 | 1.65 | 1.59 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
+| HRR_I_D_SAMECENTER | 2899.7 ± 182.1 | 2840.9 ± 209.9 | 1750.9 ± 44.2 | 1.02 ± 0.10 | **1.66** ± 0.11 | 1.43 | 1.72 | 1.67 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
+| HRR_J_P_SAMECENTER | 2456.7 ± 74.6 | 2362.8 ± 235.1 | 1404.8 ± 15.6 | 1.04 ± 0.11 | **1.75** ± 0.06 | 1.40 | 1.78 | 1.75 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
+| HRR_P_J_SAMECENTER | 2466.3 ± 171.5 | 2338.8 ± 245.4 | 1404.0 ± 1.0 | 1.05 ± 0.13 | **1.76** ± 0.12 | 1.41 | 1.80 | 1.76 | 1.0e-07 / 2.3e-07 | 1.0e-07 / 3.1e-07 |
 
 #### clang 22.1.8, float, nprim = 10
 
 | kernel | original (µs) | round 1 (µs) | round 2 (µs) | round 1 × | round 2 × | recurrences only × | + order × | greedy everywhere × | error original | error round 2 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR_S_S | 57.2 ± 1.5 | 57.1 ± 0.8 | 56.3 ± 1.4 | 1.00 ± 0.03 | **1.02** ± 0.04 | 1.01 | 1.02 | 1.02 | 1.2e-07 / 7.7e-08 | 1.2e-07 / 7.7e-08 |
-| VRR_P_S | 399.0 ± 56.2 | 376.9 ± 42.3 | 319.8 ± 27.0 | 1.06 ± 0.19 | **1.25** ± 0.21 | 1.07 | 1.26 | 1.11 | 1.2e-07 / 1.7e-07 | 1.2e-07 / 1.1e-07 |
-| VRR_S_P | 399.9 ± 64.0 | 373.1 ± 88.9 | 319.4 ± 18.3 | 1.07 ± 0.31 | **1.25** ± 0.21 | 1.06 | 1.18 | 1.11 | 1.4e-07 / 1.3e-07 | 1.1e-07 / 7.9e-08 |
-| VRR_D_S | 706.4 ± 112.3 | 650.9 ± 82.4 | 596.0 ± 15.9 | 1.09 ± 0.22 | **1.19** ± 0.19 | 1.03 | 1.16 | 1.10 | 1.4e-07 / 1.7e-07 | 1.4e-07 / 1.3e-07 |
-| VRR_P_P | 861.4 ± 207.5 | 804.2 ± 196.5 | 787.2 ± 99.2 | 1.07 ± 0.37 | **1.09** ± 0.30 | 0.93 | 1.06 | 1.16 | 1.6e-07 / 1.7e-07 | 1.2e-07 / 1.5e-07 |
-| VRR_S_D | 636.2 ± 148.3 | 590.9 ± 77.0 | 535.5 ± 55.1 | 1.08 ± 0.29 | **1.19** ± 0.30 | 0.91 | 1.11 | 1.05 | 1.2e-07 / 1.7e-07 | 1.1e-07 / 1.1e-07 |
-| VRR_D_P | 2036.5 ± 94.0 | 1325.2 ± 42.3 | 1290.7 ± 99.5 | 1.54 ± 0.09 | **1.58** ± 0.14 | 1.47 | 1.53 | 1.65 | 1.3e-07 / 1.9e-07 | 1.3e-07 / 1.4e-07 |
-| VRR_F_S | 1164.9 ± 266.5 | 1093.5 ± 117.6 | 977.4 ± 124.0 | 1.07 ± 0.27 | **1.19** ± 0.31 | 1.01 | 1.04 | 1.19 | 1.5e-07 / 1.3e-07 | 1.2e-07 / 8.6e-08 |
-| VRR_P_D | 1731.1 ± 138.4 | 1336.5 ± 127.6 | 1273.0 ± 87.8 | 1.30 ± 0.16 | **1.36** ± 0.14 | 1.29 | 1.29 | 1.31 | 1.4e-07 / 1.4e-07 | 1.2e-07 / 1.1e-07 |
-| VRR_S_F | 1085.7 ± 101.0 | 1068.2 ± 174.4 | 957.9 ± 151.6 | 1.02 ± 0.19 | **1.13** ± 0.21 | 0.97 | 1.03 | 1.01 | 1.4e-07 / 1.2e-07 | 1.4e-07 / 1.3e-07 |
-| VRR_D_D | 7950.7 ± 434.8 | 4718.6 ± 61.7 | 3247.8 ± 110.2 | 1.68 ± 0.09 | **2.45** ± 0.16 | 2.33 | 2.23 | 2.43 | 2.2e-07 / 1.9e-07 | 2.3e-07 / 2.0e-07 |
-| VRR_F_P | 6190.9 ± 690.5 | 2614.3 ± 121.3 | 1996.4 ± 19.2 | 2.37 ± 0.29 | **3.10** ± 0.35 | 2.59 | 3.09 | 3.15 | 1.6e-07 / 2.1e-07 | 1.4e-07 / 2.0e-07 |
-| VRR_G_S | 1952.5 ± 156.3 | 1763.7 ± 53.4 | 1437.8 ± 20.1 | 1.11 ± 0.09 | **1.36** ± 0.11 | 1.27 | 1.31 | 1.33 | 1.7e-07 / 1.7e-07 | 1.6e-07 / 1.6e-07 |
-| VRR_P_F | 5801.3 ± 596.1 | 3219.0 ± 155.4 | 3094.8 ± 194.4 | 1.80 ± 0.20 | **1.87** ± 0.23 | 1.88 | 1.82 | 1.87 | 2.2e-07 / 1.7e-07 | 2.2e-07 / 1.6e-07 |
-| VRR_S_G | 2146.4 ± 157.3 | 1953.2 ± 98.1 | 1468.3 ± 7.2 | 1.10 ± 0.10 | **1.46** ± 0.11 | 1.38 | 1.46 | 1.50 | 2.7e-07 / 1.1e-07 | 1.5e-07 / 1.1e-07 |
-| VRR_D_F | 19173.1 ± 807.1 | 12415.9 ± 312.7 | 7252.7 ± 221.1 | 1.54 ± 0.08 | **2.64** ± 0.14 | 1.72 | 1.88 | 2.59 | 1.7e-07 / 2.7e-07 | 1.8e-07 / 2.0e-07 |
-| VRR_F_D | 21909.4 ± 2228.2 | 11374.6 ± 306.4 | 5633.2 ± 247.1 | 1.93 ± 0.20 | **3.89** ± 0.43 | 2.67 | 2.97 | 3.78 | 2.4e-07 / 2.7e-07 | 2.5e-07 / 2.1e-07 |
-| VRR_G_P | 13822.6 ± 1284.0 | 7088.8 ± 561.7 | 4136.6 ± 110.2 | 1.95 ± 0.24 | **3.34** ± 0.32 | 2.17 | 3.27 | 3.29 | 1.9e-07 / 2.2e-07 | 1.8e-07 / 1.8e-07 |
-| VRR_H_S | 4142.7 ± 472.6 | 3541.0 ± 213.4 | 2598.7 ± 105.7 | 1.17 ± 0.15 | **1.59** ± 0.19 | 1.65 | 1.65 | 1.60 | 2.0e-07 / 1.3e-07 | 1.7e-07 / 1.1e-07 |
-| VRR_P_G | 10345.9 ± 784.9 | 6798.3 ± 966.2 | 4413.1 ± 57.5 | 1.52 ± 0.25 | **2.34** ± 0.18 | 1.53 | 2.20 | 2.33 | 2.4e-07 / 1.7e-07 | 2.4e-07 / 1.7e-07 |
-| VRR_S_H | 4712.5 ± 350.3 | 3553.5 ± 110.8 | 2569.4 ± 106.2 | 1.33 ± 0.11 | **1.83** ± 0.16 | 1.80 | 1.93 | 1.80 | 1.9e-07 / 1.8e-07 | 2.2e-07 / 1.0e-07 |
-| VRR_D_G | 33796.7 ± 1425.4 | 24535.4 ± 900.9 | 17270.3 ± 557.4 | 1.38 ± 0.08 | **1.96** ± 0.10 | 1.34 | 1.38 | 1.95 | 1.4e-07 / 2.0e-07 | 1.2e-07 / 2.2e-07 |
-| VRR_F_F | 43746.8 ± 797.6 | 32159.3 ± 637.6 | 14417.7 ± 136.7 | 1.36 ± 0.04 | **3.03** ± 0.06 | 2.09 | 1.82 | 3.02 | 1.8e-07 / 2.9e-07 | 1.1e-07 / 2.4e-07 |
-| VRR_G_D | 41793.0 ± 2348.8 | 23282.0 ± 660.4 | 12116.5 ± 434.0 | 1.80 ± 0.11 | **3.45** ± 0.23 | 2.30 | 2.51 | 3.53 | 1.2e-07 / 3.2e-07 | 1.1e-07 / 2.6e-07 |
-| VRR_H_P | 27865.6 ± 2701.7 | 13632.0 ± 213.6 | 6494.9 ± 138.6 | 2.04 ± 0.20 | **4.29** ± 0.43 | 2.33 | 3.32 | 4.19 | 1.7e-07 / 2.3e-07 | 1.1e-07 / 2.8e-07 |
-| VRR_I_S | 7853.6 ± 398.7 | 7645.0 ± 628.2 | 4110.4 ± 65.3 | 1.03 ± 0.10 | **1.91** ± 0.10 | 1.77 | 1.84 | 1.84 | 1.5e-07 / 1.6e-07 | 1.3e-07 / 1.6e-07 |
-| VRR_P_H | 20785.3 ± 617.1 | 12386.7 ± 341.7 | 8025.5 ± 192.6 | 1.68 ± 0.07 | **2.59** ± 0.10 | 1.78 | 1.89 | 2.57 | 1.1e-07 / 1.7e-07 | 1.2e-07 / 2.1e-07 |
-| VRR_S_I | 7346.7 ± 282.5 | 6815.2 ± 178.7 | 3980.4 ± 100.5 | 1.08 ± 0.05 | **1.85** ± 0.08 | 1.55 | 1.77 | 1.82 | 1.6e-07 / 2.9e-07 | 1.6e-07 / 3.1e-07 |
-| VRR_D_H | 63046.4 ± 817.9 | 38048.9 ± 845.0 | 26801.7 ± 241.9 | 1.66 ± 0.04 | **2.35** ± 0.04 | 1.69 | 1.87 | 2.33 | 1.9e-07 / 2.6e-07 | 1.9e-07 / 2.8e-07 |
-| VRR_F_G | 86182.6 ± 864.0 | 64688.0 ± 955.8 | 24453.2 ± 713.0 | 1.33 ± 0.02 | **3.52** ± 0.11 | 2.29 | 2.77 | 3.39 | 1.5e-07 / 2.7e-07 | 1.6e-07 / 2.6e-07 |
-| VRR_G_F | 94632.9 ± 1679.2 | 52505.6 ± 3278.4 | 18818.3 ± 645.3 | 1.80 ± 0.12 | **5.03** ± 0.19 | 2.75 | 3.52 | 4.95 | 2.0e-07 / 3.2e-07 | 1.5e-07 / 2.9e-07 |
-| VRR_H_D | 83636.6 ± 323.1 | 37851.9 ± 1060.5 | 17695.2 ± 384.8 | 2.21 ± 0.06 | **4.73** ± 0.10 | 3.57 | 3.29 | 4.70 | 1.5e-07 / 3.0e-07 | 1.7e-07 / 3.7e-07 |
-| VRR_I_P | 54116.2 ± 495.1 | 20041.3 ± 195.3 | 13015.7 ± 778.1 | 2.70 ± 0.04 | **4.16** ± 0.25 | 2.72 | 3.60 | 4.20 | 8.0e-08 / 3.9e-07 | 1.3e-07 / 2.2e-07 |
-| VRR_J_S | 12824.5 ± 254.1 | 13079.4 ± 510.4 | 6955.5 ± 44.0 | 0.98 ± 0.04 | **1.84** ± 0.04 | 1.51 | 1.85 | 1.79 | 1.1e-07 / 1.5e-07 | 1.1e-07 / 1.7e-07 |
-| VRR_P_I | 30579.1 ± 2063.1 | 20693.5 ± 806.0 | 14486.6 ± 372.4 | 1.48 ± 0.12 | **2.11** ± 0.15 | 1.56 | 1.85 | 2.08 | 1.5e-07 / 2.1e-07 | 1.8e-07 / 2.9e-07 |
-| VRR_S_J | 13137.1 ± 247.0 | 12478.1 ± 413.4 | 6948.1 ± 111.5 | 1.05 ± 0.04 | **1.89** ± 0.05 | 1.58 | 1.86 | 1.94 | 2.0e-07 / 1.7e-07 | 2.0e-07 / 1.7e-07 |
-| VRR_D_I | 101692.6 ± 570.6 | 54109.9 ± 1225.7 | 37205.2 ± 766.7 | 1.88 ± 0.04 | **2.73** ± 0.06 | 1.95 | 2.37 | 2.74 | 9.4e-08 / 2.4e-07 | 1.3e-07 / 2.5e-07 |
-| VRR_F_H | 140029.3 ± 799.3 | 93008.2 ± 1777.2 | 43141.9 ± 999.5 | 1.51 ± 0.03 | **3.25** ± 0.08 | 2.26 | 2.71 | 3.22 | 1.5e-07 / 2.8e-07 | 8.1e-08 / 3.1e-07 |
-| VRR_G_G | 180638.3 ± 12678.3 | 112250.1 ± 2186.0 | 36232.2 ± 3595.6 | 1.61 ± 0.12 | **4.99** ± 0.61 | 3.44 | 3.80 | 4.92 | 1.3e-07 / 2.6e-07 | 1.3e-07 / 3.5e-07 |
-| VRR_H_F | 176621.0 ± 3923.7 | 85071.8 ± 5231.6 | 29539.6 ± 2569.1 | 2.08 ± 0.14 | **5.98** ± 0.54 | 3.82 | 4.31 | 5.65 | 8.1e-08 / 5.1e-07 | 8.4e-08 / 4.0e-07 |
-| VRR_I_D | 143464.8 ± 987.9 | 52970.4 ± 2096.3 | 21358.5 ± 504.7 | 2.71 ± 0.11 | **6.72** ± 0.17 | 4.48 | 4.54 | 6.31 | 1.1e-07 / 4.0e-07 | 1.5e-07 / 5.1e-07 |
-| VRR_J_P | 84567.5 ± 746.8 | 31260.0 ± 282.0 | 18125.0 ± 372.8 | 2.71 ± 0.03 | **4.67** ± 0.10 | 3.11 | 3.62 | 4.80 | 1.1e-07 / 3.0e-07 | 1.3e-07 / 3.2e-07 |
-| VRR_K_S | 20775.3 ± 712.1 | 19381.5 ± 1529.8 | 9990.2 ± 272.3 | 1.07 ± 0.09 | **2.08** ± 0.09 | 1.64 | 1.96 | 2.07 | 2.4e-07 / 2.7e-07 | 2.4e-07 / 2.1e-07 |
-| VRR_P_J | 56632.9 ± 662.4 | 31974.7 ± 1409.5 | 21167.6 ± 180.1 | 1.77 ± 0.08 | **2.68** ± 0.04 | 2.04 | 2.08 | 2.68 | 8.5e-08 / 1.2e-07 | 8.6e-08 / 1.5e-07 |
-| VRR_S_K | 20627.8 ± 360.3 | 20327.5 ± 632.5 | 10086.9 ± 239.1 | 1.01 ± 0.04 | **2.05** ± 0.06 | 1.57 | 1.93 | 2.03 | 1.1e-07 / 2.0e-07 | 1.1e-07 / 1.3e-07 |
-| VRR_S_S_SAMECENTER | 57.4 ± 1.1 | 56.2 ± 1.0 | 56.2 ± 0.6 | 1.02 ± 0.03 | **1.02** ± 0.02 | 1.02 | 1.03 | 1.02 | 1.2e-07 / 7.7e-08 | 1.2e-07 / 7.7e-08 |
-| VRR_P_S_SAMECENTER | 391.6 ± 86.9 | 380.0 ± 55.9 | 309.6 ± 18.0 | 1.03 ± 0.27 | **1.26** ± 0.29 | 1.13 | 1.28 | 1.26 | 1.1e-07 / 8.6e-08 | 1.1e-07 / 8.6e-08 |
-| VRR_S_P_SAMECENTER | 346.8 ± 42.3 | 379.3 ± 72.3 | 311.1 ± 0.6 | 0.91 ± 0.21 | **1.11** ± 0.14 | 0.97 | 1.13 | 1.13 | 1.1e-07 / 8.6e-08 | 1.1e-07 / 8.6e-08 |
-| VRR_D_S_SAMECENTER | 663.1 ± 106.9 | 699.3 ± 106.4 | 589.5 ± 28.9 | 0.95 ± 0.21 | **1.12** ± 0.19 | 0.99 | 1.10 | 1.11 | 1.0e-07 / 1.8e-07 | 1.0e-07 / 1.8e-07 |
-| VRR_P_P_SAMECENTER | 882.7 ± 156.9 | 905.6 ± 115.6 | 741.0 ± 21.4 | 0.97 ± 0.21 | **1.19** ± 0.21 | 0.99 | 1.15 | 1.08 | 1.0e-07 / 1.8e-07 | 1.0e-07 / 1.8e-07 |
-| VRR_S_D_SAMECENTER | 665.7 ± 105.3 | 704.9 ± 140.0 | 609.6 ± 7.7 | 0.94 ± 0.24 | **1.09** ± 0.17 | 0.98 | 1.11 | 1.10 | 1.0e-07 / 1.8e-07 | 1.0e-07 / 1.8e-07 |
-| VRR_D_P_SAMECENTER | 1380.3 ± 195.7 | 1373.6 ± 310.7 | 1399.4 ± 177.3 | 1.00 ± 0.27 | **0.99** ± 0.19 | 0.99 | 1.03 | 0.98 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
-| VRR_F_S_SAMECENTER | 1228.2 ± 151.2 | 1217.1 ± 171.1 | 1122.2 ± 20.1 | 1.01 ± 0.19 | **1.09** ± 0.14 | 1.03 | 1.08 | 1.09 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
-| VRR_P_D_SAMECENTER | 1413.2 ± 187.8 | 1346.3 ± 230.2 | 1303.4 ± 55.2 | 1.05 ± 0.23 | **1.08** ± 0.15 | 1.03 | 1.08 | 0.97 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
-| VRR_S_F_SAMECENTER | 1245.3 ± 195.0 | 1242.3 ± 236.6 | 1073.6 ± 99.8 | 1.00 ± 0.25 | **1.16** ± 0.21 | 0.98 | 1.08 | 1.14 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
-| VRR_D_D_SAMECENTER | 1940.8 ± 111.5 | 2046.0 ± 233.4 | 2195.5 ± 157.9 | 0.95 ± 0.12 | **0.88** ± 0.08 | 0.99 | 1.01 | 0.92 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
-| VRR_F_P_SAMECENTER | 1775.1 ± 317.7 | 1733.1 ± 264.7 | 1812.6 ± 80.2 | 1.02 ± 0.24 | **0.98** ± 0.18 | 0.97 | 0.97 | 0.86 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
-| VRR_G_S_SAMECENTER | 1450.5 ± 74.1 | 1153.6 ± 83.4 | 1401.8 ± 41.8 | 1.26 ± 0.11 | **1.03** ± 0.06 | 0.98 | 1.02 | 1.00 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
-| VRR_P_F_SAMECENTER | 1834.1 ± 302.3 | 2030.1 ± 322.0 | 1889.0 ± 346.9 | 0.90 ± 0.21 | **0.97** ± 0.24 | 0.99 | 1.03 | 0.95 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
-| VRR_S_G_SAMECENTER | 1486.0 ± 134.4 | 1214.5 ± 88.9 | 1437.5 ± 24.3 | 1.22 ± 0.14 | **1.03** ± 0.10 | 0.93 | 1.01 | 1.02 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
-| VRR_D_F_SAMECENTER | 4090.0 ± 349.7 | 4066.7 ± 198.4 | 3178.3 ± 151.7 | 1.01 ± 0.10 | **1.29** ± 0.13 | 1.02 | 0.97 | 1.32 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| VRR_F_D_SAMECENTER | 3677.9 ± 322.1 | 3781.9 ± 531.4 | 3282.9 ± 105.0 | 0.97 ± 0.16 | **1.12** ± 0.10 | 0.98 | 0.92 | 1.12 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| VRR_G_P_SAMECENTER | 2658.8 ± 333.7 | 2780.6 ± 136.9 | 2311.6 ± 39.1 | 0.96 ± 0.13 | **1.15** ± 0.15 | 0.95 | 0.94 | 1.12 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| VRR_H_S_SAMECENTER | 1899.2 ± 148.7 | 2245.1 ± 217.8 | 2123.6 ± 239.6 | 0.85 ± 0.11 | **0.89** ± 0.12 | 0.84 | 0.82 | 0.94 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| VRR_P_G_SAMECENTER | 2878.9 ± 197.9 | 2636.8 ± 241.4 | 2193.7 ± 103.8 | 1.09 ± 0.13 | **1.31** ± 0.11 | 1.11 | 1.05 | 1.25 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| VRR_S_H_SAMECENTER | 1950.3 ± 307.1 | 2160.2 ± 146.2 | 2094.4 ± 142.6 | 0.90 ± 0.15 | **0.93** ± 0.16 | 0.85 | 0.85 | 1.05 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| VRR_D_G_SAMECENTER | 10178.8 ± 204.9 | 10062.2 ± 596.2 | 7042.9 ± 48.5 | 1.01 ± 0.06 | **1.45** ± 0.03 | 1.01 | 1.23 | 1.42 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
-| VRR_F_F_SAMECENTER | 11463.5 ± 472.0 | 11036.9 ± 534.7 | 7456.5 ± 92.2 | 1.04 ± 0.07 | **1.54** ± 0.07 | 1.00 | 1.10 | 1.52 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
-| VRR_G_D_SAMECENTER | 9508.5 ± 603.8 | 9468.2 ± 534.8 | 6882.0 ± 257.4 | 1.00 ± 0.09 | **1.38** ± 0.10 | 0.95 | 1.10 | 1.31 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
-| VRR_H_P_SAMECENTER | 6617.2 ± 200.2 | 6717.9 ± 489.3 | 3866.9 ± 289.6 | 0.99 ± 0.08 | **1.71** ± 0.14 | 0.99 | 1.27 | 1.76 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
-| VRR_I_S_SAMECENTER | 2650.4 ± 30.7 | 2621.6 ± 173.7 | 2182.9 ± 88.3 | 1.01 ± 0.07 | **1.21** ± 0.05 | 0.90 | 1.20 | 1.20 | 1.0e-07 / 4.0e-07 | 1.4e-07 / 4.0e-07 |
-| VRR_P_H_SAMECENTER | 6846.9 ± 515.3 | 6389.1 ± 257.5 | 3776.8 ± 130.5 | 1.07 ± 0.09 | **1.81** ± 0.15 | 0.94 | 1.41 | 1.86 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
-| VRR_S_I_SAMECENTER | 2569.4 ± 67.7 | 2676.8 ± 385.1 | 2139.0 ± 43.4 | 0.96 ± 0.14 | **1.20** ± 0.04 | 0.93 | 1.16 | 1.16 | 1.0e-07 / 4.0e-07 | 1.4e-07 / 4.0e-07 |
-| VRR_D_H_SAMECENTER | 15680.1 ± 464.4 | 16022.6 ± 603.1 | 10016.7 ± 349.9 | 0.98 ± 0.05 | **1.57** ± 0.07 | 0.98 | 1.00 | 1.59 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| VRR_F_G_SAMECENTER | 17224.7 ± 1083.0 | 16515.6 ± 693.7 | 8894.3 ± 274.2 | 1.04 ± 0.08 | **1.94** ± 0.14 | 1.00 | 1.03 | 1.97 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| VRR_G_F_SAMECENTER | 17185.6 ± 276.3 | 17424.8 ± 470.4 | 8990.1 ± 1114.1 | 0.99 ± 0.03 | **1.91** ± 0.24 | 0.96 | 0.99 | 2.06 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| VRR_H_D_SAMECENTER | 15978.4 ± 527.1 | 15579.0 ± 306.7 | 9944.5 ± 369.9 | 1.03 ± 0.04 | **1.61** ± 0.08 | 1.03 | 0.99 | 1.48 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| VRR_I_P_SAMECENTER | 11490.8 ± 526.6 | 9903.0 ± 644.6 | 9112.3 ± 680.7 | 1.16 ± 0.09 | **1.26** ± 0.11 | 1.01 | 1.00 | 1.26 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| VRR_J_S_SAMECENTER | 5512.2 ± 81.0 | 5988.9 ± 71.4 | 4283.6 ± 206.3 | 0.92 ± 0.02 | **1.29** ± 0.06 | 0.94 | 1.12 | 1.27 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| VRR_P_I_SAMECENTER | 11041.2 ± 444.1 | 12184.3 ± 782.6 | 8686.8 ± 301.5 | 0.91 ± 0.07 | **1.27** ± 0.07 | 0.91 | 0.96 | 1.31 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| VRR_S_J_SAMECENTER | 5682.3 ± 1134.5 | 5562.4 ± 780.6 | 4260.4 ± 154.7 | 1.02 ± 0.25 | **1.33** ± 0.27 | 1.02 | 1.33 | 1.31 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| VRR_D_I_SAMECENTER | 22937.5 ± 48.3 | 22966.3 ± 295.3 | 12576.4 ± 801.9 | 1.00 ± 0.01 | **1.82** ± 0.12 | 0.98 | 1.08 | 1.69 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
-| VRR_F_H_SAMECENTER | 25369.5 ± 1632.7 | 25040.1 ± 395.7 | 13025.5 ± 201.0 | 1.01 ± 0.07 | **1.95** ± 0.13 | 1.02 | 1.05 | 1.85 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
-| VRR_G_G_SAMECENTER | 26065.0 ± 1918.4 | 25859.7 ± 818.8 | 14550.0 ± 388.8 | 1.01 ± 0.08 | **1.79** ± 0.14 | 0.99 | 1.09 | 1.68 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
-| VRR_H_F_SAMECENTER | 24914.3 ± 1264.4 | 24161.2 ± 378.1 | 14402.5 ± 1294.2 | 1.03 ± 0.05 | **1.73** ± 0.18 | 1.02 | 1.09 | 1.92 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
-| VRR_I_D_SAMECENTER | 23264.4 ± 1366.5 | 22866.1 ± 914.4 | 11609.5 ± 496.3 | 1.02 ± 0.07 | **2.00** ± 0.15 | 0.99 | 1.07 | 2.00 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
-| VRR_J_P_SAMECENTER | 20192.9 ± 26.5 | 18722.0 ± 601.6 | 12382.8 ± 233.7 | 1.08 ± 0.03 | **1.63** ± 0.03 | 1.06 | 1.19 | 1.63 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
-| VRR_K_S_SAMECENTER | 11995.3 ± 438.9 | 11394.6 ± 292.7 | 6118.4 ± 388.4 | 1.05 ± 0.05 | **1.96** ± 0.14 | 1.48 | 2.06 | 1.93 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
-| VRR_P_J_SAMECENTER | 19125.1 ± 2149.4 | 19285.0 ± 489.7 | 12269.5 ± 383.3 | 0.99 ± 0.11 | **1.56** ± 0.18 | 0.96 | 1.10 | 1.53 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
-| VRR_S_K_SAMECENTER | 12222.8 ± 1060.8 | 11637.9 ± 986.6 | 6040.9 ± 313.3 | 1.05 ± 0.13 | **2.02** ± 0.20 | 1.45 | 1.97 | 2.00 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
-| HRR_P_P | 880.6 ± 153.7 | 940.3 ± 169.9 | 859.1 ± 76.3 | 0.94 ± 0.24 | **1.03** ± 0.20 | 0.90 | 1.00 | 1.07 | 1.7e-07 / 2.4e-07 | 1.7e-07 / 2.0e-07 |
-| HRR_D_P | 1297.7 ± 173.5 | 1450.0 ± 198.3 | 1377.5 ± 68.3 | 0.89 ± 0.17 | **0.94** ± 0.13 | 1.00 | 1.03 | 0.91 | 1.6e-07 / 2.1e-07 | 8.1e-08 / 2.1e-07 |
-| HRR_P_D | 1472.1 ± 598.6 | 1486.7 ± 308.1 | 1370.3 ± 30.1 | 0.99 ± 0.45 | **1.07** ± 0.44 | 1.11 | 1.15 | 1.04 | 1.7e-07 / 5.8e-07 | 1.4e-07 / 8.8e-07 |
-| HRR_D_D | 4425.6 ± 80.8 | 2898.5 ± 109.1 | 2367.2 ± 86.7 | 1.53 ± 0.06 | **1.87** ± 0.08 | 1.56 | 1.66 | 1.84 | 2.0e-07 / 3.9e-07 | 1.7e-07 / 4.6e-07 |
-| HRR_F_P | 3554.1 ± 543.2 | 2808.5 ± 265.9 | 2261.3 ± 42.8 | 1.27 ± 0.23 | **1.57** ± 0.24 | 1.59 | 1.68 | 1.68 | 1.5e-07 / 4.2e-07 | 1.0e-07 / 4.6e-07 |
-| HRR_P_F | 3511.1 ± 191.4 | 2523.2 ± 47.9 | 2098.1 ± 117.1 | 1.39 ± 0.08 | **1.67** ± 0.13 | 1.44 | 1.59 | 1.71 | 3.3e-07 / 4.7e-07 | 1.7e-07 / 4.8e-07 |
-| HRR_D_F | 9508.9 ± 864.9 | 7358.2 ± 396.8 | 4534.4 ± 99.1 | 1.29 ± 0.14 | **2.10** ± 0.20 | 1.60 | 1.78 | 2.09 | 2.5e-07 / 1.3e-06 | 4.7e-07 / 1.7e-06 |
-| HRR_F_D | 10365.5 ± 1170.5 | 6875.5 ± 273.7 | 4450.3 ± 106.3 | 1.51 ± 0.18 | **2.33** ± 0.27 | 1.78 | 1.95 | 2.26 | 2.3e-07 / 7.4e-07 | 3.1e-07 / 7.4e-07 |
-| HRR_G_P | 8065.5 ± 710.5 | 5663.1 ± 193.1 | 3375.7 ± 49.2 | 1.42 ± 0.13 | **2.39** ± 0.21 | 1.64 | 1.87 | 2.33 | 1.9e-07 / 3.5e-07 | 2.5e-07 / 4.0e-07 |
-| HRR_P_G | 8604.5 ± 767.7 | 5766.0 ± 149.9 | 3476.4 ± 91.9 | 1.49 ± 0.14 | **2.48** ± 0.23 | 2.03 | 2.20 | 2.38 | 3.4e-07 / 6.3e-07 | 3.4e-07 / 6.3e-07 |
-| HRR_D_G | 17632.4 ± 1277.4 | 13476.2 ± 1028.4 | 7371.4 ± 54.5 | 1.31 ± 0.14 | **2.39** ± 0.17 | 1.65 | 1.60 | 2.37 | 3.0e-07 / 2.5e-06 | 2.2e-07 / 1.4e-06 |
-| HRR_F_F | 19014.2 ± 1527.2 | 16661.0 ± 324.6 | 11709.3 ± 431.1 | 1.14 ± 0.09 | **1.62** ± 0.14 | 1.33 | 1.47 | 1.65 | 1.6e-07 / 5.9e-07 | 1.0e-07 / 5.9e-07 |
-| HRR_G_D | 21312.7 ± 888.4 | 12659.1 ± 1036.6 | 7499.1 ± 28.6 | 1.68 ± 0.15 | **2.84** ± 0.12 | 2.13 | 2.03 | 2.80 | 2.2e-07 / 4.8e-07 | 1.5e-07 / 4.8e-07 |
-| HRR_H_P | 14934.9 ± 1266.1 | 10442.2 ± 1283.5 | 5670.8 ± 117.3 | 1.43 ± 0.21 | **2.63** ± 0.23 | 1.84 | 1.94 | 2.59 | 1.4e-07 / 6.3e-07 | 1.4e-07 / 4.6e-07 |
-| HRR_P_H | 14706.1 ± 1605.8 | 11868.7 ± 1014.4 | 5865.0 ± 181.8 | 1.24 ± 0.17 | **2.51** ± 0.28 | 1.71 | 2.00 | 2.48 | 2.4e-07 / 8.6e-07 | 1.7e-07 / 7.6e-07 |
-| HRR_D_H | 30199.6 ± 3638.7 | 25203.7 ± 696.0 | 14266.8 ± 428.9 | 1.20 ± 0.15 | **2.12** ± 0.26 | 1.55 | 1.50 | 2.19 | 2.9e-07 / 1.2e-06 | 2.9e-07 / 1.2e-06 |
-| HRR_F_G | 35507.1 ± 2422.2 | 28460.7 ± 654.5 | 14758.1 ± 459.7 | 1.25 ± 0.09 | **2.41** ± 0.18 | 1.70 | 1.61 | 2.41 | 2.6e-07 / 3.2e-06 | 1.8e-07 / 3.2e-06 |
-| HRR_G_F | 33245.8 ± 1289.3 | 27392.9 ± 2026.0 | 15385.0 ± 328.8 | 1.21 ± 0.10 | **2.16** ± 0.10 | 1.69 | 1.56 | 2.13 | 1.8e-07 / 6.1e-07 | 8.0e-08 / 4.8e-07 |
-| HRR_H_D | 28984.0 ± 121.5 | 24646.6 ± 703.1 | 13615.9 ± 270.7 | 1.18 ± 0.03 | **2.13** ± 0.04 | 1.44 | 1.45 | 2.14 | 1.7e-07 / 8.3e-07 | 1.7e-07 / 5.8e-07 |
-| HRR_I_P | 25086.4 ± 3009.1 | 19236.2 ± 276.1 | 8897.5 ± 126.1 | 1.30 ± 0.16 | **2.82** ± 0.34 | 1.85 | 1.92 | 2.80 | 1.3e-07 / 4.7e-07 | 1.3e-07 / 4.7e-07 |
-| HRR_P_I | 23838.6 ± 1602.9 | 20326.4 ± 377.4 | 9570.7 ± 245.0 | 1.17 ± 0.08 | **2.49** ± 0.18 | 1.61 | 1.76 | 2.46 | 3.0e-07 / 4.2e-07 | 3.0e-07 / 4.2e-07 |
-| HRR_D_I | 46308.4 ± 4844.3 | 37844.4 ± 1383.8 | 19385.9 ± 603.5 | 1.22 ± 0.14 | **2.39** ± 0.26 | 1.71 | 1.70 | 2.43 | 1.4e-07 / 8.0e-07 | 1.6e-07 / 6.3e-07 |
-| HRR_F_H | 57615.0 ± 7430.9 | 42534.9 ± 2267.2 | 18422.8 ± 1342.7 | 1.35 ± 0.19 | **3.13** ± 0.46 | 1.85 | 1.82 | 3.17 | 1.4e-07 / 2.8e-06 | 1.6e-07 / 1.6e-06 |
-| HRR_G_G | 54849.5 ± 2950.9 | 43587.4 ± 679.0 | 19164.5 ± 685.1 | 1.26 ± 0.07 | **2.86** ± 0.18 | 1.58 | 1.60 | 2.84 | 1.6e-07 / 3.8e-07 | 1.6e-07 / 6.2e-07 |
-| HRR_H_F | 50196.7 ± 1853.6 | 43645.9 ± 1163.4 | 17630.5 ± 410.2 | 1.15 ± 0.05 | **2.85** ± 0.12 | 1.54 | 1.57 | 2.81 | 2.1e-07 / 5.1e-07 | 2.1e-07 / 8.0e-07 |
-| HRR_I_D | 43941.0 ± 2668.1 | 36101.1 ± 1364.5 | 19511.8 ± 588.6 | 1.22 ± 0.09 | **2.25** ± 0.15 | 1.72 | 1.55 | 2.34 | 2.2e-07 / 6.3e-07 | 2.2e-07 / 7.0e-07 |
-| HRR_J_P | 37039.9 ± 411.2 | 29657.8 ± 1067.9 | 17496.7 ± 313.2 | 1.25 ± 0.05 | **2.12** ± 0.04 | 1.64 | 1.75 | 2.11 | 2.6e-07 / 9.5e-07 | 2.6e-07 / 6.2e-07 |
-| HRR_P_J | 34106.2 ± 2654.9 | 29492.6 ± 666.9 | 17107.9 ± 555.5 | 1.16 ± 0.09 | **1.99** ± 0.17 | 1.48 | 1.61 | 1.98 | 1.4e-07 / 4.3e-07 | 1.4e-07 / 2.4e-07 |
-| HRR_P_P_SAMECENTER | 748.0 ± 154.2 | 744.6 ± 78.0 | 656.2 ± 36.1 | 1.00 ± 0.23 | **1.14** ± 0.24 | 1.04 | 1.13 | 1.15 | 1.0e-07 / 1.8e-07 | 1.0e-07 / 1.8e-07 |
-| HRR_D_P_SAMECENTER | 1363.9 ± 161.7 | 1312.7 ± 199.9 | 840.8 ± 50.4 | 1.04 ± 0.20 | **1.62** ± 0.22 | 0.99 | 1.06 | 1.57 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
-| HRR_P_D_SAMECENTER | 1334.7 ± 147.4 | 1284.6 ± 201.2 | 835.4 ± 84.2 | 1.04 ± 0.20 | **1.60** ± 0.24 | 1.04 | 1.11 | 1.58 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
-| HRR_D_D_SAMECENTER | 1719.7 ± 120.4 | 1725.8 ± 199.9 | 1620.9 ± 91.6 | 1.00 ± 0.13 | **1.06** ± 0.10 | 0.98 | 1.02 | 0.99 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
-| HRR_F_P_SAMECENTER | 1668.5 ± 135.8 | 1663.7 ± 96.0 | 1685.3 ± 5.4 | 1.00 ± 0.10 | **0.99** ± 0.08 | 0.97 | 1.00 | 0.95 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
-| HRR_P_F_SAMECENTER | 1675.2 ± 93.0 | 1634.2 ± 62.5 | 1700.3 ± 103.7 | 1.03 ± 0.07 | **0.99** ± 0.08 | 0.99 | 1.01 | 1.02 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
-| HRR_D_F_SAMECENTER | 2350.1 ± 162.3 | 2625.7 ± 369.0 | 2140.2 ± 97.8 | 0.90 ± 0.14 | **1.10** ± 0.09 | 0.98 | 0.96 | 1.12 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| HRR_F_D_SAMECENTER | 2193.3 ± 363.4 | 2613.9 ± 174.3 | 2117.2 ± 71.6 | 0.84 ± 0.15 | **1.04** ± 0.18 | 0.90 | 0.85 | 1.06 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| HRR_G_P_SAMECENTER | 2116.0 ± 212.1 | 2483.3 ± 199.8 | 2033.7 ± 57.5 | 0.85 ± 0.11 | **1.04** ± 0.11 | 0.82 | 0.92 | 1.06 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| HRR_P_G_SAMECENTER | 2298.8 ± 481.8 | 2223.6 ± 156.4 | 2080.1 ± 120.6 | 1.03 ± 0.23 | **1.11** ± 0.24 | 0.90 | 0.96 | 1.10 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
-| HRR_D_G_SAMECENTER | 3474.1 ± 293.5 | 4226.3 ± 164.6 | 3111.2 ± 68.9 | 0.82 ± 0.08 | **1.12** ± 0.10 | 0.95 | 1.08 | 1.10 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
-| HRR_F_F_SAMECENTER | 3774.1 ± 144.9 | 4309.1 ± 294.0 | 3190.6 ± 60.6 | 0.88 ± 0.07 | **1.18** ± 0.05 | 0.92 | 1.17 | 1.15 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
-| HRR_G_D_SAMECENTER | 3676.0 ± 188.7 | 3751.3 ± 154.9 | 3079.0 ± 49.8 | 0.98 ± 0.06 | **1.19** ± 0.06 | 1.01 | 1.20 | 1.19 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
-| HRR_H_P_SAMECENTER | 3341.4 ± 192.1 | 4206.3 ± 221.3 | 2863.8 ± 88.0 | 0.79 ± 0.06 | **1.17** ± 0.08 | 0.88 | 1.10 | 1.15 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
-| HRR_P_H_SAMECENTER | 3507.3 ± 132.7 | 3403.0 ± 90.2 | 2903.0 ± 126.1 | 1.03 ± 0.05 | **1.21** ± 0.07 | 0.97 | 1.25 | 1.21 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
-| HRR_D_H_SAMECENTER | 5590.0 ± 591.3 | 6044.7 ± 353.0 | 4827.1 ± 63.0 | 0.92 ± 0.11 | **1.16** ± 0.12 | 0.93 | 1.13 | 1.15 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| HRR_F_G_SAMECENTER | 6299.2 ± 803.4 | 6581.2 ± 760.5 | 4947.7 ± 99.3 | 0.96 ± 0.16 | **1.27** ± 0.16 | 0.95 | 1.16 | 1.25 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| HRR_G_F_SAMECENTER | 6877.6 ± 527.1 | 7113.1 ± 76.4 | 4971.4 ± 83.0 | 0.97 ± 0.07 | **1.38** ± 0.11 | 0.96 | 1.22 | 1.37 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| HRR_H_D_SAMECENTER | 6109.7 ± 760.5 | 6489.9 ± 735.1 | 4787.2 ± 104.1 | 0.94 ± 0.16 | **1.28** ± 0.16 | 0.93 | 1.16 | 1.27 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| HRR_I_P_SAMECENTER | 6287.4 ± 324.4 | 5771.7 ± 252.9 | 4501.2 ± 132.5 | 1.09 ± 0.07 | **1.40** ± 0.08 | 1.03 | 1.19 | 1.38 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| HRR_P_I_SAMECENTER | 6215.3 ± 447.5 | 6403.4 ± 236.6 | 4564.5 ± 62.0 | 0.97 ± 0.08 | **1.36** ± 0.10 | 1.01 | 1.18 | 1.35 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
-| HRR_D_I_SAMECENTER | 12535.4 ± 1174.1 | 13255.0 ± 620.6 | 6907.4 ± 85.5 | 0.95 ± 0.10 | **1.81** ± 0.17 | 1.38 | 1.78 | 1.71 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
-| HRR_F_H_SAMECENTER | 12390.6 ± 1366.8 | 12463.3 ± 1618.4 | 7129.6 ± 208.6 | 0.99 ± 0.17 | **1.74** ± 0.20 | 1.33 | 1.73 | 1.65 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
-| HRR_G_G_SAMECENTER | 13218.7 ± 687.4 | 13039.0 ± 478.5 | 7405.3 ± 358.0 | 1.01 ± 0.06 | **1.79** ± 0.13 | 1.44 | 1.90 | 1.80 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
-| HRR_H_F_SAMECENTER | 12307.2 ± 1553.8 | 12958.2 ± 609.6 | 7319.3 ± 96.2 | 0.95 ± 0.13 | **1.68** ± 0.21 | 1.24 | 1.60 | 1.74 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
-| HRR_I_D_SAMECENTER | 11463.7 ± 276.5 | 12366.3 ± 1355.7 | 6806.9 ± 388.7 | 0.93 ± 0.10 | **1.68** ± 0.10 | 1.35 | 1.77 | 1.67 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
-| HRR_J_P_SAMECENTER | 11646.2 ± 124.3 | 12371.4 ± 669.9 | 6518.9 ± 357.8 | 0.94 ± 0.05 | **1.79** ± 0.10 | 1.36 | 1.71 | 1.74 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
-| HRR_P_J_SAMECENTER | 11791.7 ± 440.4 | 12256.4 ± 577.9 | 6477.6 ± 15.1 | 0.96 ± 0.06 | **1.82** ± 0.07 | 1.26 | 1.75 | 1.75 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
+| VRR_P_S | 373.9 ± 78.2 | 320.5 ± 39.9 | 303.5 ± 18.6 | 1.17 ± 0.28 | **1.23** ± 0.27 | 1.13 | 1.12 | 0.99 | 1.2e-07 / 1.7e-07 | 1.2e-07 / 1.1e-07 |
+| VRR_S_P | 381.9 ± 68.4 | 335.6 ± 51.0 | 312.1 ± 29.3 | 1.14 ± 0.27 | **1.22** ± 0.25 | 1.15 | 1.12 | 1.01 | 1.4e-07 / 1.3e-07 | 1.1e-07 / 7.9e-08 |
+| VRR_D_S | 643.8 ± 102.0 | 613.2 ± 82.2 | 575.3 ± 32.8 | 1.05 ± 0.22 | **1.12** ± 0.19 | 1.06 | 1.04 | 0.96 | 1.4e-07 / 1.7e-07 | 1.4e-07 / 1.3e-07 |
+| VRR_P_P | 837.7 ± 78.4 | 789.1 ± 79.3 | 791.7 ± 113.7 | 1.06 ± 0.15 | **1.06** ± 0.18 | 0.94 | 0.96 | 1.04 | 1.6e-07 / 1.7e-07 | 1.2e-07 / 1.5e-07 |
+| VRR_S_D | 634.5 ± 90.8 | 601.4 ± 101.2 | 568.2 ± 36.7 | 1.06 ± 0.23 | **1.12** ± 0.18 | 1.05 | 1.10 | 0.95 | 1.2e-07 / 1.7e-07 | 1.1e-07 / 1.1e-07 |
+| VRR_D_P | 2086.3 ± 88.6 | 1325.0 ± 93.5 | 1311.1 ± 55.2 | 1.57 ± 0.13 | **1.59** ± 0.10 | 1.45 | 1.52 | 1.56 | 1.3e-07 / 1.9e-07 | 1.3e-07 / 1.4e-07 |
+| VRR_F_S | 1135.0 ± 109.7 | 1077.9 ± 102.0 | 976.0 ± 138.9 | 1.05 ± 0.14 | **1.16** ± 0.20 | 1.17 | 1.13 | 1.11 | 1.5e-07 / 1.3e-07 | 1.2e-07 / 8.6e-08 |
+| VRR_P_D | 1903.7 ± 106.3 | 1316.2 ± 55.8 | 1303.7 ± 97.1 | 1.45 ± 0.10 | **1.46** ± 0.14 | 1.39 | 1.43 | 1.42 | 1.4e-07 / 1.4e-07 | 1.2e-07 / 1.1e-07 |
+| VRR_S_F | 1056.5 ± 68.2 | 1037.4 ± 105.9 | 943.7 ± 76.5 | 1.02 ± 0.12 | **1.12** ± 0.12 | 1.01 | 1.08 | 1.16 | 1.4e-07 / 1.2e-07 | 1.4e-07 / 1.3e-07 |
+| VRR_D_D | 8535.4 ± 903.4 | 4919.2 ± 324.0 | 3351.4 ± 196.6 | 1.74 ± 0.22 | **2.55** ± 0.31 | 2.10 | 2.41 | 2.55 | 2.2e-07 / 1.9e-07 | 2.3e-07 / 2.0e-07 |
+| VRR_F_P | 6262.1 ± 896.5 | 3019.5 ± 360.6 | 2063.2 ± 74.9 | 2.07 ± 0.39 | **3.04** ± 0.45 | 2.02 | 3.09 | 3.07 | 1.6e-07 / 2.1e-07 | 1.4e-07 / 2.0e-07 |
+| VRR_G_S | 2028.7 ± 115.1 | 1868.4 ± 100.1 | 1477.4 ± 46.4 | 1.09 ± 0.08 | **1.37** ± 0.09 | 1.40 | 1.29 | 1.40 | 1.7e-07 / 1.7e-07 | 1.6e-07 / 1.6e-07 |
+| VRR_P_F | 5480.1 ± 870.6 | 3024.5 ± 338.2 | 2724.3 ± 240.9 | 1.81 ± 0.35 | **2.01** ± 0.37 | 2.07 | 1.98 | 2.00 | 2.2e-07 / 1.7e-07 | 2.2e-07 / 1.6e-07 |
+| VRR_S_G | 2138.0 ± 162.5 | 2037.8 ± 148.5 | 1546.0 ± 91.4 | 1.05 ± 0.11 | **1.38** ± 0.13 | 1.36 | 1.39 | 1.43 | 2.7e-07 / 1.1e-07 | 1.5e-07 / 1.1e-07 |
+| VRR_D_F | 17788.4 ± 577.4 | 13465.3 ± 952.9 | 7296.9 ± 191.5 | 1.32 ± 0.10 | **2.44** ± 0.10 | 1.59 | 1.62 | 2.41 | 1.7e-07 / 2.7e-07 | 1.8e-07 / 2.0e-07 |
+| VRR_F_D | 21064.5 ± 1494.5 | 11814.2 ± 850.1 | 5586.3 ± 91.2 | 1.78 ± 0.18 | **3.77** ± 0.27 | 2.43 | 2.65 | 3.59 | 2.4e-07 / 2.7e-07 | 2.5e-07 / 2.1e-07 |
+| VRR_G_P | 14163.4 ± 1233.5 | 7276.2 ± 273.7 | 4158.5 ± 92.2 | 1.95 ± 0.18 | **3.41** ± 0.31 | 2.36 | 3.36 | 3.37 | 1.9e-07 / 2.2e-07 | 1.8e-07 / 1.8e-07 |
+| VRR_H_S | 4066.3 ± 499.3 | 3476.1 ± 183.0 | 2585.7 ± 177.0 | 1.17 ± 0.16 | **1.57** ± 0.22 | 1.66 | 1.65 | 1.54 | 2.0e-07 / 1.3e-07 | 1.7e-07 / 1.1e-07 |
+| VRR_P_G | 10485.6 ± 980.6 | 7107.0 ± 639.9 | 4515.9 ± 136.4 | 1.48 ± 0.19 | **2.32** ± 0.23 | 1.49 | 2.10 | 2.31 | 2.4e-07 / 1.7e-07 | 2.4e-07 / 1.7e-07 |
+| VRR_S_H | 4518.0 ± 746.9 | 3691.2 ± 193.3 | 2578.5 ± 84.9 | 1.22 ± 0.21 | **1.75** ± 0.30 | 1.87 | 1.81 | 1.70 | 1.9e-07 / 1.8e-07 | 2.2e-07 / 1.0e-07 |
+| VRR_D_G | 38021.0 ± 2159.9 | 24170.8 ± 578.8 | 17194.6 ± 252.1 | 1.57 ± 0.10 | **2.21** ± 0.13 | 1.56 | 1.59 | 2.20 | 1.4e-07 / 2.0e-07 | 1.2e-07 / 2.2e-07 |
+| VRR_F_F | 42911.6 ± 2613.3 | 31401.8 ± 914.0 | 14952.4 ± 748.8 | 1.37 ± 0.09 | **2.87** ± 0.23 | 2.04 | 1.77 | 2.88 | 1.8e-07 / 2.9e-07 | 1.1e-07 / 2.4e-07 |
+| VRR_G_D | 38956.4 ± 3831.7 | 22676.4 ± 1276.5 | 12489.4 ± 407.8 | 1.72 ± 0.19 | **3.12** ± 0.32 | 2.21 | 2.32 | 3.06 | 1.2e-07 / 3.2e-07 | 1.1e-07 / 2.6e-07 |
+| VRR_H_P | 26843.3 ± 1159.3 | 12420.1 ± 1299.7 | 6593.4 ± 142.9 | 2.16 ± 0.24 | **4.07** ± 0.20 | 2.38 | 3.08 | 3.97 | 1.7e-07 / 2.3e-07 | 1.1e-07 / 2.8e-07 |
+| VRR_I_S | 7555.2 ± 608.1 | 7003.2 ± 577.2 | 4169.7 ± 78.3 | 1.08 ± 0.12 | **1.81** ± 0.15 | 1.80 | 1.79 | 1.82 | 1.5e-07 / 1.6e-07 | 1.3e-07 / 1.6e-07 |
+| VRR_P_H | 20936.3 ± 2165.0 | 11965.6 ± 1439.4 | 8004.9 ± 254.7 | 1.75 ± 0.28 | **2.62** ± 0.28 | 1.81 | 2.04 | 2.58 | 1.1e-07 / 1.7e-07 | 1.2e-07 / 2.1e-07 |
+| VRR_S_I | 7284.8 ± 233.9 | 6688.8 ± 533.4 | 4025.2 ± 146.2 | 1.09 ± 0.09 | **1.81** ± 0.09 | 1.72 | 1.81 | 1.82 | 1.6e-07 / 2.9e-07 | 1.6e-07 / 3.1e-07 |
+| VRR_D_H | 62846.9 ± 919.2 | 38064.8 ± 1178.8 | 27444.6 ± 831.3 | 1.65 ± 0.06 | **2.29** ± 0.08 | 1.74 | 1.85 | 2.29 | 1.9e-07 / 2.6e-07 | 1.9e-07 / 2.8e-07 |
+| VRR_F_G | 87583.3 ± 574.6 | 64668.1 ± 514.4 | 23869.6 ± 1008.5 | 1.35 ± 0.01 | **3.67** ± 0.16 | 2.20 | 2.65 | 3.58 | 1.5e-07 / 2.7e-07 | 1.6e-07 / 2.6e-07 |
+| VRR_G_F | 93812.7 ± 1280.3 | 54111.7 ± 2676.0 | 19250.3 ± 1208.6 | 1.73 ± 0.09 | **4.87** ± 0.31 | 2.74 | 3.33 | 4.99 | 2.0e-07 / 3.2e-07 | 1.5e-07 / 2.9e-07 |
+| VRR_H_D | 83697.8 ± 1703.1 | 36163.7 ± 620.8 | 17540.2 ± 453.3 | 2.31 ± 0.06 | **4.77** ± 0.16 | 3.77 | 3.43 | 4.76 | 1.5e-07 / 3.0e-07 | 1.7e-07 / 3.7e-07 |
+| VRR_I_P | 54538.8 ± 982.9 | 20904.2 ± 1378.5 | 13148.1 ± 559.8 | 2.61 ± 0.18 | **4.15** ± 0.19 | 2.70 | 3.57 | 4.08 | 8.0e-08 / 3.9e-07 | 1.3e-07 / 2.2e-07 |
+| VRR_J_S | 12818.2 ± 1060.3 | 12987.0 ± 297.6 | 7034.8 ± 157.4 | 0.99 ± 0.08 | **1.82** ± 0.16 | 1.46 | 1.80 | 1.79 | 1.1e-07 / 1.5e-07 | 1.1e-07 / 1.7e-07 |
+| VRR_P_I | 32946.5 ± 1816.4 | 21430.6 ± 1685.4 | 14743.3 ± 544.5 | 1.54 ± 0.15 | **2.23** ± 0.15 | 1.61 | 1.89 | 2.22 | 1.5e-07 / 2.1e-07 | 1.8e-07 / 2.9e-07 |
+| VRR_S_J | 13274.9 ± 564.5 | 12042.4 ± 443.4 | 6837.4 ± 63.9 | 1.10 ± 0.06 | **1.94** ± 0.08 | 1.50 | 1.91 | 1.91 | 2.0e-07 / 1.7e-07 | 2.0e-07 / 1.7e-07 |
+| VRR_D_I | 107608.2 ± 13316.9 | 54312.7 ± 1607.5 | 35994.1 ± 1377.2 | 1.98 ± 0.25 | **2.99** ± 0.39 | 2.02 | 2.46 | 2.90 | 9.4e-08 / 2.4e-07 | 1.3e-07 / 2.5e-07 |
+| VRR_F_H | 143576.1 ± 2881.3 | 92318.3 ± 1064.7 | 44342.6 ± 2386.1 | 1.56 ± 0.04 | **3.24** ± 0.19 | 2.08 | 2.62 | 3.18 | 1.5e-07 / 2.8e-07 | 8.1e-08 / 3.1e-07 |
+| VRR_G_G | 172900.2 ± 1046.5 | 123008.3 ± 20562.8 | 38340.8 ± 2910.3 | 1.41 ± 0.24 | **4.51** ± 0.34 | 3.26 | 3.45 | 4.83 | 1.3e-07 / 2.6e-07 | 1.3e-07 / 3.5e-07 |
+| VRR_H_F | 175263.1 ± 1963.1 | 80993.3 ± 385.3 | 30327.4 ± 1089.7 | 2.16 ± 0.03 | **5.78** ± 0.22 | 3.99 | 4.44 | 5.60 | 8.1e-08 / 5.1e-07 | 8.4e-08 / 4.0e-07 |
+| VRR_I_D | 144823.5 ± 2082.9 | 52592.0 ± 2007.0 | 22862.8 ± 865.9 | 2.75 ± 0.11 | **6.33** ± 0.26 | 4.56 | 4.69 | 6.49 | 1.1e-07 / 4.0e-07 | 1.5e-07 / 5.1e-07 |
+| VRR_J_P | 88932.8 ± 10805.5 | 31887.5 ± 750.6 | 17780.6 ± 328.3 | 2.79 ± 0.35 | **5.00** ± 0.61 | 3.25 | 3.85 | 5.00 | 1.1e-07 / 3.0e-07 | 1.3e-07 / 3.2e-07 |
+| VRR_K_S | 20818.6 ± 1220.4 | 20999.6 ± 1418.7 | 10418.7 ± 220.2 | 0.99 ± 0.09 | **2.00** ± 0.12 | 1.59 | 1.95 | 2.00 | 2.4e-07 / 2.7e-07 | 2.4e-07 / 2.1e-07 |
+| VRR_P_J | 57189.3 ± 253.2 | 32374.2 ± 874.6 | 21268.7 ± 451.9 | 1.77 ± 0.05 | **2.69** ± 0.06 | 1.88 | 2.11 | 2.50 | 8.5e-08 / 1.2e-07 | 8.6e-08 / 1.5e-07 |
+| VRR_S_K | 20923.7 ± 796.9 | 20029.7 ± 400.3 | 10042.0 ± 269.2 | 1.04 ± 0.04 | **2.08** ± 0.10 | 1.69 | 1.92 | 2.07 | 1.1e-07 / 2.0e-07 | 1.1e-07 / 1.3e-07 |
+| VRR_P_S_SAMECENTER | 339.4 ± 41.1 | 357.6 ± 52.6 | 302.5 ± 15.3 | 0.95 ± 0.18 | **1.12** ± 0.15 | 1.05 | 1.03 | 1.02 | 1.1e-07 / 8.6e-08 | 1.1e-07 / 8.6e-08 |
+| VRR_S_P_SAMECENTER | 358.9 ± 64.8 | 354.3 ± 57.5 | 310.4 ± 9.8 | 1.01 ± 0.25 | **1.16** ± 0.21 | 1.10 | 1.08 | 1.10 | 1.1e-07 / 8.6e-08 | 1.1e-07 / 8.6e-08 |
+| VRR_D_S_SAMECENTER | 615.8 ± 38.4 | 632.9 ± 40.1 | 592.1 ± 23.8 | 0.97 ± 0.09 | **1.04** ± 0.08 | 0.97 | 1.01 | 0.96 | 1.0e-07 / 1.8e-07 | 1.0e-07 / 1.8e-07 |
+| VRR_P_P_SAMECENTER | 832.5 ± 80.4 | 862.1 ± 174.6 | 749.3 ± 58.3 | 0.97 ± 0.22 | **1.11** ± 0.14 | 1.02 | 1.01 | 0.96 | 1.0e-07 / 1.8e-07 | 1.0e-07 / 1.8e-07 |
+| VRR_S_D_SAMECENTER | 668.5 ± 79.1 | 652.4 ± 75.1 | 606.7 ± 38.2 | 1.02 ± 0.17 | **1.10** ± 0.15 | 1.04 | 1.03 | 1.04 | 1.0e-07 / 1.8e-07 | 1.0e-07 / 1.8e-07 |
+| VRR_D_P_SAMECENTER | 1351.9 ± 200.2 | 1188.5 ± 166.0 | 1321.0 ± 45.0 | 1.14 ± 0.23 | **1.02** ± 0.16 | 1.01 | 1.05 | 0.93 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
+| VRR_F_S_SAMECENTER | 1190.6 ± 136.7 | 1171.5 ± 191.9 | 1111.2 ± 101.8 | 1.02 ± 0.20 | **1.07** ± 0.16 | 1.03 | 1.05 | 1.03 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
+| VRR_P_D_SAMECENTER | 1323.0 ± 111.4 | 1163.5 ± 127.2 | 1403.4 ± 76.8 | 1.14 ± 0.16 | **0.94** ± 0.09 | 1.05 | 1.06 | 0.89 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
+| VRR_S_F_SAMECENTER | 1208.0 ± 153.7 | 1199.6 ± 174.9 | 1135.0 ± 115.7 | 1.01 ± 0.19 | **1.06** ± 0.17 | 1.04 | 1.02 | 1.01 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
+| VRR_D_D_SAMECENTER | 1778.0 ± 138.3 | 1916.9 ± 239.5 | 2245.8 ± 84.8 | 0.93 ± 0.14 | **0.79** ± 0.07 | 0.89 | 0.86 | 0.82 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
+| VRR_F_P_SAMECENTER | 1476.0 ± 93.9 | 1535.8 ± 62.6 | 1553.0 ± 99.7 | 0.96 ± 0.07 | **0.95** ± 0.09 | 0.90 | 0.89 | 0.84 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
+| VRR_G_S_SAMECENTER | 1526.6 ± 113.6 | 1315.9 ± 111.0 | 1506.8 ± 116.1 | 1.16 ± 0.13 | **1.01** ± 0.11 | 1.02 | 1.01 | 0.99 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
+| VRR_P_F_SAMECENTER | 1575.5 ± 160.5 | 1729.3 ± 217.6 | 1668.3 ± 272.1 | 0.91 ± 0.15 | **0.94** ± 0.18 | 0.88 | 0.89 | 0.82 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
+| VRR_S_G_SAMECENTER | 1497.8 ± 126.2 | 1157.3 ± 51.8 | 1444.5 ± 92.3 | 1.29 ± 0.12 | **1.04** ± 0.11 | 1.01 | 1.01 | 0.98 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
+| VRR_D_F_SAMECENTER | 4398.7 ± 394.6 | 4255.2 ± 226.7 | 3191.7 ± 133.0 | 1.03 ± 0.11 | **1.38** ± 0.14 | 1.09 | 1.02 | 1.38 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| VRR_F_D_SAMECENTER | 3688.7 ± 154.7 | 3892.8 ± 267.2 | 3260.3 ± 149.5 | 0.95 ± 0.08 | **1.13** ± 0.07 | 1.01 | 0.90 | 1.12 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| VRR_G_P_SAMECENTER | 2922.0 ± 353.2 | 2839.8 ± 297.9 | 2561.1 ± 390.6 | 1.03 ± 0.16 | **1.14** ± 0.22 | 1.00 | 1.02 | 1.19 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| VRR_H_S_SAMECENTER | 1960.5 ± 217.4 | 2055.4 ± 164.5 | 2129.5 ± 266.7 | 0.95 ± 0.13 | **0.92** ± 0.15 | 0.91 | 0.90 | 1.08 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| VRR_P_G_SAMECENTER | 2679.7 ± 94.7 | 2687.9 ± 383.5 | 2309.0 ± 163.1 | 1.00 ± 0.15 | **1.16** ± 0.09 | 1.08 | 1.01 | 1.11 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| VRR_S_H_SAMECENTER | 1893.1 ± 292.2 | 2118.2 ± 191.2 | 2083.9 ± 258.0 | 0.89 ± 0.16 | **0.91** ± 0.18 | 0.89 | 0.89 | 1.03 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| VRR_D_G_SAMECENTER | 10028.5 ± 139.4 | 9872.3 ± 384.9 | 7086.5 ± 231.1 | 1.02 ± 0.04 | **1.42** ± 0.05 | 1.00 | 1.21 | 1.42 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
+| VRR_F_F_SAMECENTER | 11751.2 ± 354.2 | 11080.4 ± 381.4 | 7336.8 ± 330.3 | 1.06 ± 0.05 | **1.60** ± 0.09 | 1.03 | 1.12 | 1.58 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
+| VRR_G_D_SAMECENTER | 9118.1 ± 522.8 | 9521.8 ± 462.7 | 7321.0 ± 682.0 | 0.96 ± 0.07 | **1.25** ± 0.14 | 0.93 | 1.07 | 1.23 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
+| VRR_H_P_SAMECENTER | 6691.6 ± 430.0 | 6914.7 ± 236.0 | 3585.6 ± 104.3 | 0.97 ± 0.07 | **1.87** ± 0.13 | 0.99 | 1.26 | 1.85 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
+| VRR_I_S_SAMECENTER | 2586.7 ± 119.3 | 2638.8 ± 292.8 | 2235.1 ± 234.4 | 0.98 ± 0.12 | **1.16** ± 0.13 | 0.91 | 1.11 | 1.16 | 1.0e-07 / 4.0e-07 | 1.4e-07 / 4.0e-07 |
+| VRR_P_H_SAMECENTER | 7024.0 ± 644.6 | 6098.3 ± 339.9 | 3751.2 ± 185.5 | 1.15 ± 0.12 | **1.87** ± 0.20 | 1.03 | 1.48 | 1.86 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
+| VRR_S_I_SAMECENTER | 2630.6 ± 210.6 | 2825.7 ± 268.2 | 2447.3 ± 247.7 | 0.93 ± 0.12 | **1.07** ± 0.14 | 0.85 | 1.07 | 1.11 | 1.0e-07 / 4.0e-07 | 1.4e-07 / 4.0e-07 |
+| VRR_D_H_SAMECENTER | 15986.9 ± 338.5 | 15861.4 ± 415.0 | 10040.1 ± 531.7 | 1.01 ± 0.03 | **1.59** ± 0.09 | 0.97 | 0.98 | 1.55 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| VRR_F_G_SAMECENTER | 16898.1 ± 816.0 | 16784.4 ± 238.9 | 8242.4 ± 453.8 | 1.01 ± 0.05 | **2.05** ± 0.15 | 0.98 | 1.01 | 2.11 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| VRR_G_F_SAMECENTER | 17128.1 ± 420.9 | 16778.3 ± 1098.4 | 8829.8 ± 442.2 | 1.02 ± 0.07 | **1.94** ± 0.11 | 0.98 | 0.98 | 2.08 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| VRR_H_D_SAMECENTER | 15680.5 ± 427.2 | 15380.4 ± 364.7 | 10299.2 ± 598.9 | 1.02 ± 0.04 | **1.52** ± 0.10 | 1.02 | 0.97 | 1.39 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| VRR_I_P_SAMECENTER | 11528.6 ± 502.8 | 10647.9 ± 812.4 | 8843.5 ± 649.8 | 1.08 ± 0.10 | **1.30** ± 0.11 | 0.98 | 0.97 | 1.29 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| VRR_J_S_SAMECENTER | 5821.2 ± 295.0 | 5930.6 ± 265.5 | 4243.1 ± 158.7 | 0.98 ± 0.07 | **1.37** ± 0.09 | 0.96 | 1.26 | 1.32 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| VRR_P_I_SAMECENTER | 11473.6 ± 235.3 | 12321.0 ± 401.7 | 8539.5 ± 583.4 | 0.93 ± 0.04 | **1.34** ± 0.10 | 0.91 | 0.99 | 1.33 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| VRR_S_J_SAMECENTER | 5823.2 ± 417.1 | 5696.2 ± 149.1 | 4331.8 ± 247.5 | 1.02 ± 0.08 | **1.34** ± 0.12 | 1.05 | 1.38 | 1.34 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| VRR_D_I_SAMECENTER | 23260.2 ± 1059.6 | 23355.6 ± 669.8 | 12892.9 ± 934.2 | 1.00 ± 0.05 | **1.80** ± 0.15 | 1.01 | 1.06 | 1.82 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
+| VRR_F_H_SAMECENTER | 25391.2 ± 1195.9 | 25412.7 ± 470.6 | 13345.7 ± 480.1 | 1.00 ± 0.05 | **1.90** ± 0.11 | 1.01 | 1.03 | 1.85 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
+| VRR_G_G_SAMECENTER | 26126.3 ± 537.7 | 25423.4 ± 922.7 | 14218.0 ± 787.1 | 1.03 ± 0.04 | **1.84** ± 0.11 | 1.01 | 1.09 | 1.73 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
+| VRR_H_F_SAMECENTER | 25697.3 ± 837.7 | 25383.8 ± 661.9 | 14530.6 ± 905.5 | 1.01 ± 0.04 | **1.77** ± 0.12 | 1.00 | 1.08 | 1.87 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
+| VRR_I_D_SAMECENTER | 23881.2 ± 441.1 | 22703.5 ± 491.5 | 11429.9 ± 300.1 | 1.05 ± 0.03 | **2.09** ± 0.07 | 1.02 | 1.09 | 1.98 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
+| VRR_J_P_SAMECENTER | 19826.4 ± 534.7 | 18420.4 ± 515.3 | 12380.0 ± 581.3 | 1.08 ± 0.04 | **1.60** ± 0.09 | 1.07 | 1.16 | 1.57 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
+| VRR_K_S_SAMECENTER | 11784.9 ± 923.3 | 11039.2 ± 952.1 | 6362.5 ± 303.4 | 1.07 ± 0.12 | **1.85** ± 0.17 | 1.49 | 2.00 | 1.94 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
+| VRR_P_J_SAMECENTER | 20476.5 ± 358.1 | 19345.8 ± 827.2 | 12578.1 ± 574.2 | 1.06 ± 0.05 | **1.63** ± 0.08 | 1.05 | 1.18 | 1.64 | 1.8e-07 / 3.3e-07 | 1.8e-07 / 3.3e-07 |
+| VRR_S_K_SAMECENTER | 11667.5 ± 523.1 | 11141.2 ± 621.5 | 6246.9 ± 425.1 | 1.05 ± 0.07 | **1.87** ± 0.15 | 1.48 | 1.94 | 1.95 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
+| HRR_P_P | 818.3 ± 76.1 | 912.3 ± 164.0 | 812.4 ± 37.2 | 0.90 ± 0.18 | **1.01** ± 0.10 | 0.95 | 0.94 | 0.94 | 1.7e-07 / 2.4e-07 | 1.7e-07 / 2.0e-07 |
+| HRR_D_P | 1299.2 ± 133.0 | 1402.6 ± 222.3 | 1430.9 ± 163.8 | 0.93 ± 0.17 | **0.91** ± 0.14 | 1.04 | 1.01 | 0.88 | 1.6e-07 / 2.1e-07 | 8.1e-08 / 2.1e-07 |
+| HRR_P_D | 1232.5 ± 134.2 | 1280.1 ± 141.3 | 1474.7 ± 133.8 | 0.96 ± 0.15 | **0.84** ± 0.12 | 0.98 | 0.94 | 0.85 | 1.7e-07 / 5.8e-07 | 1.4e-07 / 8.8e-07 |
+| HRR_D_D | 3918.8 ± 586.8 | 2791.6 ± 121.9 | 2421.7 ± 98.9 | 1.40 ± 0.22 | **1.62** ± 0.25 | 1.56 | 1.57 | 1.58 | 2.0e-07 / 3.9e-07 | 1.7e-07 / 4.6e-07 |
+| HRR_F_P | 3962.4 ± 237.7 | 2924.2 ± 349.4 | 2220.7 ± 150.6 | 1.36 ± 0.18 | **1.78** ± 0.16 | 1.89 | 1.86 | 1.81 | 1.5e-07 / 4.2e-07 | 1.0e-07 / 4.6e-07 |
+| HRR_P_F | 3947.6 ± 456.6 | 2487.5 ± 100.2 | 2331.2 ± 285.3 | 1.59 ± 0.19 | **1.69** ± 0.29 | 1.84 | 1.98 | 1.84 | 3.3e-07 / 4.7e-07 | 1.7e-07 / 4.8e-07 |
+| HRR_D_F | 10048.5 ± 803.5 | 7256.7 ± 447.5 | 4644.6 ± 99.1 | 1.38 ± 0.14 | **2.16** ± 0.18 | 1.67 | 1.91 | 2.14 | 2.5e-07 / 1.3e-06 | 4.7e-07 / 1.7e-06 |
+| HRR_F_D | 10016.7 ± 670.4 | 7415.1 ± 348.1 | 4413.5 ± 111.1 | 1.35 ± 0.11 | **2.27** ± 0.16 | 1.67 | 1.79 | 2.25 | 2.3e-07 / 7.4e-07 | 3.1e-07 / 7.4e-07 |
+| HRR_G_P | 8496.1 ± 923.4 | 5996.0 ± 259.0 | 3471.8 ± 114.8 | 1.42 ± 0.17 | **2.45** ± 0.28 | 1.85 | 2.00 | 2.35 | 1.9e-07 / 3.5e-07 | 2.5e-07 / 4.0e-07 |
+| HRR_P_G | 8387.9 ± 816.5 | 5689.4 ± 311.8 | 3596.0 ± 110.6 | 1.47 ± 0.16 | **2.33** ± 0.24 | 2.00 | 2.03 | 2.26 | 3.4e-07 / 6.3e-07 | 3.4e-07 / 6.3e-07 |
+| HRR_D_G | 18673.3 ± 1726.7 | 13222.7 ± 759.5 | 7507.1 ± 165.3 | 1.41 ± 0.15 | **2.49** ± 0.24 | 1.72 | 1.59 | 2.41 | 3.0e-07 / 2.5e-06 | 2.2e-07 / 1.4e-06 |
+| HRR_F_F | 18979.8 ± 1303.8 | 15385.8 ± 768.3 | 11357.8 ± 397.6 | 1.23 ± 0.10 | **1.67** ± 0.13 | 1.40 | 1.43 | 1.66 | 1.6e-07 / 5.9e-07 | 1.0e-07 / 5.9e-07 |
+| HRR_G_D | 18699.5 ± 778.1 | 13348.2 ± 800.0 | 7714.4 ± 124.5 | 1.40 ± 0.10 | **2.42** ± 0.11 | 1.76 | 1.80 | 2.38 | 2.2e-07 / 4.8e-07 | 1.5e-07 / 4.8e-07 |
+| HRR_H_P | 14198.2 ± 554.0 | 12043.8 ± 825.9 | 5963.8 ± 112.5 | 1.18 ± 0.09 | **2.38** ± 0.10 | 1.63 | 1.85 | 2.33 | 1.4e-07 / 6.3e-07 | 1.4e-07 / 4.6e-07 |
+| HRR_P_H | 13476.1 ± 995.5 | 11099.1 ± 167.3 | 5776.7 ± 86.0 | 1.21 ± 0.09 | **2.33** ± 0.18 | 1.66 | 1.83 | 2.29 | 2.4e-07 / 8.6e-07 | 1.7e-07 / 7.6e-07 |
+| HRR_D_H | 32185.0 ± 2991.6 | 25392.9 ± 1610.5 | 13848.4 ± 669.7 | 1.27 ± 0.14 | **2.32** ± 0.24 | 1.52 | 1.62 | 2.39 | 2.9e-07 / 1.2e-06 | 2.9e-07 / 1.2e-06 |
+| HRR_F_G | 38208.2 ± 4781.2 | 28358.0 ± 1987.2 | 15011.9 ± 379.9 | 1.35 ± 0.19 | **2.55** ± 0.32 | 1.75 | 1.73 | 2.47 | 2.6e-07 / 3.2e-06 | 1.8e-07 / 3.2e-06 |
+| HRR_G_F | 34251.3 ± 1646.3 | 28210.6 ± 2119.0 | 16457.7 ± 1014.1 | 1.21 ± 0.11 | **2.08** ± 0.16 | 1.73 | 1.56 | 2.09 | 1.8e-07 / 6.1e-07 | 8.0e-08 / 4.8e-07 |
+| HRR_H_D | 29086.0 ± 1196.6 | 23895.9 ± 969.9 | 13688.8 ± 273.2 | 1.22 ± 0.07 | **2.12** ± 0.10 | 1.44 | 1.58 | 2.13 | 1.7e-07 / 8.3e-07 | 1.7e-07 / 5.8e-07 |
+| HRR_I_P | 23476.9 ± 2286.9 | 19210.1 ± 782.5 | 9207.9 ± 279.6 | 1.22 ± 0.13 | **2.55** ± 0.26 | 1.70 | 1.84 | 2.57 | 1.3e-07 / 4.7e-07 | 1.3e-07 / 4.7e-07 |
+| HRR_P_I | 24370.3 ± 2737.9 | 19923.1 ± 1009.4 | 9589.0 ± 407.5 | 1.22 ± 0.15 | **2.54** ± 0.31 | 1.64 | 1.83 | 2.55 | 3.0e-07 / 4.2e-07 | 3.0e-07 / 4.2e-07 |
+| HRR_D_I | 47691.2 ± 3328.2 | 36062.4 ± 3603.4 | 19456.8 ± 414.2 | 1.32 ± 0.16 | **2.45** ± 0.18 | 1.72 | 1.66 | 2.47 | 1.4e-07 / 8.0e-07 | 1.6e-07 / 6.3e-07 |
+| HRR_F_H | 53346.3 ± 4823.6 | 43712.7 ± 850.0 | 18155.2 ± 958.8 | 1.22 ± 0.11 | **2.94** ± 0.31 | 1.64 | 1.59 | 2.95 | 1.4e-07 / 2.8e-06 | 1.6e-07 / 1.6e-06 |
+| HRR_G_G | 56943.2 ± 2740.6 | 42334.3 ± 1983.2 | 19478.7 ± 457.7 | 1.35 ± 0.09 | **2.92** ± 0.16 | 1.72 | 1.61 | 2.81 | 1.6e-07 / 3.8e-07 | 1.6e-07 / 6.2e-07 |
+| HRR_H_F | 51066.4 ± 3897.7 | 41413.9 ± 1778.5 | 17392.6 ± 398.0 | 1.23 ± 0.11 | **2.94** ± 0.23 | 1.63 | 1.58 | 2.95 | 2.1e-07 / 5.1e-07 | 2.1e-07 / 8.0e-07 |
+| HRR_I_D | 44211.9 ± 1449.7 | 35694.4 ± 1256.3 | 18648.5 ± 430.0 | 1.24 ± 0.06 | **2.37** ± 0.10 | 1.69 | 1.64 | 2.25 | 2.2e-07 / 6.3e-07 | 2.2e-07 / 7.0e-07 |
+| HRR_J_P | 35807.2 ± 761.7 | 29239.1 ± 2101.0 | 16997.9 ± 193.4 | 1.22 ± 0.09 | **2.11** ± 0.05 | 1.56 | 1.67 | 2.01 | 2.6e-07 / 9.5e-07 | 2.6e-07 / 6.2e-07 |
+| HRR_P_J | 34976.1 ± 3013.5 | 29268.8 ± 2082.1 | 16949.6 ± 569.1 | 1.19 ± 0.13 | **2.06** ± 0.19 | 1.49 | 1.63 | 2.06 | 1.4e-07 / 4.3e-07 | 1.4e-07 / 2.4e-07 |
+| HRR_P_P_SAMECENTER | 696.5 ± 108.2 | 669.0 ± 57.0 | 671.2 ± 3.9 | 1.04 ± 0.18 | **1.04** ± 0.16 | 1.04 | 1.03 | 1.02 | 1.0e-07 / 1.8e-07 | 1.0e-07 / 1.8e-07 |
+| HRR_D_P_SAMECENTER | 1299.7 ± 114.5 | 1302.9 ± 169.2 | 861.0 ± 61.4 | 1.00 ± 0.16 | **1.51** ± 0.17 | 1.05 | 1.06 | 1.48 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
+| HRR_P_D_SAMECENTER | 1315.4 ± 153.7 | 1325.6 ± 89.7 | 909.6 ± 46.0 | 0.99 ± 0.13 | **1.45** ± 0.18 | 1.05 | 1.05 | 1.49 | 1.3e-07 / 1.5e-07 | 1.3e-07 / 1.5e-07 |
+| HRR_D_D_SAMECENTER | 1641.8 ± 68.1 | 1636.4 ± 95.9 | 1694.2 ± 84.9 | 1.00 ± 0.07 | **0.97** ± 0.06 | 0.99 | 0.96 | 0.95 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
+| HRR_F_P_SAMECENTER | 1712.7 ± 113.9 | 1635.6 ± 80.3 | 1747.0 ± 95.0 | 1.05 ± 0.09 | **0.98** ± 0.08 | 1.04 | 1.04 | 0.98 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
+| HRR_P_F_SAMECENTER | 1653.3 ± 83.0 | 1600.2 ± 110.1 | 1697.1 ± 76.2 | 1.03 ± 0.09 | **0.97** ± 0.07 | 0.99 | 0.99 | 0.95 | 1.5e-07 / 2.4e-07 | 1.5e-07 / 2.4e-07 |
+| HRR_D_F_SAMECENTER | 2312.5 ± 426.8 | 2354.4 ± 164.3 | 2156.6 ± 73.0 | 0.98 ± 0.19 | **1.07** ± 0.20 | 0.94 | 0.87 | 1.04 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| HRR_F_D_SAMECENTER | 2236.8 ± 196.9 | 2426.6 ± 158.6 | 2154.7 ± 121.2 | 0.92 ± 0.10 | **1.04** ± 0.11 | 0.90 | 0.88 | 1.01 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| HRR_G_P_SAMECENTER | 2271.9 ± 345.9 | 2321.2 ± 320.0 | 2073.6 ± 123.1 | 0.98 ± 0.20 | **1.10** ± 0.18 | 0.98 | 0.97 | 1.13 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| HRR_P_G_SAMECENTER | 2128.8 ± 139.1 | 2313.8 ± 136.2 | 2111.3 ± 93.3 | 0.92 ± 0.08 | **1.01** ± 0.08 | 0.91 | 0.88 | 1.03 | 1.0e-07 / 1.6e-07 | 1.0e-07 / 1.6e-07 |
+| HRR_D_G_SAMECENTER | 3712.1 ± 347.9 | 4494.3 ± 220.9 | 3288.8 ± 163.2 | 0.83 ± 0.09 | **1.13** ± 0.12 | 1.01 | 1.18 | 1.11 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
+| HRR_F_F_SAMECENTER | 3772.6 ± 184.9 | 4644.0 ± 69.3 | 3235.0 ± 35.4 | 0.81 ± 0.04 | **1.17** ± 0.06 | 0.96 | 1.16 | 1.13 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
+| HRR_G_D_SAMECENTER | 3545.3 ± 188.2 | 3676.8 ± 170.6 | 3142.1 ± 79.8 | 0.96 ± 0.07 | **1.13** ± 0.07 | 0.98 | 1.13 | 1.09 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
+| HRR_H_P_SAMECENTER | 3535.5 ± 162.5 | 4254.8 ± 179.9 | 2882.3 ± 66.6 | 0.83 ± 0.05 | **1.23** ± 0.06 | 1.03 | 1.17 | 1.21 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
+| HRR_P_H_SAMECENTER | 3693.7 ± 245.9 | 3442.2 ± 236.9 | 2891.9 ± 147.8 | 1.07 ± 0.10 | **1.28** ± 0.11 | 1.03 | 1.27 | 1.24 | 1.0e-07 / 4.0e-07 | 8.3e-08 / 4.0e-07 |
+| HRR_D_H_SAMECENTER | 6090.0 ± 836.6 | 6421.7 ± 679.9 | 4945.1 ± 218.2 | 0.95 ± 0.16 | **1.23** ± 0.18 | 0.95 | 1.22 | 1.23 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| HRR_F_G_SAMECENTER | 6354.6 ± 627.3 | 6574.3 ± 494.8 | 5049.7 ± 96.5 | 0.97 ± 0.12 | **1.26** ± 0.13 | 0.96 | 1.20 | 1.23 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| HRR_G_F_SAMECENTER | 6807.0 ± 90.4 | 6851.5 ± 233.1 | 5083.5 ± 83.2 | 0.99 ± 0.04 | **1.34** ± 0.03 | 0.95 | 1.24 | 1.30 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| HRR_H_D_SAMECENTER | 5883.9 ± 734.0 | 6194.0 ± 562.6 | 4835.3 ± 122.6 | 0.95 ± 0.15 | **1.22** ± 0.15 | 0.96 | 1.17 | 1.20 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| HRR_I_P_SAMECENTER | 5945.5 ± 311.7 | 6181.6 ± 524.3 | 4558.0 ± 109.9 | 0.96 ± 0.10 | **1.30** ± 0.08 | 1.02 | 1.15 | 1.24 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| HRR_P_I_SAMECENTER | 6149.4 ± 448.5 | 6033.7 ± 354.7 | 4561.7 ± 116.0 | 1.02 ± 0.10 | **1.35** ± 0.10 | 1.07 | 1.23 | 1.31 | 9.2e-08 / 2.7e-07 | 1.2e-07 / 2.7e-07 |
+| HRR_D_I_SAMECENTER | 12580.9 ± 1335.8 | 13015.9 ± 1501.2 | 6699.1 ± 120.7 | 0.97 ± 0.15 | **1.88** ± 0.20 | 1.42 | 1.83 | 1.74 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
+| HRR_F_H_SAMECENTER | 12734.0 ± 1300.1 | 13482.5 ± 473.2 | 6949.4 ± 161.8 | 0.94 ± 0.10 | **1.83** ± 0.19 | 1.26 | 1.72 | 1.77 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
+| HRR_G_G_SAMECENTER | 12621.8 ± 1216.7 | 12966.9 ± 1059.1 | 7608.9 ± 360.2 | 0.97 ± 0.12 | **1.66** ± 0.18 | 1.41 | 1.80 | 1.69 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
+| HRR_H_F_SAMECENTER | 12765.0 ± 345.9 | 13285.9 ± 239.3 | 6955.2 ± 194.6 | 0.96 ± 0.03 | **1.84** ± 0.07 | 1.31 | 1.72 | 1.70 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
+| HRR_I_D_SAMECENTER | 12861.5 ± 899.1 | 13084.5 ± 914.1 | 6754.5 ± 137.2 | 0.98 ± 0.10 | **1.90** ± 0.14 | 1.46 | 1.91 | 1.86 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
+| HRR_J_P_SAMECENTER | 12242.9 ± 457.1 | 11568.3 ± 1144.1 | 6794.5 ± 279.0 | 1.06 ± 0.11 | **1.80** ± 0.10 | 1.47 | 1.78 | 1.85 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
+| HRR_P_J_SAMECENTER | 12223.7 ± 685.8 | 10924.9 ± 974.8 | 6503.4 ± 315.7 | 1.12 ± 0.12 | **1.88** ± 0.14 | 1.38 | 1.90 | 1.81 | 1.8e-07 / 3.3e-07 | 2.0e-07 / 3.8e-07 |
 
 ## Appendix A. Prompts and console output
 
-Every prompt of the round 2 session and all text I printed to the console, in order. Tool calls and their output (shell commands, compiler and benchmark output, file edits) are not included; the raw session log has them. Each message is preceded by its time stamp. Notes:
+Every prompt of the round 2 session and all text I printed to the console, in order. Tool calls and their output (shell commands, compiler and benchmark output, file edits) are not included; the raw session log has them. Notes:
 
 * The session began with the `/effort` command (effort level set to xhigh), which is not a prompt.
 * Between prompts 2 and 3 the session's context filled up and was continued from an automatic summary. The summary is not reproduced; the messages before and after it are.
-* Prompts 1 and 2 and the replies to them are taken from the session log. The log turned out not to record every message: several of my replies to prompt 3 were missing from it, so those are copied from the conversation itself, up to the point where this report was committed, and a few short progress messages may also be missing for prompts 1 and 2. The final reply to prompt 3 (which reports the commit) came after the commit and is not included. The replies to prompt 3 are numbered instead of time-stamped.
+* Replies to prompts 1 and 2 are taken from the session log and carry its time stamps. The log turned out not to record every message: about half of the short progress messages of prompts 3, 6, 7 and 8 were missing from it, so those replies are copied from the conversation itself and numbered instead of time-stamped (prompts 4 and 5 likewise); a few short progress messages may also be missing for prompts 1 and 2.
+* The report was first committed during prompt 3 and revised during prompts 6 (S|S left out, section 5.10 added) and 7 (all timings repeated with 5 runs), and committed and pushed in prompt 8. This appendix runs up to that commit; the final reply to prompt 8 came after it and is not included.
 
 ### Prompt 1 (2026-12-01 03:30:50 UTC)
 
@@ -2783,3 +2879,315 @@ Next I'm computing how close the largest kernels run to the machine's arithmetic
 **[28]** Before filling in the template, I'm checking a few claims in it against the data.
 
 **[29]** The session log is still missing some of this turn's messages, so I'm writing this turn's console output into the appendix from the conversation itself. Then I'll build the final report and commit.
+
+**[30]** Everything checks out, so I'm committing to the experimental branch:
+
+**[31]** Committed as `6e52920` on the experimental branch, not pushed. The working tree is clean and `snk_integral_codegen` is untouched. Last, I'm updating my notes for future sessions.
+
+**[32]** I committed round 2 to `experimental/codegen-optimizations` as `6e52920`, with the message noting it's round 2 of agentic optimizations. It isn't pushed, and `snk_integral_codegen` is untouched. The report is `bench/ROUND2_REPORT.md`.
+
+**Are the kernels optimal?** Not in a provable sense, and not every single kernel. But I believe further hardware-agnostic changes to the generator would gain little:
+- **Arithmetic:** the large different-center kernels now do 2.6–4.6× fewer operations than your original and run at 40–50% of the CPU's arithmetic peak (2 FMAs per cycle). Most of the remaining time is loading inputs and storing hundreds of outputs per grid point.
+- **Same-center kernels at 1–2 primitives:** they take as long as your original, because writing their outputs is the bottleneck. Only a change to the kernel interface would help there.
+- **What's left:** per-machine tuning by measurement (5–8% on average, up to ~1.5× for individual kernels), or interface changes such as padded output strides, or contracting the integrals or computing the Boys values inside the kernel.
+
+**One more change before committing.** Checking the data for remaining slow kernels showed a pattern: the register-pressure statement order only helps when the original order would keep more than about 32 values live at once. Below that it's neutral to 1.5× slower. So the generator now uses it only above that size, with a new option `greedy_min_live=32`.
+- This was re-verified fully: all 630 regression checks pass with both compilers, and all 146 kernels compile without warnings under `-Wall -Werror`.
+- A full new 128k-point run (3 repeats) was done, and the kernels timed are byte-identical to what the committed generator produces.
+- **Effect:** overall averages are within −1% to +3% of the previous rule. It fixes the clang VRR P|P and S|D slowdowns (now 1.23× and up to 1.08× faster than your original).
+- **New weak spots:** a few same-center kernels are slower than your original, 0.76–0.90×. Only 1 (GCC) and 2 (clang) of them have LA ≥ LB. For these unrolled same-center bodies, no simple rule picks the faster order every time.
+
+**Final results** (geometric-mean speedup over your original, across double/float and 1, 2 or 10 primitives):
+
+| kernels | GCC | clang |
+|---|---|---|
+| all 146 | 1.45–1.81× (round 1: 1.11–1.23×) | 1.53–1.83× |
+| the 82 with LA ≥ LB | 1.50–1.85× | 1.58–1.88× |
+| different-center VRR | 2.29–2.44× | — |
+
+At LA+LB = 8, different-center VRR is 4.2–4.6× faster with GCC. No kernel is more than 10× less accurate than your original.
+
+**The report covers:**
+- a summary and the "is it optimal" assessment;
+- every change, with the reasons and measurements behind it;
+- methodology, then all group tables for both compilers, broken down by LA+LB and by which change contributed;
+- precision of the timings, slow kernels and accuracy;
+- the hardware-specific feasibility study;
+- per-kernel tables for all 146 kernels: mean ± sd times for your original, round 1 and round 2, speedups, and errors, for each compiler, precision and nprim;
+- Appendix A: your three prompts and my console output, without tool calls or their output.
+
+Appendix gaps:
+- **Messages not in the session log:** the log doesn't record every message I print. I filled this turn's missing ones from the conversation; a few short progress messages from the earlier two prompts may still be missing.
+- **This reply:** it isn't in the appendix, since it came after the commit.
+
+`bench/README.md` and the root `README.md` are updated too. The raw data is in `bench/results/zen5/`, and the previous rule's run is kept in `previous_rule/` for comparison.
+
+I can also publish the report as a shareable web page if that's useful.
+
+### Prompt 4 (2026-12-01 18:10:50 UTC)
+
+> Thank you. Please push the changes to GitHub.
+
+#### Console output for prompt 4
+
+**[1]** The branch is one commit ahead of GitHub and hasn't diverged, so this is a plain fast-forward push:
+
+**[2]** Round 2 is now on GitHub: I pushed commit `6e52920` to the `experimental/codegen-optimizations` branch. It added the one new commit on top of round 1, and the local branch now matches GitHub.
+
+`main` is unchanged, and so is your local `snk_integral_codegen` folder. The report is at `bench/ROUND2_REPORT.md` on that branch.
+
+### Prompt 5 (2026-12-01 18:16:27 UTC)
+
+> Thank you. I see (S|S) kernels in the results. I do not think the (S|S) kernel would actually do anything other than transfer data since there is no recurrence, correct?
+
+#### Console output for prompt 5
+
+**[1]** Let me check what the generated S|S kernels actually contain.
+
+**[2]** You're right that there's no recurrence. The S|S kernel does more than a plain copy in one case, though: with several primitives it sums them.
+
+Here is what both your original and round 2 generate for VRR S|S:
+
+```cpp
+integral_0[g]  = scaled_boys_0[g];   // first primitive
+integral_0[g] += scaled_boys_0[g];   // each further primitive
+```
+
+So the result is the order-0 scaled Boys value summed over the primitive pairs:
+- With nprim = 1 it is a straight copy of 128 values.
+- With nprim > 1 it adds nprim − 1 values per grid point. That sum is the contraction, the only work the kernel does.
+- It never uses `p`, P−G, P−A or AB. That's why your original warns about unused variables for S|S.
+
+The same-center and different-center versions do exactly the same thing. There is no HRR S|S kernel: the generator skips HRR when LA or LB is 0, so only the two VRR S|S kernels are in the results.
+
+**What this means for the results:**
+- **No algorithmic change:** none of round 2's changes apply to S|S. Its output is too small to be tiled, so round 2 runs the same loop as your original.
+- **A null test:** the measured speedups are 0.97–1.29×, and every one is within about 1.5 standard deviations of 1.0. That reflects code placement and noise, not an improvement. This is a useful check that the timing setup doesn't invent speedups where nothing changed.
+- **Effect on averages:** they are 2 of the 146 kernels, so they barely move the group averages.
+
+I can leave S|S out of the averages, or label it as a control in the report, if you prefer.
+
+### Prompt 6 (2026-12-01 18:20:10 UTC)
+
+> Yes, please remove (S|S) from the report. I also wonder if the tests themselves do not take enough time to average out the timing fluctuations. Could we perhaps test a few kernels with more grid points? Especially those showing higher standard deviations?
+
+#### Console output for prompt 6
+
+**[1]** I'll do both. First I'm looking at which kernels have the largest standard deviations, and at how the harness varies the code/data layout between repeats. A longer run reduces clock noise but can't remove a layout effect, so the test needs to separate the two.
+
+**[2]** Each repeat is relinked with different padding and different heap/stack offsets, so the standard deviation mixes two things: run-to-run noise, which more grid points would average out, and layout effects, which they would not. I'll check which applies. First, the kernels with the largest spreads:
+
+**[3]** Two patterns stand out:
+- **Large kernels** (timings of 2–700 ms) where two repeats agree and the third is 1.5–3× slower, e.g. VRR G|F double nprim=10: 35.8, 34.9, 93.5 ms. That points to code/data layout, which longer runs wouldn't fix.
+- **Small kernels** whose whole 128,000-point timing is only 0.05–1 ms, with 20–30% spread, e.g. VRR S|G same-center float nprim=1: 61, 86, 56 µs. There, too-short timings are a plausible cause.
+
+To separate the two, I'll add a "fixed layout" option to `sweep.py`, then time about 20 of these kernels at 1,280,000 points (10× more) in two ways: 5 repeats with varied layouts, and 5 repeats of one unchanged binary.
+
+**[4]** I'll run the fixed-layout repeats on the unchanged binary itself rather than a fresh copy, because copying the file moves it to new physical memory pages, which was one of the layout effects found earlier. First, an estimate of the run time:
+
+**[5]** About 26 minutes per long run for both compilers, so roughly an hour in total. Adding the option to `sweep.py`:
+
+**[6]** Now the build for the selected kernels, followed by the four timing runs back to back on the otherwise idle machine. After each run its results are moved aside so the main sweep's files aren't overwritten.
+
+**[7]** While that runs (about an hour), I'm taking S|S out of the report. The raw timing files keep it; it's left out of every table, average and count. Recomputing all the numbers quoted in the text without it:
+
+**[8]** Without S|S there are 144 kernels (80 of them with LA ≥ LB). The averages move by at most 0.05 (different-center VRR), and nothing else in the conclusions changes. Next I'm finding every place the text quotes these numbers.
+
+**[9]** Next, `summarize.py` gets an `--exclude` option that leaves out S|S by default, and the summary files are regenerated:
+
+**[10]** One claim in the precision paragraph is wrong: it says each timing lasts 1 ms to 0.6 s, but the smallest kernels' 128,000-point timings take only 30–100 µs. I'll rewrite that paragraph once the longer runs answer the question. Waiting for them now:
+
+**[11]** While the last runs finish, I'm writing the analysis for them. For each condition it compares how much the repeats vary, separately for short and long timings, and checks whether the speedups change with 10× more points.
+
+**[12]** I started a second wait loop by mistake; stopping it.
+
+**[13]** The remaining wait (`bcz634rbt`) will tell me when the timing runs are done. Until then I'm making the report's methodology text accurate about how long the timings actually are:
+
+**[14]** The 128,000-point timings range from 20 µs to 0.5 s: about a third are under 1 ms and 5–6% under 0.1 ms. So the "too short" concern is plausible for the small kernels. Waiting for the runs to finish.
+
+**[15]** About 40 minutes of timing are left: clang at 1.28M points, then the two fixed-layout runs.
+
+**[16]** The GCC run at 1.28M points has finished, so I'm looking at it while clang continues:
+
+**[17]** An early result already answers part of the question:
+- **Large kernels:** the slow repeats are tied to the layout. VRR G|F double nprim=10 has the same two slow repeats (layouts 1 and 4) at both 128,000 and 1,280,000 points: 34.9, **41.7**, 35.1, 34.6, **40.1** ms vs 35.6, **43.5**, 35.6, 34.6, **40.8** ms per 128,000 points. Timing 10× longer doesn't remove them.
+- **Small kernels:** 10× more *distinct* points changes what is measured. Their inputs (e.g. 4 MB for VRR S|G same-center float) no longer fit in the L3 cache at 1.28M points and stream from main memory, so they get 2–3× slower per point and vary more.
+
+A fairer longer test for small kernels repeats the timed pass several times over the same 128,000 points. That gives a longer timing with the same inputs and cache behaviour. I'm checking how to add that to the harness:
+
+**[18]** The harness gets a `--passes` option. I'll apply it only after the current runs finish, because each `sweep.py` call in the running script reads the file fresh and would rebuild the timing binaries in the middle of the comparison. Preparing the patch now:
+
+**[19]** The 128,000-point fixed-layout runs have finished; the last run (1.28M points, fixed layout) takes about 25 minutes. Comparing fixed and varied layouts at 128,000 points meanwhile:
+
+**[20]** Fixing the layout cuts the spread of the long timings sharply: median from 2.8% to 1.2% (GCC) and from 4.1% to 2.6% (clang), and the >20% outliers disappear. The short timings keep 3–7% of run-to-run noise even with a fixed binary. In some cases this is bimodal.
+
+For example, clang VRR I|S same-center float nprim=1 runs at either about 165 µs or about 250–280 µs per 128,000 points, for your original as well as round 2. So its "significant 0.76× slowdown" in the main run is likely an artifact of which mode the 3 repeats landed in. Something that changes per process, such as where the input arrays land in physical memory or whether they get huge pages, would explain it. Checking the huge-page setting:
+
+**[21]** The kernel doesn't request huge pages, so they're off for these runs. The remaining per-process variability is most likely where the input and output arrays land in physical memory, which no timing length can average out within one run.
+
+Once the last run finishes, one more test settles the question for the small kernels. Their timings will be repeated 10 passes over the same 128,000 points: 10× longer, with the same inputs and cache behaviour. Waiting for the 1.28M fixed-layout run:
+
+**[22]** All four runs are done. Now the passes patch, a rebuild of the small kernels, and the 10-pass runs (varied and fixed layout, 5 repeats each):
+
+**[23]** While those run (the small kernels take only a few minutes), here is the full analysis of the four longer-timing runs:
+
+**[24]** Both compilers show the same picture. For the clang VRR I|S same-center float nprim=1 "slowdown" (0.76× in the main run), the speedup is 0.85 in a 5-repeat rerun and 1.08 at 1.28M points. Its run-to-run spread is about 24% even with a fixed binary, so that case is noise. The other significant slowdowns reproduce. Waiting for the 10-pass runs of the small kernels:
+
+**[25]** With the same inputs, 10 timed passes instead of 1 make no difference under varied layouts. The median spread moves from 6.3% to 6.0% (GCC) and from 6.4% to 6.2% (clang). It drops (to 3.0% and 3.6%) only when the binary and layout are fixed. The speedups are unchanged (ratio 1.00 / 1.01). So the timings are long enough: the spread comes from differences between runs (code/data placement, sometimes bimodal), and more independent repeats are what reduce it, not longer timings.
+
+Now writing this up. First, the raw data of these tests goes into the repo:
+
+**[26]** Now the report's new section on the longer-timing tests, with its tables generated from these files:
+
+**[27]** Now the text of the new section, plus fixes to the precision paragraph and the summary:
+
+**[28]** Before rebuilding, checking two numbers the new text quotes: the timing range of the small kernels, and the rerun result for clang VRR I|S same-center.
+
+**[29]** Next, the appendix. It ended at the round 2 commit, so I'm extending it with your later prompts (push, S|S, and this one) and my replies, including the commit report that was left out before. Checking what the session log has recorded since then:
+
+**[30]** The log has the final replies to your last three prompts, but it is missing about half of the progress messages from this turn and from the round 2 commit turn. I'll take what the log has and fill the gaps from the conversation:
+
+**[31]** The appendix now covers all six prompts. Next, `bench/README.md`: fixing the same precision claim, adding a summary of the longer-timing test, and documenting the new options.
+
+**[32]** Rebuilding the report with the new section and the extended appendix, then checking the result:
+
+**[33]** S|S no longer appears in any table; it is only mentioned where the report explains why it's excluded. Proofreading the new section:
+
+**[34]** A few small fixes to that text: the outlier wording should match the README, I'm adding a pointer from the slowdown table to the rerun, and "most" overstates the layout share for clang.
+
+**[35]** Both scripts are fine. Last, updating my notes for future sessions with what these tests showed:
+
+**[36]** I removed S|S from the report and ran the longer-timing tests. The tests show the timings are already long enough: the large standard deviations come from where code and data land in memory in each run, not from runs being too short. The changes are in the working tree; nothing is committed or pushed yet.
+
+**S|S removed.** The report now covers 144 kernels: S|S is left out of every table, average and count, with a note explaining why. The raw data files still contain it. The numbers barely move: all kernels 1.46–1.82× with GCC and 1.54–1.84× with clang, different-center VRR 2.34–2.48×. `bench/README.md` and the summary files match, and `summarize.py` now leaves S|S out by default.
+
+**The timing test.** I re-timed 24 kernels (the noisiest ones, the "significantly slower" ones, and HRR G|G as a stable reference). Each had 5 repeats, for your original, round 1 and round 2, with both compilers. I compared:
+- 128,000 vs 1,280,000 grid points per timing;
+- a new code/data layout for every repeat vs the same binary every time (new `sweep.py --fixed-layout` option);
+- for the 10 smallest kernels, 1 vs 10 timed passes over the same 128,000 points (new `--passes` option), i.e. 10× longer with the same inputs.
+
+**What it showed:**
+- **Timings of 1 ms or more:** with a fixed binary, repeats differ by only 1.2% (GCC) / 2.6% (clang), and 10× more points barely changes that (0.9% / 1.9%).
+- **Where the large deviations come from:** the code/data layout of each run, so 10× more points doesn't remove them. For example, VRR G|F double nprim=10 has the same two slow layouts at both sizes:
+
+  | | 5 layouts, ms per 128,000 points |
+  |---|---|
+  | 128,000 points | 34.9, **41.7**, 35.1, 34.6, **40.1** |
+  | 1,280,000 points | 35.6, **43.5**, 35.6, 34.6, **40.8** |
+
+- **More grid points change what is measured.** At 1.28M points the inputs no longer fit in the L3 cache and come from main memory, which doesn't happen in Q-Chem. This lowers round 2's speedups by 6% on average and makes short timings noisier.
+- **Short timings:** 10 passes over the same points don't reduce the spread either (about 6% with varied layouts), and the speedups don't change (ratio 1.00–1.01). A few small kernels are bimodal from one run to the next even with the same binary.
+
+**One correction.** Seven of the eight "significantly slower" kernels reproduced in a 5-repeat rerun. The eighth, clang VRR I|S same-center float nprim=1 (0.76×), is one of these bimodal cases: 0.85 ± 0.26 on rerun and 1.08 at 1.28M points. So it is not a real slowdown, and the report now says so.
+
+Tighter error bars would need more repeats, each with a new layout, not longer timings. A full rerun with 5 repeats instead of 3 would take about 40 minutes of machine time if you want it.
+
+The details are in the new section 5.10 of `bench/ROUND2_REPORT.md`, and its raw data in `bench/results/zen5/longtest/`. I also extended the report's appendix with your later prompts and my replies. Do you want me to commit and push these changes?
+
+### Prompt 7 (2026-12-01 19:39:44 UTC)
+
+> Thank you. Let us repeat the timings with 5 runs for tighter error bars.
+
+#### Console output for prompt 7
+
+**[1]** I'll rerun the full sweep (all 146 kernels, all 6 variants, both compilers) with 5 repeats, each with its own layout, then regenerate every table and number in the report and READMEs from it. First, checking that the machine is idle and nothing in the work directory would be overwritten:
+
+**[2]** The machine is idle and nothing would be overwritten. Starting the build and then the 5-repeat timing run, about 20–25 minutes of timing:
+
+**[3]** While the timing runs, I'll make the report generator compute every number it quotes from the data, rather than having them typed into the text. Then the new run updates the whole report and README consistently. First, finding all hard-coded numbers in the text:
+
+**[4]** Most of the quoted numbers depend on the main run. I'm moving them into a shared module that computes them from the data, used for both the report and the README:
+
+**[5]** The computed values reproduce every number currently in the text, which confirms the module is right. One correction already shows up: the S|S speedups lie within 1.8 standard deviations of 1.0, not 1.5 as I wrote earlier. Now replacing the hard-coded numbers in the templates with these values:
+
+**[6]** Now the same for the README's results section:
+
+**[7]** Testing both builds on the current data, so any template problem shows up before the new run lands:
+
+**[8]** As expected, the appendix needs to handle your new (7th) prompt. Checking what the log has for the end of prompt 6:
+
+**[9]** The appendix now covers all seven prompts. Waiting for the 5-repeat timing run:
+
+**[10]** GCC is done (about 9 minutes); clang takes about as long. A first look at the GCC results meanwhile:
+
+**[11]** With 5 repeats the GCC group averages are within ±0.03 of the 3-repeat run. The median spread is now 3.0% (was 2.4%), because 5 layouts capture more of the layout variation that 3 underestimated.
+
+The list of significant slowdowns changed somewhat:
+- **Dropped out:** VRR F|F same-center.
+- **New:** VRR G|F same-center double nprim=2 (0.90) and VRR D|P same-center float nprim=10 (0.76 ± 0.05).
+
+D|P had been 0.80 before, just short of the significance cutoff. I'll look at that one more closely once clang finishes.
+
+**[12]** Both compilers are done. Archiving the 5-repeat results as the main data and keeping the 3-repeat run alongside for comparison:
+
+**[13]** The averages hardly change, which is good. Two things need a closer look before I write them up:
+- **New slowdowns:** two small same-center kernels at float nprim=10 are now significant: VRR D|P with GCC (0.76×) and VRR D|D with clang (0.79×).
+- **S|S:** with 5 repeats one S|S case is 3 standard deviations from 1.0, so code placement alone can produce a measurable ~6% difference even with identical arithmetic.
+
+Checking both:
+
+**[14]** Each new slowdown has an identifiable cause in the variant data:
+- **GCC VRR D|P (and P|D) same-center float nprim=10:** already 0.76× with only round 2's operation-count changes (`ng_alg`), and 0.84× in round 1. The cause is the loop structure the generator has used since round 1 for these small unrolled bodies, not the recurrences or the statement order. Clang doesn't show it (1.02×).
+- **GCC VRR G|F same-center double nprim=2:** 0.97× with the original order, 0.90× with the register-pressure order. With clang the same order makes it 1.13× faster.
+- **Clang VRR D|D same-center float nprim=10:** 0.86× untiled vs 0.79× tiled, so tiling costs a little here.
+- **S|S:** GCC same-center float nprim=10 is 0.96 ± 0.01 with identical arithmetic. Code structure and placement alone shift small kernels by a few percent, systematically.
+
+Computing two more comparisons for the text: the 3- vs 5-repeat run, and what happened to the clang I|S case.
+
+**[15]** Now updating the text that depends on the new slowdown list:
+
+**[16]** Making 5 repeats the default in `sweep.py` and updating the README's methodology to match:
+
+**[17]** Two problems in the proofread:
+- **Throughput table:** the GCC VRR G|G double nprim=1 row shows 28% of peak because one of its 5 layouts was 2.7× slower, which inflates the mean. Throughput is better computed from the median, and the "40–50%" in the text should come from the table too.
+- **Precision paragraph:** a file reference ended up in the wrong sentence.
+
+Fixing both:
+
+**[18]** Throughput now comes from medians, and the text gives the range from the table (37–51%). Rebuilding everything:
+
+**[19]** Everything is rebuilt with no unfilled values. Saving the 5-repeat default to my notes:
+
+**[20]** I reran the full benchmark with 5 repeats per timing, each with its own code/data layout, and every table and number in the report and READMEs now comes from that run. The results hold: group averages moved by at most 0.07 compared with the 3-repeat run. I didn't change the generator, and nothing is committed yet.
+
+**Results with 5 repeats** (speedup over your original, range over double/float and 1, 2 or 10 primitives; S|S excluded):
+
+| | GCC | clang |
+|---|---|---|
+| all 144 kernels | 1.45–1.79× | 1.51–1.83× |
+| the 80 with LA ≥ LB | 1.51–1.85× | 1.58–1.88× |
+| different-center VRR | 2.33–2.51× | 2.16–2.33× |
+| different-center HRR | 1.57–1.93× | 1.72–2.16× |
+
+**Error bars:** the median spread is now 3.0% (GCC) and 4.4% (clang), up from 2.4% and 3.6%. That is expected: 3 repeats sample too few layouts and underestimate the true spread, so the 5-repeat values are the more honest ones. Using the median of the 5 repeats instead of the mean changes the group averages by at most 0.04.
+
+**Kernels significantly slower than your original:** 6 with GCC and 3 with clang (5 with LA ≥ LB in total), all same-center kernels with an unrolled body. The list changed at the edges:
+- **No longer flagged:** clang VRR I|S same-center, as expected since it was noise (now 0.80 ± 0.19), and GCC F|F same-center.
+- **Newly flagged:** a few kernels that were just short of the cutoff before.
+
+The variant data points to three causes:
+- **Statement order:** GCC VRR G|F same-center double nprim=2 is 0.90× with the register-pressure order and 0.97× with the original order. With clang the same order makes it 1.13× faster.
+- **Loop structure, GCC only:** small same-center kernels at float nprim=10, e.g. D|P at 0.76×. The cause is the templated per-primitive loop introduced in round 1 (round 1 already had 0.84×), not the round 2 recurrences. Clang doesn't show this.
+- **Tiling, one case:** clang VRR D|D same-center float nprim=10 is 0.86× untiled and 0.79× tiled.
+
+Each of these costs under 2 µs per call except G|F same-center (about 1 µs extra on 9 µs), but they are real. The loop-structure one is the most likely to be fixable if you want me to look into it.
+
+**Two corrections that came out of this:**
+- **Throughput:** now computed from median times, because one layout outlier had pulled a row down to 28%. The large kernels reach 37–51% of peak; the text had said 40–50%.
+- **S|S:** with 5 repeats, S|S shows that code structure alone can shift a small kernel by a few percent, systematically (GCC S|S same-center float nprim=10: 0.96 ± 0.01). The report now describes S|S that way instead of as a pure null test.
+
+`bench/sweep.py` now defaults to 5 repeats. The earlier 3-repeat data is kept in `bench/results/zen5/three_repeats/`. The report's appendix now runs through your seven prompts.
+
+Do you want me to commit and push these changes?
+
+### Prompt 8 (2026-12-01 20:12:05 UTC)
+
+> Yes please!
+
+#### Console output for prompt 8
+
+**[1]** I'll first extend the report's appendix with the end of the previous turn and this prompt, so the committed record is complete up to the commit. Then I'll commit and push.
+
+**[2]** The log has the end of the previous turn. Checking it against my notes turned up one error: an entry I had written into the appendix ahead of time ("Rebuilding the README results section…") was never actually printed. I'm replacing it with the message that really appeared there, then adding this prompt:
+
+**[3]** Rebuilding the report with the complete appendix, then committing and pushing:

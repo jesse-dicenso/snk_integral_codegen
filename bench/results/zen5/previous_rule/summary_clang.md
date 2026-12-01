@@ -1,43 +1,45 @@
 ## cxx: clang++  flags: -std=c++11 -O3 -march=native -ffast-math -fopenmp-simd  cpu: 5  nprim: 1,2,10  gb: 128  points: 128000  repeats: 3
 
+Excluded kernels: VRR_S_S, VRR_S_S_SAMECENTER.
+
 Times: mean ± sample standard deviation over 3 repeats, us for 128000 grid points (1000 kernel calls of 128 points).
 
 Precision: median (max) relative standard deviation of the timings over all kernels
 
 | variant | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| orig | 3.88% (23.9%) | 4.33% (58.7%) | 4.34% (76.2%) | 3.96% (51.0%) | 4.67% (29.1%) | 5.74% (26.4%) |
-| ng1 | 3.33% (20.9%) | 3.61% (17.9%) | 3.99% (32.5%) | 3.93% (19.3%) | 4.09% (19.9%) | 6.37% (30.8%) |
-| ng_alg | 3.17% (16.6%) | 2.80% (12.8%) | 3.52% (34.0%) | 4.29% (32.1%) | 3.83% (14.8%) | 5.57% (31.3%) |
-| ng_untiled | 3.38% (16.8%) | 3.59% (15.6%) | 3.53% (13.9%) | 4.39% (27.1%) | 4.31% (16.7%) | 4.60% (27.0%) |
-| ng | 3.22% (32.2%) | 3.13% (21.0%) | 2.75% (38.1%) | 3.14% (23.0%) | 3.11% (18.7%) | 3.37% (36.9%) |
+| orig | 3.86% (23.9%) | 4.49% (58.7%) | 4.30% (76.2%) | 3.92% (51.0%) | 4.58% (29.1%) | 5.83% (26.4%) |
+| ng1 | 3.30% (20.9%) | 3.75% (17.9%) | 3.93% (19.3%) | 3.89% (19.3%) | 4.06% (19.9%) | 6.42% (30.8%) |
+| ng_alg | 3.14% (16.6%) | 2.84% (12.8%) | 3.45% (16.5%) | 4.26% (32.1%) | 3.83% (14.8%) | 5.68% (31.3%) |
+| ng_untiled | 3.38% (16.8%) | 3.64% (15.6%) | 3.53% (13.9%) | 4.39% (27.1%) | 4.32% (16.7%) | 4.62% (27.0%) |
+| ng | 3.22% (32.2%) | 3.16% (21.0%) | 2.68% (38.1%) | 3.18% (23.0%) | 3.11% (18.7%) | 3.39% (36.9%) |
 
 ### ng1 vs orig: speedup (geometric mean [min .. max])
 
 | group | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 1.53 [0.95 .. 3.00] | 1.50 [0.95 .. 3.22] | 1.39 [0.93 .. 3.16] | 1.63 [0.87 .. 3.63] | 1.55 [0.89 .. 3.13] | 1.45 [0.92 .. 2.76] |
+| VRR | 1.55 [0.95 .. 3.00] | 1.51 [0.95 .. 3.22] | 1.40 [0.93 .. 3.16] | 1.65 [0.87 .. 3.63] | 1.56 [0.89 .. 3.13] | 1.46 [0.92 .. 2.76] |
 | VRR same-center | 1.00 [0.90 .. 1.16] | 1.00 [0.90 .. 1.09] | 0.99 [0.88 .. 1.11] | 1.02 [0.82 .. 1.21] | 1.00 [0.89 .. 1.09] | 1.01 [0.91 .. 1.19] |
 | HRR | 1.17 [0.95 .. 1.57] | 1.22 [0.96 .. 1.63] | 1.18 [0.95 .. 1.56] | 1.26 [1.09 .. 1.72] | 1.27 [1.02 .. 1.76] | 1.23 [0.91 .. 1.58] |
 | HRR same-center | 1.00 [0.89 .. 1.06] | 1.01 [0.92 .. 1.06] | 1.03 [0.91 .. 1.19] | 1.01 [0.90 .. 1.12] | 0.99 [0.90 .. 1.07] | 0.97 [0.79 .. 1.07] |
-| all | 1.17 [0.89 .. 3.00] | 1.18 [0.90 .. 3.22] | 1.15 [0.88 .. 3.16] | 1.22 [0.82 .. 3.63] | 1.20 [0.89 .. 3.13] | 1.16 [0.79 .. 2.76] |
+| all | 1.18 [0.89 .. 3.00] | 1.18 [0.90 .. 3.22] | 1.15 [0.88 .. 3.16] | 1.23 [0.82 .. 3.63] | 1.20 [0.89 .. 3.13] | 1.16 [0.79 .. 2.76] |
 
 #### ng1 vs orig by LA+LB (geometric mean over kernels with that LA+LB)
 
 | group | config | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR | double n=1 | 0.99 | 1.07 | 1.06 | 1.41 | 1.79 | 1.55 | 1.53 | 1.66 | 1.73 |
-| VRR | double n=2 | 1.02 | 1.09 | 1.03 | 1.35 | 1.61 | 1.52 | 1.57 | 1.61 | 1.72 |
-| VRR | double n=10 | 1.04 | 0.94 | 1.01 | 1.24 | 1.41 | 1.36 | 1.48 | 1.47 | 1.66 |
-| VRR | float n=1 | 1.02 | 1.11 | 0.99 | 1.27 | 1.76 | 1.69 | 1.68 | 1.79 | 2.09 |
-| VRR | float n=2 | 1.05 | 1.11 | 1.00 | 1.23 | 1.61 | 1.58 | 1.59 | 1.71 | 1.95 |
-| VRR | float n=10 | 1.06 | 1.11 | 1.03 | 1.19 | 1.48 | 1.53 | 1.43 | 1.59 | 1.74 |
-| VRR same-center | double n=1 | 0.98 | 0.97 | 0.93 | 0.96 | 1.03 | 1.05 | 1.00 | 1.02 | 0.99 |
-| VRR same-center | double n=2 | 1.05 | 1.03 | 0.99 | 1.04 | 0.99 | 1.01 | 1.01 | 1.00 | 0.98 |
-| VRR same-center | double n=10 | 0.96 | 0.97 | 1.02 | 1.02 | 1.01 | 0.98 | 1.00 | 0.99 | 0.98 |
-| VRR same-center | float n=1 | 1.04 | 1.02 | 0.96 | 1.00 | 1.06 | 1.02 | 1.07 | 1.01 | 1.00 |
-| VRR same-center | float n=2 | 1.04 | 0.99 | 0.99 | 0.97 | 1.00 | 0.98 | 0.99 | 1.00 | 1.01 |
-| VRR same-center | float n=10 | 1.01 | 0.99 | 1.00 | 1.03 | 1.04 | 0.98 | 1.00 | 1.02 | 1.01 |
+| VRR | double n=1 |  | 1.07 | 1.06 | 1.41 | 1.79 | 1.55 | 1.53 | 1.66 | 1.73 |
+| VRR | double n=2 |  | 1.09 | 1.03 | 1.35 | 1.61 | 1.52 | 1.57 | 1.61 | 1.72 |
+| VRR | double n=10 |  | 0.94 | 1.01 | 1.24 | 1.41 | 1.36 | 1.48 | 1.47 | 1.66 |
+| VRR | float n=1 |  | 1.11 | 0.99 | 1.27 | 1.76 | 1.69 | 1.68 | 1.79 | 2.09 |
+| VRR | float n=2 |  | 1.11 | 1.00 | 1.23 | 1.61 | 1.58 | 1.59 | 1.71 | 1.95 |
+| VRR | float n=10 |  | 1.11 | 1.03 | 1.19 | 1.48 | 1.53 | 1.43 | 1.59 | 1.74 |
+| VRR same-center | double n=1 |  | 0.97 | 0.93 | 0.96 | 1.03 | 1.05 | 1.00 | 1.02 | 0.99 |
+| VRR same-center | double n=2 |  | 1.03 | 0.99 | 1.04 | 0.99 | 1.01 | 1.01 | 1.00 | 0.98 |
+| VRR same-center | double n=10 |  | 0.97 | 1.02 | 1.02 | 1.01 | 0.98 | 1.00 | 0.99 | 0.98 |
+| VRR same-center | float n=1 |  | 1.02 | 0.96 | 1.00 | 1.06 | 1.02 | 1.07 | 1.01 | 1.00 |
+| VRR same-center | float n=2 |  | 0.99 | 0.99 | 0.97 | 1.00 | 0.98 | 0.99 | 1.00 | 1.01 |
+| VRR same-center | float n=10 |  | 0.99 | 1.00 | 1.03 | 1.04 | 0.98 | 1.00 | 1.02 | 1.01 |
 | HRR | double n=1 |  |  | 1.10 | 1.00 | 1.45 | 1.38 | 1.16 | 1.08 | 1.09 |
 | HRR | double n=2 |  |  | 1.18 | 1.00 | 1.49 | 1.39 | 1.21 | 1.16 | 1.15 |
 | HRR | double n=10 |  |  | 0.95 | 0.99 | 1.37 | 1.24 | 1.17 | 1.17 | 1.20 |
@@ -55,28 +57,28 @@ Precision: median (max) relative standard deviation of the timings over all kern
 
 | group | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 1.78 [1.00 .. 3.26] | 1.83 [1.01 .. 4.27] | 1.71 [0.93 .. 4.67] | 2.00 [1.03 .. 5.01] | 1.95 [1.04 .. 4.65] | 1.79 [0.94 .. 4.47] |
-| VRR same-center | 1.03 [0.86 .. 1.45] | 1.03 [0.89 .. 1.50] | 1.00 [0.84 .. 1.34] | 1.05 [0.93 .. 1.60] | 1.03 [0.92 .. 1.61] | 1.01 [0.87 .. 1.54] |
+| VRR | 1.81 [1.00 .. 3.26] | 1.85 [1.01 .. 4.27] | 1.73 [0.93 .. 4.67] | 2.03 [1.08 .. 5.01] | 1.98 [1.05 .. 4.65] | 1.81 [0.94 .. 4.47] |
+| VRR same-center | 1.03 [0.86 .. 1.45] | 1.03 [0.89 .. 1.50] | 1.01 [0.84 .. 1.34] | 1.05 [0.93 .. 1.60] | 1.03 [0.92 .. 1.61] | 1.01 [0.87 .. 1.54] |
 | HRR | 1.29 [0.97 .. 1.72] | 1.44 [1.06 .. 1.92] | 1.46 [0.95 .. 1.87] | 1.44 [1.09 .. 1.85] | 1.55 [1.07 .. 1.96] | 1.56 [0.86 .. 1.87] |
 | HRR same-center | 1.05 [0.98 .. 1.13] | 1.07 [0.98 .. 1.23] | 1.10 [0.97 .. 1.45] | 1.10 [0.98 .. 1.34] | 1.09 [0.93 .. 1.40] | 1.05 [0.85 .. 1.46] |
-| all | 1.28 [0.86 .. 3.26] | 1.32 [0.89 .. 4.27] | 1.29 [0.84 .. 4.67] | 1.37 [0.93 .. 5.01] | 1.37 [0.92 .. 4.65] | 1.32 [0.85 .. 4.47] |
+| all | 1.28 [0.86 .. 3.26] | 1.32 [0.89 .. 4.27] | 1.30 [0.84 .. 4.67] | 1.38 [0.93 .. 5.01] | 1.37 [0.92 .. 4.65] | 1.32 [0.85 .. 4.47] |
 
 #### ng_alg vs orig by LA+LB (geometric mean over kernels with that LA+LB)
 
 | group | config | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR | double n=1 | 1.01 | 1.07 | 1.07 | 1.55 | 1.94 | 1.83 | 1.85 | 1.99 | 2.22 |
-| VRR | double n=2 | 1.02 | 1.09 | 1.07 | 1.47 | 1.95 | 1.83 | 2.04 | 2.01 | 2.36 |
-| VRR | double n=10 | 0.99 | 0.94 | 1.11 | 1.34 | 1.84 | 1.59 | 1.89 | 1.85 | 2.34 |
-| VRR | float n=1 | 1.03 | 1.13 | 1.14 | 1.40 | 1.94 | 2.09 | 2.08 | 2.37 | 2.83 |
-| VRR | float n=2 | 1.04 | 1.10 | 1.12 | 1.30 | 1.87 | 1.98 | 2.07 | 2.36 | 2.78 |
-| VRR | float n=10 | 1.07 | 1.09 | 0.99 | 1.17 | 1.77 | 1.91 | 1.84 | 2.13 | 2.52 |
-| VRR same-center | double n=1 | 0.96 | 1.01 | 0.99 | 0.98 | 1.02 | 1.03 | 1.04 | 1.01 | 1.10 |
-| VRR same-center | double n=2 | 1.05 | 1.02 | 1.00 | 1.05 | 0.99 | 1.02 | 1.00 | 1.00 | 1.10 |
-| VRR same-center | double n=10 | 0.88 | 0.98 | 1.02 | 1.01 | 0.99 | 0.97 | 1.00 | 0.98 | 1.07 |
-| VRR same-center | float n=1 | 1.03 | 1.01 | 1.00 | 1.04 | 1.07 | 1.05 | 1.06 | 1.01 | 1.10 |
-| VRR same-center | float n=2 | 1.01 | 1.03 | 1.03 | 1.01 | 1.02 | 1.00 | 0.98 | 1.00 | 1.12 |
-| VRR same-center | float n=10 | 1.03 | 1.10 | 1.00 | 1.03 | 0.96 | 0.97 | 0.95 | 0.98 | 1.10 |
+| VRR | double n=1 |  | 1.07 | 1.07 | 1.55 | 1.94 | 1.83 | 1.85 | 1.99 | 2.22 |
+| VRR | double n=2 |  | 1.09 | 1.07 | 1.47 | 1.95 | 1.83 | 2.04 | 2.01 | 2.36 |
+| VRR | double n=10 |  | 0.94 | 1.11 | 1.34 | 1.84 | 1.59 | 1.89 | 1.85 | 2.34 |
+| VRR | float n=1 |  | 1.13 | 1.14 | 1.40 | 1.94 | 2.09 | 2.08 | 2.37 | 2.83 |
+| VRR | float n=2 |  | 1.10 | 1.12 | 1.30 | 1.87 | 1.98 | 2.07 | 2.36 | 2.78 |
+| VRR | float n=10 |  | 1.09 | 0.99 | 1.17 | 1.77 | 1.91 | 1.84 | 2.13 | 2.52 |
+| VRR same-center | double n=1 |  | 1.01 | 0.99 | 0.98 | 1.02 | 1.03 | 1.04 | 1.01 | 1.10 |
+| VRR same-center | double n=2 |  | 1.02 | 1.00 | 1.05 | 0.99 | 1.02 | 1.00 | 1.00 | 1.10 |
+| VRR same-center | double n=10 |  | 0.98 | 1.02 | 1.01 | 0.99 | 0.97 | 1.00 | 0.98 | 1.07 |
+| VRR same-center | float n=1 |  | 1.01 | 1.00 | 1.04 | 1.07 | 1.05 | 1.06 | 1.01 | 1.10 |
+| VRR same-center | float n=2 |  | 1.03 | 1.03 | 1.01 | 1.02 | 1.00 | 0.98 | 1.00 | 1.12 |
+| VRR same-center | float n=10 |  | 1.10 | 1.00 | 1.03 | 0.96 | 0.97 | 0.95 | 0.98 | 1.10 |
 | HRR | double n=1 |  |  | 1.16 | 1.12 | 1.58 | 1.54 | 1.29 | 1.24 | 1.17 |
 | HRR | double n=2 |  |  | 1.20 | 1.11 | 1.78 | 1.71 | 1.45 | 1.40 | 1.33 |
 | HRR | double n=10 |  |  | 0.95 | 1.01 | 1.69 | 1.64 | 1.41 | 1.48 | 1.54 |
@@ -94,28 +96,28 @@ Precision: median (max) relative standard deviation of the timings over all kern
 
 | group | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 2.25 [0.91 .. 6.40] | 2.14 [0.88 .. 6.66] | 1.99 [1.01 .. 5.93] | 2.26 [0.87 .. 7.62] | 2.15 [0.86 .. 6.36] | 2.00 [1.01 .. 4.75] |
+| VRR | 2.29 [0.91 .. 6.40] | 2.18 [0.88 .. 6.66] | 2.01 [1.01 .. 5.93] | 2.30 [0.87 .. 7.62] | 2.19 [0.86 .. 6.36] | 2.03 [1.01 .. 4.75] |
 | VRR same-center | 1.06 [0.86 .. 2.14] | 1.04 [0.89 .. 1.90] | 1.02 [0.85 .. 1.61] | 1.08 [0.92 .. 2.34] | 1.04 [0.92 .. 2.17] | 1.05 [0.88 .. 2.05] |
 | HRR | 1.31 [0.94 .. 1.72] | 1.43 [0.87 .. 1.79] | 1.56 [0.93 .. 1.92] | 1.42 [0.92 .. 1.83] | 1.54 [0.87 .. 2.03] | 1.62 [0.96 .. 2.08] |
 | HRR same-center | 1.08 [0.99 .. 1.29] | 1.09 [0.99 .. 1.40] | 1.13 [0.96 .. 1.62] | 1.15 [0.93 .. 1.67] | 1.15 [0.90 .. 1.81] | 1.15 [0.91 .. 1.95] |
-| all | 1.39 [0.86 .. 6.40] | 1.40 [0.87 .. 6.66] | 1.39 [0.85 .. 5.93] | 1.45 [0.87 .. 7.62] | 1.43 [0.86 .. 6.36] | 1.42 [0.88 .. 4.75] |
+| all | 1.40 [0.86 .. 6.40] | 1.40 [0.87 .. 6.66] | 1.39 [0.85 .. 5.93] | 1.45 [0.87 .. 7.62] | 1.44 [0.86 .. 6.36] | 1.42 [0.88 .. 4.75] |
 
 #### ng_untiled vs orig by LA+LB (geometric mean over kernels with that LA+LB)
 
 | group | config | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR | double n=1 | 1.06 | 0.99 | 0.93 | 1.55 | 2.17 | 2.17 | 2.45 | 2.97 | 3.54 |
-| VRR | double n=2 | 1.02 | 1.03 | 0.90 | 1.39 | 2.09 | 2.11 | 2.40 | 2.73 | 3.34 |
-| VRR | double n=10 | 1.18 | 1.01 | 1.10 | 1.46 | 2.02 | 1.87 | 2.11 | 2.30 | 2.95 |
-| VRR | float n=1 | 1.10 | 1.08 | 0.93 | 1.27 | 2.09 | 2.28 | 2.40 | 3.07 | 3.77 |
-| VRR | float n=2 | 1.04 | 1.03 | 0.91 | 1.21 | 1.99 | 2.20 | 2.31 | 2.98 | 3.48 |
-| VRR | float n=10 | 1.07 | 1.11 | 1.07 | 1.23 | 1.93 | 2.22 | 2.03 | 2.50 | 2.91 |
-| VRR same-center | double n=1 | 1.01 | 1.00 | 0.99 | 1.01 | 1.03 | 1.04 | 1.04 | 1.01 | 1.21 |
-| VRR same-center | double n=2 | 1.03 | 1.02 | 1.01 | 1.05 | 0.99 | 1.02 | 1.01 | 1.00 | 1.16 |
-| VRR same-center | double n=10 | 1.08 | 1.01 | 1.04 | 1.01 | 0.99 | 0.98 | 1.01 | 0.99 | 1.12 |
-| VRR same-center | float n=1 | 1.10 | 1.02 | 1.06 | 1.06 | 1.07 | 1.06 | 1.06 | 1.01 | 1.20 |
-| VRR same-center | float n=2 | 1.02 | 1.03 | 1.03 | 1.00 | 1.02 | 1.00 | 0.97 | 1.01 | 1.20 |
-| VRR same-center | float n=10 | 1.02 | 1.17 | 1.10 | 1.11 | 0.99 | 1.00 | 0.96 | 1.00 | 1.18 |
+| VRR | double n=1 |  | 0.99 | 0.93 | 1.55 | 2.17 | 2.17 | 2.45 | 2.97 | 3.54 |
+| VRR | double n=2 |  | 1.03 | 0.90 | 1.39 | 2.09 | 2.11 | 2.40 | 2.73 | 3.34 |
+| VRR | double n=10 |  | 1.01 | 1.10 | 1.46 | 2.02 | 1.87 | 2.11 | 2.30 | 2.95 |
+| VRR | float n=1 |  | 1.08 | 0.93 | 1.27 | 2.09 | 2.28 | 2.40 | 3.07 | 3.77 |
+| VRR | float n=2 |  | 1.03 | 0.91 | 1.21 | 1.99 | 2.20 | 2.31 | 2.98 | 3.48 |
+| VRR | float n=10 |  | 1.11 | 1.07 | 1.23 | 1.93 | 2.22 | 2.03 | 2.50 | 2.91 |
+| VRR same-center | double n=1 |  | 1.00 | 0.99 | 1.01 | 1.03 | 1.04 | 1.04 | 1.01 | 1.21 |
+| VRR same-center | double n=2 |  | 1.02 | 1.01 | 1.05 | 0.99 | 1.02 | 1.01 | 1.00 | 1.16 |
+| VRR same-center | double n=10 |  | 1.01 | 1.04 | 1.01 | 0.99 | 0.98 | 1.01 | 0.99 | 1.12 |
+| VRR same-center | float n=1 |  | 1.02 | 1.06 | 1.06 | 1.07 | 1.06 | 1.06 | 1.01 | 1.20 |
+| VRR same-center | float n=2 |  | 1.03 | 1.03 | 1.00 | 1.02 | 1.00 | 0.97 | 1.01 | 1.20 |
+| VRR same-center | float n=10 |  | 1.17 | 1.10 | 1.11 | 0.99 | 1.00 | 0.96 | 1.00 | 1.18 |
 | HRR | double n=1 |  |  | 0.97 | 0.94 | 1.51 | 1.40 | 1.35 | 1.36 | 1.28 |
 | HRR | double n=2 |  |  | 0.94 | 0.90 | 1.61 | 1.58 | 1.50 | 1.52 | 1.45 |
 | HRR | double n=10 |  |  | 0.93 | 1.11 | 1.74 | 1.80 | 1.58 | 1.58 | 1.61 |
@@ -133,28 +135,28 @@ Precision: median (max) relative standard deviation of the timings over all kern
 
 | group | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 2.24 [0.87 .. 6.33] | 2.12 [0.89 .. 6.44] | 2.24 [0.98 .. 7.69] | 2.24 [0.87 .. 8.12] | 2.16 [0.85 .. 6.18] | 2.28 [1.02 .. 6.53] |
-| VRR same-center | 1.05 [0.85 .. 2.18] | 1.03 [0.88 .. 1.88] | 1.60 [0.96 .. 3.13] | 1.07 [0.91 .. 2.39] | 1.03 [0.91 .. 2.15] | 1.29 [0.87 .. 2.12] |
+| VRR | 2.27 [0.87 .. 6.33] | 2.16 [0.89 .. 6.44] | 2.28 [0.98 .. 7.69] | 2.28 [0.87 .. 8.12] | 2.19 [0.85 .. 6.18] | 2.32 [1.02 .. 6.53] |
+| VRR same-center | 1.05 [0.85 .. 2.18] | 1.03 [0.88 .. 1.88] | 1.62 [0.96 .. 3.13] | 1.07 [0.91 .. 2.39] | 1.03 [0.91 .. 2.15] | 1.30 [0.87 .. 2.12] |
 | HRR | 1.73 [1.20 .. 2.17] | 1.92 [1.21 .. 2.33] | 2.16 [1.11 .. 2.90] | 1.82 [1.26 .. 2.15] | 1.95 [1.12 .. 2.38] | 2.06 [0.91 .. 2.84] |
 | HRR same-center | 1.19 [1.00 .. 1.55] | 1.22 [1.02 .. 1.46] | 1.37 [0.91 .. 1.97] | 1.22 [0.99 .. 1.60] | 1.28 [1.02 .. 1.77] | 1.31 [1.02 .. 1.90] |
-| all | 1.49 [0.85 .. 6.33] | 1.50 [0.88 .. 6.44] | 1.83 [0.91 .. 7.69] | 1.53 [0.87 .. 8.12] | 1.52 [0.85 .. 6.18] | 1.69 [0.87 .. 6.53] |
+| all | 1.50 [0.85 .. 6.33] | 1.51 [0.88 .. 6.44] | 1.84 [0.91 .. 7.69] | 1.53 [0.87 .. 8.12] | 1.53 [0.85 .. 6.18] | 1.70 [0.87 .. 6.53] |
 
 #### ng vs orig by LA+LB (geometric mean over kernels with that LA+LB)
 
 | group | config | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR | double n=1 | 1.08 | 1.03 | 0.91 | 1.55 | 2.14 | 2.15 | 2.39 | 2.98 | 3.54 |
-| VRR | double n=2 | 1.02 | 1.04 | 0.89 | 1.38 | 2.08 | 2.09 | 2.34 | 2.72 | 3.30 |
-| VRR | double n=10 | 1.17 | 1.00 | 1.14 | 1.27 | 2.06 | 2.29 | 2.66 | 2.79 | 3.47 |
-| VRR | float n=1 | 1.11 | 1.06 | 0.92 | 1.24 | 2.14 | 2.23 | 2.37 | 3.01 | 3.82 |
-| VRR | float n=2 | 1.07 | 1.03 | 0.90 | 1.21 | 2.00 | 2.19 | 2.30 | 2.95 | 3.53 |
-| VRR | float n=10 | 1.06 | 1.10 | 1.08 | 1.27 | 1.99 | 2.53 | 2.54 | 2.95 | 3.57 |
-| VRR same-center | double n=1 | 1.05 | 1.00 | 0.98 | 0.96 | 1.05 | 1.05 | 1.02 | 1.01 | 1.20 |
-| VRR same-center | double n=2 | 1.03 | 0.99 | 1.01 | 1.01 | 1.02 | 1.02 | 1.01 | 0.99 | 1.13 |
-| VRR same-center | double n=10 | 1.16 | 1.10 | 1.05 | 1.01 | 1.10 | 1.55 | 1.95 | 2.04 | 2.25 |
-| VRR same-center | float n=1 | 1.09 | 1.01 | 1.03 | 1.03 | 1.09 | 1.01 | 1.08 | 1.00 | 1.19 |
-| VRR same-center | float n=2 | 1.03 | 1.03 | 1.05 | 0.99 | 0.99 | 0.99 | 0.99 | 1.00 | 1.17 |
-| VRR same-center | float n=10 | 1.01 | 1.21 | 1.12 | 1.04 | 0.98 | 1.06 | 1.32 | 1.50 | 1.79 |
+| VRR | double n=1 |  | 1.03 | 0.91 | 1.55 | 2.14 | 2.15 | 2.39 | 2.98 | 3.54 |
+| VRR | double n=2 |  | 1.04 | 0.89 | 1.38 | 2.08 | 2.09 | 2.34 | 2.72 | 3.30 |
+| VRR | double n=10 |  | 1.00 | 1.14 | 1.27 | 2.06 | 2.29 | 2.66 | 2.79 | 3.47 |
+| VRR | float n=1 |  | 1.06 | 0.92 | 1.24 | 2.14 | 2.23 | 2.37 | 3.01 | 3.82 |
+| VRR | float n=2 |  | 1.03 | 0.90 | 1.21 | 2.00 | 2.19 | 2.30 | 2.95 | 3.53 |
+| VRR | float n=10 |  | 1.10 | 1.08 | 1.27 | 1.99 | 2.53 | 2.54 | 2.95 | 3.57 |
+| VRR same-center | double n=1 |  | 1.00 | 0.98 | 0.96 | 1.05 | 1.05 | 1.02 | 1.01 | 1.20 |
+| VRR same-center | double n=2 |  | 0.99 | 1.01 | 1.01 | 1.02 | 1.02 | 1.01 | 0.99 | 1.13 |
+| VRR same-center | double n=10 |  | 1.10 | 1.05 | 1.01 | 1.10 | 1.55 | 1.95 | 2.04 | 2.25 |
+| VRR same-center | float n=1 |  | 1.01 | 1.03 | 1.03 | 1.09 | 1.01 | 1.08 | 1.00 | 1.19 |
+| VRR same-center | float n=2 |  | 1.03 | 1.05 | 0.99 | 0.99 | 0.99 | 0.99 | 1.00 | 1.17 |
+| VRR same-center | float n=10 |  | 1.21 | 1.12 | 1.04 | 0.98 | 1.06 | 1.32 | 1.50 | 1.79 |
 | HRR | double n=1 |  |  | 1.49 | 1.36 | 1.99 | 1.96 | 1.75 | 1.73 | 1.63 |
 | HRR | double n=2 |  |  | 1.40 | 1.24 | 2.19 | 2.19 | 2.03 | 1.97 | 1.86 |
 | HRR | double n=10 |  |  | 1.15 | 1.14 | 1.95 | 2.51 | 2.50 | 2.34 | 2.30 |
@@ -179,6 +181,155 @@ Precision: median (max) relative standard deviation of the timings over all kern
 | ng | 7.4e-16 (VRR_D_D) | 8.7e-15 (HRR_F_G) | 4.7e-07 (HRR_D_F) | 7.6e-06 (HRR_F_G) |
 
 Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 float): none
+
+### Fastest variant per kernel (time relative to orig; ties within 3% listed)
+
+| kernel | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
+| --- | --- | --- | --- | --- | --- | --- |
+| HRR_P_P | ng (1.49x) | ng (1.40x) | ng (1.15x) | ng (1.38x) | ng (1.25x) | ng, ng_untiled (1.06x) |
+| HRR_D_P | ng (1.41x) | ng (1.28x) | ng_untiled, ng (1.13x) | ng (1.59x) | ng (1.43x) | ng_alg, orig (1.01x) |
+| HRR_P_D | ng (1.32x) | ng (1.21x) | ng (1.17x) | ng (1.26x) | ng (1.12x) | orig, ng1 (1.00x) |
+| HRR_D_D | ng (1.79x) | ng (2.17x) | ng (1.88x) | ng (2.02x) | ng (2.13x) | ng (1.88x) |
+| HRR_F_P | ng (2.03x) | ng (2.09x) | ng (1.91x) | ng (2.15x) | ng (2.27x) | ng_untiled, ng, ng_alg (1.92x) |
+| HRR_P_F | ng (2.17x) | ng (2.33x) | ng (2.07x) | ng (1.95x) | ng (1.97x) | ng_untiled (1.71x) |
+| HRR_D_F | ng (1.91x) | ng (2.25x) | ng (2.68x) | ng, ng_alg (1.68x) | ng (1.93x) | ng (2.05x) |
+| HRR_F_D | ng (1.97x) | ng (2.23x) | ng (2.86x) | ng, ng_alg (1.53x) | ng (1.76x) | ng (2.02x) |
+| HRR_G_P | ng (1.93x) | ng (2.13x) | ng (2.14x) | ng (2.12x) | ng (2.25x) | ng (2.28x) |
+| HRR_P_G | ng (2.03x) | ng (2.15x) | ng (2.40x) | ng (2.03x) | ng (2.14x) | ng (2.30x) |
+| HRR_D_G | ng (1.84x) | ng (2.22x) | ng (2.82x) | ng (2.02x) | ng (2.30x) | ng (2.68x) |
+| HRR_F_F | ng (1.45x) | ng (1.76x) | ng (2.00x) | ng (1.49x) | ng (1.71x) | ng (1.63x) |
+| HRR_G_D | ng (1.94x) | ng (2.10x) | ng (2.50x) | ng (1.74x) | ng (2.06x) | ng (2.40x) |
+| HRR_H_P | ng (1.61x) | ng (1.84x) | ng (2.47x) | ng (2.14x) | ng (2.38x) | ng (2.52x) |
+| HRR_P_H | ng (1.99x) | ng (2.25x) | ng (2.80x) | ng (2.06x) | ng (2.20x) | ng (2.40x) |
+| HRR_D_H | ng (1.87x) | ng (2.02x) | ng (2.47x) | ng (1.89x) | ng (2.10x) | ng (2.30x) |
+| HRR_F_G | ng (1.79x) | ng (2.02x) | ng (2.68x) | ng (1.77x) | ng (1.91x) | ng (2.39x) |
+| HRR_G_F | ng (1.46x) | ng (1.78x) | ng (2.07x) | ng (1.45x) | ng (1.82x) | ng (2.18x) |
+| HRR_H_D | ng (1.80x) | ng (2.08x) | ng (2.31x) | ng (1.81x) | ng (1.97x) | ng (2.10x) |
+| HRR_I_P | ng (1.60x) | ng (1.91x) | ng (2.28x) | ng (1.94x) | ng (2.09x) | ng (2.40x) |
+| HRR_P_I | ng (1.89x) | ng (2.01x) | ng (2.27x) | ng (1.94x) | ng (2.22x) | ng (2.63x) |
+| HRR_D_I | ng (1.86x) | ng (1.98x) | ng (2.19x) | ng (1.95x) | ng (2.04x) | ng (2.31x) |
+| HRR_F_H | ng (1.20x) | ng (1.55x) | ng (2.54x) | ng (1.84x) | ng (1.97x) | ng (2.66x) |
+| HRR_G_G | ng (1.42x) | ng (1.70x) | ng (2.21x) | ng (1.94x) | ng (2.07x) | ng (2.84x) |
+| HRR_H_F | ng (1.63x) | ng (1.99x) | ng (2.90x) | ng (1.75x) | ng (1.92x) | ng (2.76x) |
+| HRR_I_D | ng (1.90x) | ng (2.09x) | ng (2.24x) | ng (1.96x) | ng (2.18x) | ng (2.45x) |
+| HRR_J_P | ng (1.63x) | ng (1.83x) | ng (2.06x) | ng (2.01x) | ng (2.01x) | ng (2.03x) |
+| HRR_P_J | ng (1.90x) | ng (1.95x) | ng (2.06x) | ng (1.88x) | ng (2.04x) | ng (2.21x) |
+| HRR_P_P_SAMECENTER | ng1, ng, orig, ng_untiled, ng_alg (1.02x) | ng_alg, ng, ng_untiled, ng1, orig (1.02x) | ng_untiled, ng_alg (1.11x) | ng_alg, ng_untiled, ng1 (1.10x) | ng, ng_alg (1.08x) | ng, ng_untiled (1.12x) |
+| HRR_D_P_SAMECENTER | ng (1.55x) | ng (1.46x) | ng (1.13x) | ng1, ng_untiled (1.09x) | ng (1.11x) | ng (1.52x) |
+| HRR_P_D_SAMECENTER | ng (1.55x) | ng (1.46x) | ng (1.10x) | ng (1.13x) | ng (1.18x) | ng (1.53x) |
+| HRR_D_D_SAMECENTER | ng (1.33x) | ng (1.16x) | ng, ng_untiled (1.09x) | ng (1.21x) | ng (1.21x) | ng, ng_untiled, ng_alg (1.09x) |
+| HRR_F_P_SAMECENTER | ng (1.43x) | ng (1.24x) | ng1, ng (1.08x) | ng (1.40x) | ng (1.21x) | ng1, ng_untiled, ng_alg (1.07x) |
+| HRR_P_F_SAMECENTER | ng (1.39x) | ng (1.24x) | ng (1.07x) | ng (1.38x) | ng (1.20x) | ng1, ng_untiled, ng, ng_alg (1.04x) |
+| HRR_D_F_SAMECENTER | ng, ng_untiled, ng_alg (1.05x) | ng (1.08x) | ng (1.15x) | ng (1.20x) | ng (1.15x) | ng (1.10x) |
+| HRR_F_D_SAMECENTER | ng_alg, ng1, ng_untiled, ng (1.07x) | ng (1.12x) | ng (1.20x) | ng (1.21x) | ng (1.22x) | ng (1.07x) |
+| HRR_G_P_SAMECENTER | ng (1.26x) | ng (1.19x) | ng (1.19x) | ng_untiled, ng, ng_alg (1.04x) | ng (1.09x) | ng, orig (1.03x) |
+| HRR_P_G_SAMECENTER | ng (1.15x) | ng (1.08x) | ng (1.17x) | ng (1.12x) | ng (1.15x) | ng, ng1 (1.05x) |
+| HRR_D_G_SAMECENTER | ng (1.13x) | ng (1.15x) | ng (1.40x) | ng, ng_alg, ng_untiled (1.06x) | ng (1.10x) | ng (1.12x) |
+| HRR_F_F_SAMECENTER | ng_alg, orig, ng, ng1, ng_untiled (1.01x) | ng (1.14x) | ng (1.31x) | orig, ng, ng_untiled, ng_alg, ng1 (1.00x) | ng, orig (1.02x) | ng (1.07x) |
+| HRR_G_D_SAMECENTER | ng, orig, ng1, ng_untiled (1.02x) | ng (1.09x) | ng (1.21x) | ng (1.15x) | ng (1.18x) | ng (1.17x) |
+| HRR_H_P_SAMECENTER | ng, ng_alg, ng_untiled (1.08x) | ng (1.20x) | ng (1.33x) | ng (1.15x) | ng (1.15x) | ng (1.27x) |
+| HRR_P_H_SAMECENTER | ng (1.12x) | ng (1.13x) | ng (1.33x) | ng (1.15x) | ng (1.21x) | ng (1.24x) |
+| HRR_D_H_SAMECENTER | ng (1.14x) | ng (1.23x) | ng (1.48x) | ng (1.09x) | ng (1.17x) | ng (1.20x) |
+| HRR_F_G_SAMECENTER | ng (1.10x) | ng (1.18x) | ng (1.46x) | ng (1.08x) | ng (1.21x) | ng (1.27x) |
+| HRR_G_F_SAMECENTER | ng (1.07x) | ng (1.11x) | ng (1.24x) | ng (1.10x) | ng (1.23x) | ng (1.31x) |
+| HRR_H_D_SAMECENTER | ng (1.05x) | ng (1.13x) | ng (1.54x) | ng (1.17x) | ng (1.28x) | ng (1.31x) |
+| HRR_I_P_SAMECENTER | ng (1.19x) | ng (1.26x) | ng (1.51x) | ng (1.38x) | ng (1.39x) | ng (1.28x) |
+| HRR_P_I_SAMECENTER | ng (1.26x) | ng (1.36x) | ng (1.63x) | ng (1.43x) | ng (1.52x) | ng (1.35x) |
+| HRR_D_I_SAMECENTER | ng, ng_untiled (1.19x) | ng (1.29x) | ng (1.84x) | ng_untiled (1.56x) | ng_untiled (1.73x) | ng_untiled (1.95x) |
+| HRR_F_H_SAMECENTER | ng (1.18x) | ng (1.27x) | ng (1.66x) | ng_untiled (1.43x) | ng_untiled (1.61x) | ng_untiled (1.74x) |
+| HRR_G_G_SAMECENTER | ng, ng_untiled (1.15x) | ng, ng_untiled (1.28x) | ng (1.75x) | ng_untiled (1.41x) | ng_untiled (1.55x) | ng_untiled (1.78x) |
+| HRR_H_F_SAMECENTER | ng, ng_untiled (1.23x) | ng (1.30x) | ng (1.67x) | ng_untiled (1.42x) | ng_untiled (1.59x) | ng_untiled, ng (1.68x) |
+| HRR_I_D_SAMECENTER | ng_untiled (1.25x) | ng, ng_untiled (1.34x) | ng (1.96x) | ng_untiled (1.46x) | ng_untiled (1.58x) | ng_untiled, ng (1.70x) |
+| HRR_J_P_SAMECENTER | ng_untiled, ng (1.29x) | ng (1.44x) | ng (1.95x) | ng_untiled (1.67x) | ng_untiled, ng (1.81x) | ng (1.90x) |
+| HRR_P_J_SAMECENTER | ng (1.34x) | ng (1.46x) | ng (1.97x) | ng_untiled (1.62x) | ng_untiled (1.72x) | ng_untiled (1.81x) |
+| VRR_P_S | ng1, ng_alg (1.08x) | ng_alg, ng1 (1.10x) | ng_untiled, orig (1.01x) | ng_alg, ng1 (1.12x) | ng1, ng_alg (1.11x) | ng1, ng_untiled, ng (1.18x) |
+| VRR_S_P | ng_alg, ng1, ng (1.07x) | ng1, ng_alg (1.09x) | ng, ng_untiled, orig (1.02x) | ng_alg, ng_untiled, ng1 (1.15x) | ng1, ng_alg (1.12x) | ng_untiled, ng, ng_alg, ng1 (1.06x) |
+| VRR_D_S | ng_alg, orig (1.02x) | ng_alg (1.04x) | ng_alg (1.12x) | ng_alg (1.11x) | ng_alg (1.05x) | ng, ng1, ng_untiled, ng_alg, orig (1.02x) |
+| VRR_P_P | ng1, ng_alg (1.24x) | ng_alg, ng1 (1.17x) | ng (1.34x) | ng_alg, ng1 (1.23x) | ng_alg (1.24x) | ng, ng_untiled (1.13x) |
+| VRR_S_D | ng1, ng_alg, orig (1.02x) | ng_alg, orig, ng1 (1.01x) | ng_alg (1.07x) | ng_alg (1.08x) | ng_alg (1.07x) | ng, ng_untiled, ng1 (1.10x) |
+| VRR_D_P | ng, ng_untiled, ng_alg (2.64x) | ng_alg (2.30x) | ng_untiled (1.87x) | ng_alg (1.70x) | ng_alg (1.61x) | ng, ng1 (1.36x) |
+| VRR_F_S | ng, ng_untiled, ng_alg (1.16x) | ng_alg (1.13x) | ng_alg (1.41x) | ng_alg, ng_untiled, ng (1.16x) | ng_alg (1.09x) | ng, ng_untiled (1.20x) |
+| VRR_P_D | ng_alg, ng_untiled, ng1 (1.73x) | ng1, ng_alg (1.57x) | ng_untiled (1.56x) | ng1, ng_alg (1.62x) | ng1 (1.51x) | ng1 (1.43x) |
+| VRR_S_F | ng_alg, ng, ng_untiled (1.13x) | ng_alg, ng_untiled, ng (1.14x) | ng, ng_untiled (1.24x) | ng_alg (1.22x) | ng_alg (1.13x) | ng (1.17x) |
+| VRR_D_D | ng_untiled (3.37x) | ng_untiled, ng (2.72x) | ng (2.52x) | ng (3.24x) | ng (2.57x) | ng (2.65x) |
+| VRR_F_P | ng_untiled, ng (3.28x) | ng, ng_untiled (2.91x) | ng_untiled, ng (2.46x) | ng_untiled, ng (3.46x) | ng, ng_untiled (3.27x) | ng, ng_untiled (2.93x) |
+| VRR_G_S | ng (1.37x) | ng_untiled, ng, ng_alg (1.56x) | ng, ng_untiled, ng_alg (1.76x) | ng_alg, ng_untiled, ng (1.33x) | ng_untiled, ng, ng_alg (1.35x) | ng, ng_untiled (1.38x) |
+| VRR_P_F | ng_untiled, ng (2.45x) | ng, ng_untiled (2.18x) | ng_untiled (1.94x) | ng_untiled, ng (2.34x) | ng_alg (2.14x) | ng_alg (2.19x) |
+| VRR_S_G | ng, ng_untiled, ng_alg (1.35x) | ng, ng_untiled, ng_alg (1.50x) | ng, ng_alg (1.82x) | ng_alg, ng, ng_untiled (1.31x) | ng, ng_untiled, ng_alg (1.40x) | ng, ng_untiled (1.43x) |
+| VRR_D_F | ng_untiled (2.19x) | ng_untiled (2.00x) | ng (2.50x) | ng, ng_alg (2.29x) | ng (2.01x) | ng (2.63x) |
+| VRR_F_D | ng_untiled, ng (3.17x) | ng_untiled, ng (2.75x) | ng (3.64x) | ng_untiled (3.45x) | ng_untiled (3.04x) | ng (3.56x) |
+| VRR_G_P | ng_untiled, ng (3.96x) | ng_untiled, ng (3.59x) | ng (3.38x) | ng_untiled, ng (3.80x) | ng, ng_untiled (3.63x) | ng_untiled (3.32x) |
+| VRR_H_S | ng, ng_alg, ng_untiled (1.40x) | ng_alg, ng_untiled, ng (1.51x) | ng_untiled (1.59x) | ng, ng_alg, ng_untiled (1.38x) | ng_alg, ng_untiled, ng (1.52x) | ng_alg, ng_untiled (1.70x) |
+| VRR_P_G | ng (1.97x) | ng, ng_untiled (1.96x) | ng (2.31x) | ng_untiled, ng_alg, ng (2.20x) | ng_untiled (2.16x) | ng (2.64x) |
+| VRR_S_H | ng_alg, ng_untiled (1.46x) | ng_alg (1.63x) | ng_alg (1.78x) | ng_untiled, ng, ng_alg (1.62x) | ng_alg, ng_untiled (1.78x) | ng_alg, ng_untiled (2.18x) |
+| VRR_D_G | ng_untiled (2.11x) | ng_untiled (1.80x) | ng (2.02x) | ng, ng_untiled (1.83x) | ng_untiled, ng (1.68x) | ng (2.01x) |
+| VRR_F_F | ng_untiled, ng (2.87x) | ng_untiled, ng (2.48x) | ng (2.85x) | ng_untiled (2.93x) | ng_untiled, ng (2.58x) | ng (3.03x) |
+| VRR_G_D | ng (3.56x) | ng, ng_untiled (3.07x) | ng (3.45x) | ng_untiled (3.52x) | ng, ng_untiled (3.19x) | ng (3.51x) |
+| VRR_H_P | ng_untiled, ng (4.15x) | ng_untiled, ng (5.13x) | ng (6.29x) | ng (4.33x) | ng, ng_untiled (4.08x) | ng (4.23x) |
+| VRR_I_S | ng, ng_untiled (1.70x) | ng_alg, ng_untiled, ng (1.75x) | ng_alg, ng_untiled (1.90x) | ng_untiled, ng, ng_alg (1.67x) | ng_untiled, ng, ng_alg (1.79x) | ng_untiled, ng (1.81x) |
+| VRR_P_H | ng_untiled, ng (2.20x) | ng_untiled, ng (2.09x) | ng (2.47x) | ng_untiled, ng (2.02x) | ng_untiled, ng (2.03x) | ng (2.55x) |
+| VRR_S_I | ng_untiled, ng_alg, ng (1.66x) | ng_alg, ng, ng_untiled (1.83x) | ng_untiled, ng (1.76x) | ng_untiled, ng, ng_alg (1.76x) | ng_untiled, ng (1.78x) | ng, ng_untiled (1.67x) |
+| VRR_D_H | ng (2.41x) | ng, ng_untiled (2.09x) | ng (2.19x) | ng_untiled (2.27x) | ng_untiled (2.11x) | ng (2.32x) |
+| VRR_F_G | ng_untiled (3.15x) | ng_untiled, ng (2.83x) | ng (3.34x) | ng_untiled, ng (3.24x) | ng_untiled, ng (3.12x) | ng (3.57x) |
+| VRR_G_F | ng, ng_untiled (4.43x) | ng_untiled, ng (3.58x) | ng (4.54x) | ng_untiled, ng (4.54x) | ng, ng_untiled (4.16x) | ng (5.00x) |
+| VRR_H_D | ng, ng_untiled (5.12x) | ng, ng_untiled (4.38x) | ng (4.28x) | ng, ng_untiled (5.00x) | ng, ng_untiled (4.61x) | ng (4.67x) |
+| VRR_I_P | ng, ng_untiled (5.01x) | ng_untiled, ng (4.47x) | ng (3.65x) | ng_untiled (5.15x) | ng_untiled (4.99x) | ng (3.89x) |
+| VRR_J_S | ng_untiled, ng (1.80x) | ng_untiled, ng (1.79x) | ng (1.64x) | ng_untiled, ng (1.91x) | ng_untiled, ng (1.98x) | ng_untiled (2.03x) |
+| VRR_P_I | ng_untiled, ng (2.33x) | ng_untiled, ng (2.23x) | ng (2.35x) | ng (2.64x) | ng (2.58x) | ng (2.32x) |
+| VRR_S_J | ng_untiled, ng (1.89x) | ng_untiled, ng (1.92x) | ng_untiled (1.94x) | ng, ng_untiled (1.93x) | ng_untiled, ng (2.01x) | ng_untiled, ng (1.83x) |
+| VRR_D_I | ng_untiled, ng (2.58x) | ng (2.44x) | ng (2.57x) | ng, ng_untiled (2.62x) | ng, ng_untiled (2.65x) | ng (2.94x) |
+| VRR_F_H | ng_untiled (3.16x) | ng, ng_untiled (2.86x) | ng (2.83x) | ng (3.19x) | ng (2.98x) | ng (3.11x) |
+| VRR_G_G | ng, ng_untiled (4.64x) | ng_untiled, ng (4.66x) | ng (5.18x) | ng_untiled, ng (6.47x) | ng_untiled, ng (5.05x) | ng (4.90x) |
+| VRR_H_F | ng (5.90x) | ng_untiled (5.33x) | ng (5.24x) | ng (8.12x) | ng_untiled, ng (6.36x) | ng (6.09x) |
+| VRR_I_D | ng_untiled, ng (6.40x) | ng_untiled (6.66x) | ng (7.69x) | ng, ng_untiled (6.05x) | ng (5.76x) | ng (6.53x) |
+| VRR_J_P | ng_untiled, ng (5.40x) | ng_untiled, ng (4.96x) | ng (4.82x) | ng_untiled (5.35x) | ng_untiled, ng (5.13x) | ng (4.72x) |
+| VRR_K_S | ng_untiled, ng (2.18x) | ng_untiled, ng (1.95x) | ng (2.03x) | ng_untiled, ng (2.24x) | ng_untiled, ng (2.14x) | ng_untiled, ng (2.07x) |
+| VRR_P_J | ng_untiled (2.86x) | ng_untiled (2.56x) | ng (2.42x) | ng (2.74x) | ng, ng_untiled (2.72x) | ng (2.65x) |
+| VRR_S_K | ng, ng_untiled (2.01x) | ng_untiled, ng (1.90x) | ng (2.01x) | ng (2.14x) | ng, ng_untiled (2.07x) | ng (2.05x) |
+| VRR_P_S_SAMECENTER | ng_alg, ng_untiled, ng, ng1, orig (1.02x) | ng_untiled, ng_alg, ng1, ng (1.05x) | ng (1.15x) | ng1, ng_untiled, orig, ng_alg, ng (1.01x) | ng1, orig, ng, ng_alg, ng_untiled (1.00x) | ng, ng_untiled (1.26x) |
+| VRR_S_P_SAMECENTER | orig, ng, ng_untiled, ng_alg (1.00x) | ng1, ng_alg, orig (1.03x) | ng (1.05x) | ng_untiled, ng1, ng, ng_alg (1.04x) | ng, ng_untiled, ng_alg (1.07x) | ng (1.16x) |
+| VRR_D_S_SAMECENTER | orig, ng, ng_untiled, ng_alg (1.00x) | ng_untiled, ng, orig (1.01x) | ng, ng_untiled (1.05x) | ng, ng_untiled, ng_alg (1.03x) | ng, ng_alg, ng_untiled (1.05x) | ng_untiled, ng (1.09x) |
+| VRR_P_P_SAMECENTER | orig, ng_untiled, ng_alg, ng (1.00x) | ng1, ng_alg, ng, ng_untiled (1.05x) | ng1, ng_alg, ng_untiled, ng (1.07x) | ng_untiled (1.14x) | ng, ng_alg, ng1, ng_untiled (1.04x) | ng (1.16x) |
+| VRR_S_D_SAMECENTER | orig, ng_alg, ng_untiled (1.00x) | ng, ng_untiled, orig, ng_alg (1.01x) | ng, ng_untiled, ng_alg (1.05x) | ng_alg, ng, ng_untiled (1.03x) | ng, ng_untiled, ng_alg (1.05x) | ng, ng_untiled (1.11x) |
+| VRR_D_P_SAMECENTER | orig, ng_untiled (1.00x) | ng_alg, ng_untiled, orig, ng1 (1.02x) | ng, ng1 (1.04x) | ng_untiled (1.05x) | orig, ng_untiled, ng_alg (1.00x) | ng_untiled (1.15x) |
+| VRR_F_S_SAMECENTER | orig, ng1 (1.00x) | ng_alg, ng_untiled, ng1 (1.12x) | ng_alg, ng_untiled, ng1, ng, orig (1.02x) | ng, ng_untiled, ng_alg, ng1 (1.10x) | ng_alg, ng1, ng, ng_untiled (1.03x) | ng, ng_untiled (1.10x) |
+| VRR_P_D_SAMECENTER | ng_untiled, ng_alg, ng (1.04x) | orig, ng_alg, ng_untiled, ng1 (1.00x) | ng1, ng_untiled, orig (1.02x) | ng_alg, ng_untiled (1.07x) | orig, ng_untiled (1.00x) | ng_untiled (1.18x) |
+| VRR_S_F_SAMECENTER | ng_untiled, ng_alg (1.06x) | ng_alg, ng_untiled, ng1, ng (1.09x) | ng_untiled, ng, ng_alg, ng1, orig (1.03x) | ng1, ng, ng_alg, ng_untiled (1.07x) | ng_alg, ng, ng_untiled, ng1 (1.05x) | ng, ng_untiled (1.05x) |
+| VRR_D_D_SAMECENTER | ng1 (1.06x) | ng_alg, ng_untiled, ng, ng1 (1.07x) | ng (1.26x) | ng1, ng (1.10x) | ng_alg, ng1, ng_untiled, orig (1.02x) | ng_untiled, orig (1.01x) |
+| VRR_F_P_SAMECENTER | ng, ng1 (1.07x) | ng1, ng, orig, ng_untiled (1.00x) | ng (1.16x) | ng_alg, ng_untiled (1.14x) | ng_alg, ng_untiled, ng, orig, ng1 (1.02x) | orig, ng1 (1.00x) |
+| VRR_G_S_SAMECENTER | ng_untiled, orig, ng, ng_alg (1.01x) | orig, ng (1.00x) | ng, orig, ng_alg, ng_untiled (1.00x) | ng (1.12x) | ng, ng_alg, ng_untiled, ng1, orig (1.03x) | ng1 (1.15x) |
+| VRR_P_F_SAMECENTER | ng1, ng, ng_untiled (1.07x) | orig, ng, ng_alg (1.00x) | ng (1.08x) | ng_untiled, ng_alg, ng (1.11x) | ng_alg, ng_untiled (1.05x) | ng_untiled, orig, ng_alg (1.02x) |
+| VRR_S_G_SAMECENTER | ng, ng_untiled (1.11x) | ng, ng_untiled, ng_alg (1.05x) | orig, ng, ng1 (1.00x) | ng (1.12x) | ng, ng_untiled, ng_alg, orig, ng1 (1.02x) | ng1 (1.18x) |
+| VRR_D_F_SAMECENTER | ng_alg, ng, orig, ng_untiled (1.01x) | ng, ng_untiled, orig, ng_alg, ng1 (1.01x) | ng (2.15x) | ng1, ng_untiled, ng_alg (1.08x) | ng1, ng_alg, ng_untiled (1.03x) | ng (1.25x) |
+| VRR_F_D_SAMECENTER | orig, ng_untiled, ng, ng_alg (1.00x) | ng_untiled, orig, ng, ng_alg (1.01x) | ng (2.10x) | ng1 (1.14x) | ng1, ng_untiled, ng_alg, ng, orig (1.03x) | ng, ng_untiled (1.21x) |
+| VRR_G_P_SAMECENTER | ng_untiled (1.07x) | ng_alg, orig, ng, ng_untiled (1.00x) | ng (1.70x) | ng_untiled, ng1, ng, ng_alg (1.09x) | ng, ng1, ng_untiled, ng_alg (1.04x) | ng, orig (1.02x) |
+| VRR_H_S_SAMECENTER | ng1 (1.16x) | ng1, ng_alg, ng_untiled (1.09x) | ng, ng_untiled, ng_alg, orig (1.03x) | ng_alg, ng_untiled (1.05x) | orig, ng_alg (1.00x) | orig, ng1 (1.00x) |
+| VRR_P_G_SAMECENTER | ng (1.07x) | ng_untiled, ng, ng_alg, orig (1.01x) | ng (1.79x) | ng_untiled, ng_alg, ng1 (1.08x) | ng_untiled, ng_alg, ng1, orig, ng (1.01x) | ng_untiled, ng, ng_alg, ng1 (1.03x) |
+| VRR_S_H_SAMECENTER | ng, ng1 (1.15x) | ng1, ng, ng_alg (1.09x) | ng1, ng_alg, ng_untiled, orig (1.02x) | orig, ng_untiled (1.00x) | orig (1.00x) | orig, ng1 (1.00x) |
+| VRR_D_G_SAMECENTER | ng1, ng_untiled, ng_alg, ng, orig (1.02x) | orig, ng_untiled, ng1 (1.00x) | ng (2.60x) | ng_untiled, ng_alg, ng (1.10x) | orig (1.00x) | ng (1.41x) |
+| VRR_F_F_SAMECENTER | orig, ng_untiled, ng (1.00x) | orig, ng1 (1.00x) | ng (2.45x) | ng_alg, ng_untiled, orig, ng1 (1.02x) | ng_untiled, ng, ng_alg (1.07x) | ng (1.52x) |
+| VRR_G_D_SAMECENTER | ng, orig (1.02x) | ng, orig, ng_untiled, ng_alg (1.02x) | ng (2.18x) | orig, ng (1.00x) | orig (1.00x) | ng (1.35x) |
+| VRR_H_P_SAMECENTER | ng1 (1.03x) | ng1, orig (1.00x) | ng (2.49x) | ng, ng1 (1.12x) | ng1 (1.05x) | ng (1.71x) |
+| VRR_I_S_SAMECENTER | ng_alg (1.23x) | ng_alg, ng_untiled, ng (1.13x) | ng (1.12x) | ng_untiled, ng, ng_alg (1.14x) | orig, ng_alg, ng1 (1.00x) | orig (1.00x) |
+| VRR_P_H_SAMECENTER | ng1, ng_alg, ng_untiled (1.04x) | ng_untiled, orig, ng_alg, ng (1.01x) | ng (2.51x) | ng1, ng (1.21x) | ng (1.13x) | ng (1.86x) |
+| VRR_S_I_SAMECENTER | ng_alg, ng_untiled (1.14x) | ng, ng_untiled, ng1, ng_alg (1.09x) | ng (1.11x) | ng_untiled, ng_alg, ng (1.12x) | orig (1.00x) | orig (1.00x) |
+| VRR_D_H_SAMECENTER | ng_alg, ng, ng_untiled (1.06x) | ng_alg, ng, ng_untiled (1.05x) | ng (2.25x) | ng1, ng_alg, ng, ng_untiled (1.04x) | ng, ng1, ng_untiled, orig, ng_alg (1.02x) | ng (1.45x) |
+| VRR_F_G_SAMECENTER | ng_alg, ng_untiled, ng (1.05x) | ng1, orig, ng, ng_untiled, ng_alg (1.00x) | ng (2.96x) | ng_untiled, ng_alg, orig (1.02x) | ng_untiled, ng_alg, orig, ng (1.01x) | ng (1.88x) |
+| VRR_G_F_SAMECENTER | ng_untiled, ng_alg (1.11x) | ng_untiled, ng_alg (1.12x) | ng (3.13x) | ng1, ng_untiled, ng_alg (1.04x) | ng1, ng_untiled, ng_alg (1.05x) | ng (2.12x) |
+| VRR_H_D_SAMECENTER | ng1, ng_alg, ng_untiled, ng (1.04x) | ng_untiled, ng_alg, ng (1.03x) | ng (2.27x) | ng, ng1, ng_untiled, ng_alg (1.07x) | ng, ng_alg, ng_untiled, ng1 (1.05x) | ng (1.54x) |
+| VRR_I_P_SAMECENTER | orig, ng_untiled, ng_alg, ng1 (1.00x) | ng_untiled, ng_alg, ng1, orig (1.02x) | ng (1.99x) | ng1 (1.11x) | ng1, orig (1.02x) | ng (1.36x) |
+| VRR_J_S_SAMECENTER | ng1, orig (1.02x) | orig, ng1 (1.00x) | ng (1.30x) | orig, ng (1.00x) | ng, orig, ng_untiled (1.00x) | ng (1.35x) |
+| VRR_P_I_SAMECENTER | ng (1.07x) | ng_alg, ng, orig, ng_untiled (1.01x) | ng (1.74x) | ng_alg, ng1, ng_untiled (1.06x) | ng1, orig, ng_alg, ng_untiled, ng (1.01x) | ng (1.26x) |
+| VRR_S_J_SAMECENTER | ng1 (1.08x) | ng1, orig (1.00x) | ng (1.39x) | orig, ng (1.00x) | ng_untiled, ng_alg, orig, ng (1.02x) | ng (1.26x) |
+| VRR_D_I_SAMECENTER | ng_untiled, ng1, orig (1.03x) | orig, ng_untiled, ng_alg, ng1 (1.00x) | ng (2.35x) | orig, ng1, ng_untiled, ng, ng_alg (1.00x) | ng1, orig, ng_untiled, ng_alg, ng (1.02x) | ng (1.99x) |
+| VRR_F_H_SAMECENTER | ng1, orig, ng, ng_alg, ng_untiled (1.01x) | orig, ng1, ng_alg, ng_untiled, ng (1.00x) | ng (2.86x) | ng1, ng_alg, ng_untiled (1.04x) | ng1, ng_untiled, ng_alg (1.05x) | ng (2.00x) |
+| VRR_G_G_SAMECENTER | ng_untiled, ng, ng_alg, ng1, orig (1.03x) | orig, ng_untiled, ng_alg, ng1 (1.00x) | ng (2.62x) | orig, ng1, ng_alg, ng_untiled, ng (1.00x) | ng1, orig, ng_untiled, ng_alg, ng (1.01x) | ng (1.62x) |
+| VRR_H_F_SAMECENTER | ng1, ng, ng_alg, ng_untiled, orig (1.02x) | ng_alg, ng_untiled, orig, ng, ng1 (1.00x) | ng (2.80x) | ng1, ng_untiled, orig, ng_alg, ng (1.01x) | ng1, ng_untiled, ng_alg, orig (1.02x) | ng (1.61x) |
+| VRR_I_D_SAMECENTER | ng_untiled, ng, ng_alg (1.05x) | ng_alg, ng_untiled, orig (1.01x) | ng (2.55x) | ng1, ng_alg, ng_untiled (1.04x) | ng1 (1.07x) | ng (1.96x) |
+| VRR_J_P_SAMECENTER | ng_untiled, ng_alg (1.05x) | ng_untiled, ng_alg, ng1, orig (1.03x) | ng (1.91x) | ng1, ng_untiled, ng_alg, orig (1.02x) | ng_untiled, ng1, ng_alg, ng (1.03x) | ng (1.51x) |
+| VRR_K_S_SAMECENTER | ng, ng_untiled (2.18x) | ng_untiled (1.90x) | ng (1.80x) | ng, ng_untiled (2.39x) | ng_untiled, ng (2.15x) | ng_untiled (2.05x) |
+| VRR_P_J_SAMECENTER | ng_untiled, ng_alg, ng1 (1.07x) | ng_untiled, ng_alg, ng1 (1.10x) | ng (1.88x) | orig, ng1 (1.00x) | orig, ng1, ng_alg, ng_untiled (1.00x) | ng (1.52x) |
+| VRR_S_K_SAMECENTER | ng, ng_untiled (2.18x) | ng, ng_untiled (1.88x) | ng (1.80x) | ng, ng_untiled (2.32x) | ng_untiled, ng (2.17x) | ng_untiled, ng (2.04x) |
 
 ### Per kernel: double, nprim = 1 (us for 128000 points, mean ± sd; speedup vs orig ± sd)
 
@@ -240,7 +391,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | HRR_I_D_SAMECENTER | 7431.2 ± 21.8 | 7435.7 ± 84.0 | 6606.7 ± 45.3 | 5967.7 ± 284.1 | 6194.8 ± 171.3 | 1.00 ± 0.01 | 1.12 ± 0.01 | 1.25 ± 0.06 | 1.20 ± 0.03 |
 | HRR_J_P_SAMECENTER | 4700.4 ± 121.7 | 4778.9 ± 81.9 | 4161.6 ± 75.3 | 3645.2 ± 36.6 | 3658.7 ± 185.6 | 0.98 ± 0.03 | 1.13 ± 0.04 | 1.29 ± 0.04 | 1.28 ± 0.07 |
 | HRR_P_J_SAMECENTER | 4572.3 ± 70.6 | 5117.6 ± 219.8 | 4158.8 ± 43.7 | 3626.1 ± 42.0 | 3411.0 ± 43.1 | 0.89 ± 0.04 | 1.10 ± 0.02 | 1.26 ± 0.02 | 1.34 ± 0.03 |
-| VRR_S_S | 9.0 ± 0.4 | 9.0 ± 0.8 | 8.9 ± 0.6 | 8.5 ± 0.3 | 8.3 ± 0.1 | 0.99 ± 0.10 | 1.01 ± 0.09 | 1.06 ± 0.06 | 1.08 ± 0.06 |
 | VRR_P_S | 52.0 ± 5.5 | 48.3 ± 3.9 | 48.7 ± 3.5 | 51.1 ± 5.4 | 51.3 ± 5.4 | 1.08 ± 0.14 | 1.07 ± 0.14 | 1.02 ± 0.15 | 1.01 ± 0.15 |
 | VRR_S_P | 48.0 ± 3.3 | 45.2 ± 1.0 | 44.9 ± 1.0 | 49.4 ± 6.5 | 45.4 ± 1.0 | 1.06 ± 0.08 | 1.07 ± 0.08 | 0.97 ± 0.14 | 1.06 ± 0.08 |
 | VRR_D_S | 63.3 ± 7.9 | 66.9 ± 8.0 | 62.4 ± 6.9 | 67.4 ± 8.1 | 67.2 ± 8.4 | 0.95 ± 0.16 | 1.02 ± 0.17 | 0.94 ± 0.16 | 0.94 ± 0.17 |
@@ -285,7 +435,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | VRR_K_S | 3694.7 ± 73.6 | 3294.0 ± 138.0 | 2068.6 ± 20.2 | 1692.5 ± 27.7 | 1702.1 ± 35.3 | 1.12 ± 0.05 | 1.79 ± 0.04 | 2.18 ± 0.06 | 2.17 ± 0.06 |
 | VRR_P_J | 10275.2 ± 309.7 | 6102.5 ± 363.6 | 5545.2 ± 164.4 | 3596.8 ± 182.9 | 3729.3 ± 80.8 | 1.68 ± 0.11 | 1.85 ± 0.08 | 2.86 ± 0.17 | 2.76 ± 0.10 |
 | VRR_S_K | 3432.8 ± 47.2 | 3099.2 ± 76.1 | 1866.9 ± 107.0 | 1707.1 ± 67.7 | 1704.3 ± 39.9 | 1.11 ± 0.03 | 1.84 ± 0.11 | 2.01 ± 0.08 | 2.01 ± 0.05 |
-| VRR_S_S_SAMECENTER | 8.6 ± 0.7 | 8.8 ± 0.5 | 8.9 ± 1.2 | 8.5 ± 0.5 | 8.2 ± 0.6 | 0.98 ± 0.10 | 0.96 ± 0.15 | 1.01 ± 0.10 | 1.05 ± 0.12 |
 | VRR_P_S_SAMECENTER | 45.8 ± 1.8 | 45.4 ± 1.1 | 44.9 ± 1.8 | 45.1 ± 1.4 | 45.3 ± 1.4 | 1.01 ± 0.05 | 1.02 ± 0.06 | 1.01 ± 0.05 | 1.01 ± 0.05 |
 | VRR_S_P_SAMECENTER | 42.1 ± 4.4 | 45.4 ± 9.5 | 42.5 ± 5.4 | 42.3 ± 4.8 | 42.3 ± 5.0 | 0.93 ± 0.22 | 0.99 ± 0.16 | 0.99 ± 0.15 | 0.99 ± 0.16 |
 | VRR_D_S_SAMECENTER | 69.5 ± 0.9 | 76.3 ± 2.7 | 69.9 ± 0.9 | 69.7 ± 0.8 | 69.6 ± 1.0 | 0.91 ± 0.03 | 0.99 ± 0.02 | 1.00 ± 0.02 | 1.00 ± 0.02 |
@@ -391,7 +540,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | HRR_I_D_SAMECENTER | 9815.8 ± 152.6 | 9678.0 ± 180.4 | 7965.0 ± 63.4 | 7466.8 ± 71.1 | 7352.5 ± 316.4 | 1.01 ± 0.02 | 1.23 ± 0.02 | 1.31 ± 0.02 | 1.34 ± 0.06 |
 | HRR_J_P_SAMECENTER | 6809.8 ± 334.3 | 6843.0 ± 427.1 | 5592.1 ± 62.7 | 4875.8 ± 167.3 | 4732.2 ± 154.8 | 1.00 ± 0.08 | 1.22 ± 0.06 | 1.40 ± 0.08 | 1.44 ± 0.08 |
 | HRR_P_J_SAMECENTER | 6605.9 ± 79.7 | 7181.1 ± 140.2 | 5539.1 ± 180.1 | 4839.4 ± 49.1 | 4517.6 ± 134.5 | 0.92 ± 0.02 | 1.19 ± 0.04 | 1.37 ± 0.02 | 1.46 ± 0.05 |
-| VRR_S_S | 20.2 ± 0.3 | 19.8 ± 0.4 | 19.7 ± 0.3 | 19.8 ± 0.3 | 19.8 ± 0.0 | 1.02 ± 0.03 | 1.02 ± 0.02 | 1.02 ± 0.02 | 1.02 ± 0.02 |
 | VRR_P_S | 106.3 ± 9.9 | 97.1 ± 7.2 | 97.0 ± 7.5 | 102.8 ± 9.5 | 102.6 ± 8.6 | 1.09 ± 0.13 | 1.10 ± 0.13 | 1.03 ± 0.14 | 1.04 ± 0.13 |
 | VRR_S_P | 106.9 ± 10.3 | 97.9 ± 6.6 | 98.9 ± 8.1 | 103.7 ± 9.3 | 103.4 ± 8.7 | 1.09 ± 0.13 | 1.08 ± 0.14 | 1.03 ± 0.14 | 1.03 ± 0.13 |
 | VRR_D_S | 131.3 ± 15.3 | 138.7 ± 12.3 | 126.4 ± 16.2 | 143.3 ± 14.6 | 147.2 ± 12.9 | 0.95 ± 0.14 | 1.04 ± 0.18 | 0.92 ± 0.14 | 0.89 ± 0.13 |
@@ -436,7 +584,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | VRR_K_S | 7202.6 ± 111.7 | 7085.1 ± 317.6 | 4631.4 ± 48.9 | 3689.6 ± 39.3 | 3756.4 ± 54.5 | 1.02 ± 0.05 | 1.56 ± 0.03 | 1.95 ± 0.04 | 1.92 ± 0.04 |
 | VRR_P_J | 20657.1 ± 106.4 | 11919.0 ± 239.4 | 10859.9 ± 558.0 | 8064.9 ± 466.1 | 8446.0 ± 374.0 | 1.73 ± 0.04 | 1.90 ± 0.10 | 2.56 ± 0.15 | 2.45 ± 0.11 |
 | VRR_S_K | 6958.1 ± 121.6 | 6876.1 ± 349.0 | 4282.8 ± 211.2 | 3656.3 ± 71.4 | 3684.4 ± 118.4 | 1.01 ± 0.05 | 1.62 ± 0.09 | 1.90 ± 0.05 | 1.89 ± 0.07 |
-| VRR_S_S_SAMECENTER | 21.4 ± 0.8 | 20.5 ± 0.2 | 20.5 ± 0.1 | 20.8 ± 0.1 | 20.8 ± 0.4 | 1.05 ± 0.04 | 1.05 ± 0.04 | 1.03 ± 0.04 | 1.03 ± 0.04 |
 | VRR_P_S_SAMECENTER | 93.5 ± 0.9 | 91.2 ± 1.1 | 90.9 ± 1.5 | 89.4 ± 1.1 | 92.1 ± 4.0 | 1.03 ± 0.02 | 1.03 ± 0.02 | 1.05 ± 0.02 | 1.02 ± 0.04 |
 | VRR_S_P_SAMECENTER | 87.8 ± 8.6 | 85.5 ± 9.5 | 86.8 ± 4.0 | 88.4 ± 0.5 | 90.5 ± 2.4 | 1.03 ± 0.15 | 1.01 ± 0.11 | 0.99 ± 0.10 | 0.97 ± 0.10 |
 | VRR_D_S_SAMECENTER | 144.3 ± 1.5 | 150.0 ± 2.3 | 148.7 ± 7.6 | 143.5 ± 0.9 | 144.0 ± 1.2 | 0.96 ± 0.02 | 0.97 ± 0.05 | 1.01 ± 0.01 | 1.00 ± 0.01 |
@@ -542,7 +689,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | HRR_I_D_SAMECENTER | 36738.3 ± 360.4 | 33904.8 ± 1094.0 | 26519.1 ± 897.2 | 22617.5 ± 1032.2 | 18729.2 ± 433.2 | 1.08 ± 0.04 | 1.39 ± 0.05 | 1.62 ± 0.08 | 1.96 ± 0.05 |
 | HRR_J_P_SAMECENTER | 31279.8 ± 1970.2 | 26329.9 ± 2519.7 | 22776.1 ± 1606.5 | 20777.5 ± 2240.3 | 16046.4 ± 76.1 | 1.19 ± 0.14 | 1.37 ± 0.13 | 1.51 ± 0.19 | 1.95 ± 0.12 |
 | HRR_P_J_SAMECENTER | 30033.8 ± 1026.0 | 28844.2 ± 1040.7 | 20667.3 ± 1151.7 | 20572.4 ± 1391.6 | 15281.4 ± 805.7 | 1.04 ± 0.05 | 1.45 ± 0.09 | 1.46 ± 0.11 | 1.97 ± 0.12 |
-| VRR_S_S | 126.1 ± 28.7 | 121.6 ± 26.7 | 127.4 ± 37.6 | 106.5 ± 0.9 | 107.7 ± 3.9 | 1.04 ± 0.33 | 0.99 ± 0.37 | 1.18 ± 0.27 | 1.17 ± 0.27 |
 | VRR_P_S | 984.0 ± 6.9 | 1057.7 ± 19.1 | 1056.4 ± 14.4 | 969.8 ± 8.7 | 1006.6 ± 30.8 | 0.93 ± 0.02 | 0.93 ± 0.01 | 1.01 ± 0.01 | 0.98 ± 0.03 |
 | VRR_S_P | 991.6 ± 13.9 | 1046.3 ± 6.1 | 1055.7 ± 12.7 | 986.4 ± 20.3 | 968.4 ± 7.0 | 0.95 ± 0.01 | 0.94 ± 0.02 | 1.01 ± 0.02 | 1.02 ± 0.02 |
 | VRR_D_S | 1622.2 ± 125.8 | 1553.8 ± 99.1 | 1448.5 ± 79.0 | 1518.3 ± 95.2 | 1518.6 ± 99.7 | 1.04 ± 0.10 | 1.12 ± 0.11 | 1.07 ± 0.11 | 1.07 ± 0.11 |
@@ -587,7 +733,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | VRR_K_S | 44977.9 ± 1737.5 | 44968.0 ± 738.4 | 31653.3 ± 240.3 | 25777.0 ± 1625.2 | 22206.7 ± 309.0 | 1.00 ± 0.04 | 1.42 ± 0.06 | 1.74 ± 0.13 | 2.03 ± 0.08 |
 | VRR_P_J | 111006.4 ± 985.5 | 69345.8 ± 892.2 | 62473.7 ± 2641.1 | 50022.1 ± 1191.4 | 45883.3 ± 1979.3 | 1.60 ± 0.03 | 1.78 ± 0.08 | 2.22 ± 0.06 | 2.42 ± 0.11 |
 | VRR_S_K | 44511.6 ± 1674.2 | 43766.8 ± 2570.7 | 30456.1 ± 3150.7 | 25813.4 ± 1393.7 | 22139.0 ± 830.2 | 1.02 ± 0.07 | 1.46 ± 0.16 | 1.72 ± 0.11 | 2.01 ± 0.11 |
-| VRR_S_S_SAMECENTER | 126.7 ± 28.9 | 131.5 ± 42.8 | 144.2 ± 49.1 | 117.1 ± 14.2 | 109.5 ± 4.5 | 0.96 ± 0.38 | 0.88 ± 0.36 | 1.08 ± 0.28 | 1.16 ± 0.27 |
 | VRR_P_S_SAMECENTER | 995.2 ± 99.2 | 1017.1 ± 94.5 | 984.9 ± 107.6 | 971.1 ± 109.2 | 862.0 ± 11.4 | 0.98 ± 0.13 | 1.01 ± 0.15 | 1.02 ± 0.15 | 1.15 ± 0.12 |
 | VRR_S_P_SAMECENTER | 969.5 ± 97.6 | 1004.7 ± 67.6 | 1019.1 ± 19.5 | 971.6 ± 93.8 | 919.6 ± 72.3 | 0.96 ± 0.12 | 0.95 ± 0.10 | 1.00 ± 0.14 | 1.05 ± 0.13 |
 | VRR_D_S_SAMECENTER | 1765.2 ± 148.9 | 1777.2 ± 120.8 | 1816.1 ± 152.3 | 1719.9 ± 73.5 | 1687.2 ± 52.9 | 0.99 ± 0.11 | 0.97 ± 0.12 | 1.03 ± 0.10 | 1.05 ± 0.09 |
@@ -693,7 +838,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | HRR_I_D_SAMECENTER | 1769.7 ± 23.4 | 1850.4 ± 19.4 | 1366.3 ± 77.3 | 1213.3 ± 4.6 | 1269.9 ± 29.4 | 0.96 ± 0.02 | 1.30 ± 0.08 | 1.46 ± 0.02 | 1.39 ± 0.04 |
 | HRR_J_P_SAMECENTER | 1515.2 ± 24.7 | 1441.4 ± 126.4 | 1166.3 ± 63.8 | 907.6 ± 11.0 | 944.8 ± 18.0 | 1.05 ± 0.09 | 1.30 ± 0.07 | 1.67 ± 0.03 | 1.60 ± 0.04 |
 | HRR_P_J_SAMECENTER | 1459.1 ± 18.7 | 1616.1 ± 47.2 | 1090.9 ± 26.0 | 900.1 ± 9.1 | 948.1 ± 8.2 | 0.90 ± 0.03 | 1.34 ± 0.04 | 1.62 ± 0.03 | 1.54 ± 0.02 |
-| VRR_S_S | 4.7 ± 0.7 | 4.6 ± 0.5 | 4.5 ± 0.5 | 4.2 ± 0.2 | 4.2 ± 0.1 | 1.02 ± 0.19 | 1.03 ± 0.18 | 1.10 ± 0.17 | 1.11 ± 0.16 |
 | VRR_P_S | 27.2 ± 2.7 | 24.5 ± 1.8 | 24.4 ± 1.9 | 25.9 ± 2.4 | 26.0 ± 2.4 | 1.11 ± 0.14 | 1.12 ± 0.14 | 1.05 ± 0.14 | 1.05 ± 0.14 |
 | VRR_S_P | 26.5 ± 1.4 | 23.7 ± 1.3 | 23.1 ± 1.4 | 23.7 ± 1.5 | 24.7 ± 1.3 | 1.12 ± 0.08 | 1.15 ± 0.09 | 1.12 ± 0.09 | 1.07 ± 0.08 |
 | VRR_D_S | 34.6 ± 0.5 | 36.9 ± 1.4 | 31.2 ± 2.5 | 35.3 ± 2.7 | 36.5 ± 1.8 | 0.94 ± 0.04 | 1.11 ± 0.09 | 0.98 ± 0.08 | 0.95 ± 0.05 |
@@ -738,7 +882,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | VRR_K_S | 1946.6 ± 67.1 | 1509.4 ± 54.3 | 990.0 ± 16.7 | 869.4 ± 12.1 | 877.3 ± 29.3 | 1.29 ± 0.06 | 1.97 ± 0.08 | 2.24 ± 0.08 | 2.22 ± 0.11 |
 | VRR_P_J | 5183.4 ± 85.2 | 2645.9 ± 24.4 | 2255.5 ± 171.6 | 1958.6 ± 58.7 | 1891.2 ± 11.9 | 1.96 ± 0.04 | 2.30 ± 0.18 | 2.65 ± 0.09 | 2.74 ± 0.05 |
 | VRR_S_K | 1831.4 ± 58.9 | 1598.2 ± 81.8 | 1024.5 ± 43.4 | 882.2 ± 51.6 | 854.6 ± 8.1 | 1.15 ± 0.07 | 1.79 ± 0.10 | 2.08 ± 0.14 | 2.14 ± 0.07 |
-| VRR_S_S_SAMECENTER | 4.0 ± 0.4 | 3.9 ± 0.4 | 3.9 ± 0.4 | 3.7 ± 0.0 | 3.7 ± 0.0 | 1.04 ± 0.15 | 1.03 ± 0.15 | 1.10 ± 0.11 | 1.09 ± 0.11 |
 | VRR_P_S_SAMECENTER | 21.6 ± 1.5 | 21.3 ± 0.9 | 21.7 ± 1.2 | 21.5 ± 1.1 | 21.8 ± 1.0 | 1.01 ± 0.08 | 1.00 ± 0.09 | 1.00 ± 0.09 | 0.99 ± 0.08 |
 | VRR_S_P_SAMECENTER | 21.6 ± 2.3 | 21.0 ± 1.8 | 21.2 ± 1.3 | 20.8 ± 1.6 | 21.0 ± 1.7 | 1.03 ± 0.14 | 1.02 ± 0.12 | 1.04 ± 0.14 | 1.03 ± 0.14 |
 | VRR_D_S_SAMECENTER | 34.8 ± 0.5 | 37.4 ± 3.3 | 34.3 ± 0.7 | 34.1 ± 0.4 | 33.7 ± 0.5 | 0.93 ± 0.08 | 1.01 ± 0.03 | 1.02 ± 0.02 | 1.03 ± 0.02 |
@@ -844,7 +987,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | HRR_I_D_SAMECENTER | 2616.1 ± 50.9 | 2770.8 ± 97.6 | 1922.8 ± 159.4 | 1652.2 ± 27.4 | 1711.5 ± 24.7 | 0.94 ± 0.04 | 1.36 ± 0.12 | 1.58 ± 0.04 | 1.53 ± 0.04 |
 | HRR_J_P_SAMECENTER | 2456.1 ± 70.0 | 2376.9 ± 260.4 | 1771.1 ± 107.6 | 1353.3 ± 34.9 | 1385.1 ± 6.4 | 1.03 ± 0.12 | 1.39 ± 0.09 | 1.81 ± 0.07 | 1.77 ± 0.05 |
 | HRR_P_J_SAMECENTER | 2310.0 ± 7.0 | 2565.1 ± 40.2 | 1780.1 ± 54.0 | 1346.3 ± 2.2 | 1388.3 ± 20.0 | 0.90 ± 0.01 | 1.30 ± 0.04 | 1.72 ± 0.01 | 1.66 ± 0.02 |
-| VRR_S_S | 10.2 ± 0.6 | 9.7 ± 0.5 | 9.8 ± 0.2 | 9.8 ± 0.2 | 9.5 ± 0.2 | 1.05 ± 0.08 | 1.04 ± 0.06 | 1.04 ± 0.06 | 1.07 ± 0.07 |
 | VRR_P_S | 54.8 ± 7.2 | 49.5 ± 5.1 | 49.8 ± 4.9 | 53.4 ± 5.6 | 53.3 ± 5.3 | 1.11 ± 0.18 | 1.10 ± 0.18 | 1.03 ± 0.17 | 1.03 ± 0.17 |
 | VRR_S_P | 55.1 ± 5.7 | 49.2 ± 3.7 | 49.9 ± 4.3 | 53.7 ± 5.9 | 53.6 ± 5.2 | 1.12 ± 0.14 | 1.10 ± 0.15 | 1.03 ± 0.16 | 1.03 ± 0.15 |
 | VRR_D_S | 68.7 ± 5.7 | 72.7 ± 1.9 | 65.4 ± 5.8 | 74.2 ± 6.0 | 74.0 ± 5.1 | 0.95 ± 0.08 | 1.05 ± 0.13 | 0.93 ± 0.11 | 0.93 ± 0.10 |
@@ -889,7 +1031,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | VRR_K_S | 3793.9 ± 62.8 | 3272.3 ± 84.3 | 2134.1 ± 101.4 | 1776.6 ± 45.1 | 1782.6 ± 41.4 | 1.16 ± 0.04 | 1.78 ± 0.09 | 2.14 ± 0.06 | 2.13 ± 0.06 |
 | VRR_P_J | 10647.5 ± 301.0 | 5500.0 ± 6.9 | 4722.3 ± 242.4 | 3925.2 ± 66.9 | 3910.4 ± 53.0 | 1.94 ± 0.05 | 2.25 ± 0.13 | 2.71 ± 0.09 | 2.72 ± 0.09 |
 | VRR_S_K | 3665.5 ± 88.3 | 3358.2 ± 160.2 | 2184.1 ± 83.9 | 1787.2 ± 56.8 | 1774.8 ± 22.1 | 1.09 ± 0.06 | 1.68 ± 0.08 | 2.05 ± 0.08 | 2.07 ± 0.06 |
-| VRR_S_S_SAMECENTER | 9.5 ± 0.5 | 9.1 ± 0.5 | 9.4 ± 0.5 | 9.4 ± 0.2 | 9.3 ± 0.4 | 1.04 ± 0.08 | 1.01 ± 0.08 | 1.02 ± 0.05 | 1.03 ± 0.07 |
 | VRR_P_S_SAMECENTER | 46.8 ± 1.8 | 46.8 ± 1.4 | 47.0 ± 1.1 | 47.0 ± 0.5 | 46.9 ± 1.3 | 1.00 ± 0.05 | 1.00 ± 0.04 | 1.00 ± 0.04 | 1.00 ± 0.05 |
 | VRR_S_P_SAMECENTER | 47.6 ± 1.1 | 48.8 ± 4.4 | 45.0 ± 5.8 | 44.9 ± 5.5 | 44.7 ± 5.5 | 0.98 ± 0.09 | 1.06 ± 0.14 | 1.06 ± 0.13 | 1.07 ± 0.13 |
 | VRR_D_S_SAMECENTER | 77.7 ± 0.6 | 79.2 ± 3.0 | 74.4 ± 0.9 | 74.4 ± 0.9 | 74.3 ± 1.3 | 0.98 ± 0.04 | 1.04 ± 0.02 | 1.04 ± 0.01 | 1.05 ± 0.02 |
@@ -995,7 +1136,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | HRR_I_D_SAMECENTER | 11239.8 ± 460.7 | 12442.1 ± 669.7 | 8559.7 ± 706.0 | 6611.3 ± 191.2 | 6697.4 ± 200.9 | 0.90 ± 0.06 | 1.31 ± 0.12 | 1.70 ± 0.09 | 1.68 ± 0.09 |
 | HRR_J_P_SAMECENTER | 11733.2 ± 133.8 | 11733.5 ± 1241.5 | 8357.5 ± 575.3 | 6561.7 ± 108.3 | 6168.3 ± 153.0 | 1.00 ± 0.11 | 1.40 ± 0.10 | 1.79 ± 0.04 | 1.90 ± 0.05 |
 | HRR_P_J_SAMECENTER | 11599.0 ± 72.8 | 11596.7 ± 10.7 | 9205.0 ± 415.1 | 6419.2 ± 90.9 | 6704.2 ± 396.1 | 1.00 ± 0.01 | 1.26 ± 0.06 | 1.81 ± 0.03 | 1.73 ± 0.10 |
-| VRR_S_S | 58.7 ± 3.4 | 55.1 ± 0.6 | 54.9 ± 0.9 | 55.0 ± 1.1 | 55.4 ± 0.5 | 1.06 ± 0.06 | 1.07 ± 0.06 | 1.07 ± 0.07 | 1.06 ± 0.06 |
 | VRR_P_S | 389.5 ± 86.5 | 329.3 ± 61.7 | 343.6 ± 78.9 | 333.5 ± 2.0 | 337.1 ± 2.4 | 1.18 ± 0.34 | 1.13 ± 0.36 | 1.17 ± 0.26 | 1.16 ± 0.26 |
 | VRR_S_P | 392.8 ± 43.1 | 379.2 ± 67.0 | 373.7 ± 72.4 | 369.3 ± 27.3 | 371.7 ± 11.2 | 1.04 ± 0.22 | 1.05 ± 0.23 | 1.06 ± 0.14 | 1.06 ± 0.12 |
 | VRR_D_S | 639.0 ± 114.0 | 628.3 ± 133.9 | 633.0 ± 28.8 | 631.8 ± 28.6 | 623.7 ± 36.9 | 1.02 ± 0.28 | 1.01 ± 0.19 | 1.01 ± 0.19 | 1.02 ± 0.19 |
@@ -1040,7 +1180,6 @@ Kernels more than 10x less accurate than orig (and above 1e-14 double / 1e-6 flo
 | VRR_K_S | 21156.4 ± 349.8 | 19748.5 ± 1404.9 | 12708.7 ± 1313.9 | 10204.4 ± 374.6 | 10310.3 ± 338.5 | 1.07 ± 0.08 | 1.66 ± 0.17 | 2.07 ± 0.08 | 2.05 ± 0.08 |
 | VRR_P_J | 56781.3 ± 252.5 | 33694.1 ± 378.3 | 28763.1 ± 286.9 | 26696.0 ± 483.2 | 21435.3 ± 186.9 | 1.69 ± 0.02 | 1.97 ± 0.02 | 2.13 ± 0.04 | 2.65 ± 0.03 |
 | VRR_S_K | 20669.1 ± 251.6 | 19534.7 ± 104.4 | 14305.3 ± 471.7 | 11077.1 ± 235.6 | 10097.7 ± 583.0 | 1.06 ± 0.01 | 1.44 ± 0.05 | 1.87 ± 0.05 | 2.05 ± 0.12 |
-| VRR_S_S_SAMECENTER | 56.9 ± 1.3 | 56.3 ± 0.4 | 55.3 ± 0.2 | 55.6 ± 0.8 | 56.4 ± 0.9 | 1.01 ± 0.02 | 1.03 ± 0.02 | 1.02 ± 0.03 | 1.01 ± 0.03 |
 | VRR_P_S_SAMECENTER | 388.8 ± 89.6 | 385.6 ± 75.1 | 346.7 ± 58.8 | 312.2 ± 2.8 | 309.8 ± 3.7 | 1.01 ± 0.30 | 1.12 ± 0.32 | 1.25 ± 0.29 | 1.26 ± 0.29 |
 | VRR_S_P_SAMECENTER | 356.7 ± 26.4 | 370.1 ± 52.0 | 327.7 ± 46.4 | 322.2 ± 40.9 | 307.9 ± 17.6 | 0.96 ± 0.15 | 1.09 ± 0.17 | 1.11 ± 0.16 | 1.16 ± 0.11 |
 | VRR_D_S_SAMECENTER | 671.9 ± 97.0 | 704.7 ± 125.7 | 689.1 ± 123.7 | 616.2 ± 8.9 | 616.3 ± 11.3 | 0.95 ± 0.22 | 0.97 ± 0.22 | 1.09 ± 0.16 | 1.09 ± 0.16 |

@@ -71,9 +71,10 @@ signatures and the generated kernels keep their interface. The original generato
 
 ## Results: AMD Threadripper 9960X (Zen 5), all kernels with LA + LB <= 8
 
-146 kernels (VRR / HRR, same / different center, both shell orders), float and double, nprim = 1, 2,
+144 kernels (VRR / HRR, same / different center, both shell orders; the two S|S kernels, which
+contain no recurrence, are timed but left out of all results), float and double, nprim = 1, 2,
 10. Each timing covers 128,000 grid points (1000 calls of 128-point sub-batches with distinct
-inputs), pinned to one hardware thread, boost off (4.2 GHz); 3 repeats, each a separate run with a
+inputs), pinned to one hardware thread, boost off (4.2 GHz); 5 repeats, each a separate run with a
 different code / data layout (see methodology below). Speedup over the original generator = ratio of
 the mean times; geometric mean over the kernels of each group, "round 1 -> **round 2**" (round 2 =
 the generator defaults now). Per-kernel mean ± standard deviation of every variant and speedups ± sd:
@@ -83,77 +84,96 @@ GCC 15.2.1, `-std=c++11 -O3 -march=native -ffast-math -fopenmp-simd` (the paper'
 
 | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 1.49 → **2.39** | 1.50 → **2.31** | 1.42 → **2.29** | 1.67 → **2.44** | 1.60 → **2.38** | 1.49 → **2.37** |
-| VRR same-center | 1.01 → **1.06** | 1.00 → **1.01** | 0.99 → **1.66** | 1.06 → **1.10** | 1.00 → **1.04** | 0.97 → **1.25** |
-| HRR | 1.05 → **1.58** | 1.04 → **1.62** | 1.01 → **1.98** | 1.15 → **1.67** | 1.12 → **1.67** | 1.03 → **1.74** |
-| HRR same-center | 1.01 → **1.08** | 0.99 → **1.11** | 0.97 → **1.29** | 1.02 → **1.10** | 1.01 → **1.14** | 0.96 → **1.16** |
-| all | 1.15 → **1.48** | 1.14 → **1.45** | 1.11 → **1.81** | 1.23 → **1.52** | 1.18 → **1.50** | 1.12 → **1.60** |
+| VRR | 1.49 → **2.40** | 1.49 → **2.34** | 1.42 → **2.33** | 1.72 → **2.51** | 1.62 → **2.42** | 1.50 → **2.36** |
+| VRR same-center | 1.01 → **1.05** | 0.99 → **1.01** | 0.98 → **1.64** | 1.05 → **1.10** | 0.99 → **1.04** | 0.99 → **1.23** |
+| HRR | 1.05 → **1.57** | 1.05 → **1.62** | 1.00 → **1.93** | 1.15 → **1.70** | 1.12 → **1.68** | 1.03 → **1.72** |
+| HRR same-center | 1.01 → **1.07** | 1.00 → **1.10** | 0.97 → **1.26** | 1.02 → **1.11** | 1.01 → **1.15** | 0.97 → **1.14** |
+| all | 1.15 → **1.46** | 1.14 → **1.45** | 1.10 → **1.79** | 1.23 → **1.54** | 1.18 → **1.51** | 1.13 → **1.58** |
 
 clang 22.1.8, same flags:
 
 | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR | 1.55 → **2.29** | 1.49 → **2.15** | 1.36 → **2.21** | 1.59 → **2.25** | 1.53 → **2.17** | 1.46 → **2.31** |
-| VRR same-center | 1.01 → **1.10** | 1.01 → **1.10** | 1.00 → **1.63** | 1.02 → **1.10** | 1.00 → **1.09** | 1.01 → **1.33** |
-| HRR | 1.18 → **1.76** | 1.23 → **1.94** | 1.18 → **2.18** | 1.26 → **1.82** | 1.28 → **1.96** | 1.25 → **2.10** |
-| HRR same-center | 1.01 → **1.19** | 1.02 → **1.24** | 1.03 → **1.38** | 1.00 → **1.23** | 0.99 → **1.29** | 0.95 → **1.32** |
-| all | 1.18 → **1.53** | 1.18 → **1.54** | 1.14 → **1.83** | 1.21 → **1.54** | 1.19 → **1.56** | 1.16 → **1.72** |
+| VRR | 1.53 → **2.26** | 1.49 → **2.16** | 1.37 → **2.21** | 1.62 → **2.28** | 1.55 → **2.23** | 1.47 → **2.33** |
+| VRR same-center | 1.00 → **1.09** | 1.00 → **1.09** | 0.99 → **1.62** | 1.02 → **1.09** | 1.00 → **1.09** | 1.02 → **1.32** |
+| HRR | 1.17 → **1.72** | 1.22 → **1.93** | 1.19 → **2.16** | 1.25 → **1.80** | 1.28 → **1.96** | 1.26 → **2.06** |
+| HRR same-center | 1.00 → **1.17** | 1.01 → **1.24** | 1.03 → **1.40** | 1.02 → **1.23** | 1.00 → **1.30** | 0.97 → **1.31** |
+| all | 1.17 → **1.51** | 1.18 → **1.54** | 1.14 → **1.83** | 1.22 → **1.54** | 1.20 → **1.57** | 1.18 → **1.71** |
 
-Only the 82 kernels with LA >= LB (the ones the host code uses), GCC: all 1.52 / 1.50 / 1.85
-(double, nprim = 1 / 2 / 10) and 1.58 / 1.55 / 1.65 (float), different-center VRR 2.53-2.76;
-clang: all 1.58 / 1.60 / 1.88 and 1.60 / 1.62 / 1.76.
+Only the 80 kernels with LA >= LB (the ones the host code uses), GCC: all 1.52 / 1.51 / 1.85 / 1.61 / 1.57 / 1.63
+(double then float, nprim = 1 / 2 / 10), different-center VRR 2.63-2.88; clang: all 1.58 / 1.60 / 1.88 / 1.61 / 1.63 / 1.75.
 
 The gains grow with L (GCC, round 2 vs original, geometric mean per LA + LB):
 
-| kernels | config | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| VRR | double n=1 | 1.08 | 1.03 | 1.10 | 1.29 | 1.84 | 2.15 | 2.53 | 3.48 | 4.57 |
-| VRR | float n=1 | 1.06 | 1.06 | 1.10 | 1.26 | 1.79 | 2.19 | 2.66 | 3.68 | 4.64 |
-| VRR | float n=2 | 1.05 | 1.07 | 1.09 | 1.25 | 1.74 | 2.14 | 2.61 | 3.67 | 4.33 |
-| HRR | double n=10 |  |  | 1.16 | 1.14 | 1.49 | 2.16 | 2.30 | 2.11 | 2.32 |
-| HRR | float n=10 |  |  | 1.08 | 0.98 | 1.29 | 1.66 | 1.88 | 1.98 | 2.18 |
-| VRR same-center | float n=1 | 1.06 | 1.05 | 1.07 | 1.10 | 1.02 | 1.08 | 1.10 | 1.16 | 1.13 |
-| VRR same-center | double n=10 | 1.13 | 1.00 | 1.03 | 1.07 | 1.12 | 1.58 | 1.97 | 2.34 | 2.26 |
+| kernels | config | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| VRR | double n=1 | 1.04 | 1.09 | 1.29 | 1.83 | 2.11 | 2.54 | 3.51 | 4.28 |
+| VRR | float n=1 | 1.05 | 1.10 | 1.27 | 1.78 | 2.17 | 2.92 | 3.67 | 4.59 |
+| VRR | float n=2 | 1.07 | 1.09 | 1.26 | 1.71 | 2.13 | 2.70 | 3.61 | 4.34 |
+| HRR | double n=10 |  | 1.10 | 1.16 | 1.45 | 2.02 | 2.22 | 2.06 | 2.27 |
+| HRR | float n=10 |  | 0.99 | 0.92 | 1.26 | 1.64 | 1.90 | 1.97 | 2.19 |
+| VRR same-center | float n=1 | 1.03 | 1.07 | 1.03 | 1.10 | 1.05 | 1.12 | 1.15 | 1.13 |
+| VRR same-center | double n=10 | 1.00 | 1.00 | 1.01 | 1.14 | 1.66 | 1.93 | 2.20 | 2.20 |
 
 Examples (GCC, ms for 128,000 points, mean ± sd; original / round 1 / round 2, speedup ± sd):
 
 | kernel | precision | nprim | original | round 1 | round 2 | speedup |
 | --- | --- | --- | --- | --- | --- | --- |
-| VRR G\|G | float | 1 | 24.13 ± 0.01 | 13.03 ± 0.48 | 3.92 ± 0.06 | 6.16 ± 0.10 |
-| VRR G\|F | double | 1 | 23.59 ± 0.07 | 11.40 ± 0.67 | 4.39 ± 0.02 | 5.37 ± 0.03 |
-| VRR F\|D | float | 2 | 3.33 ± 0.14 | 1.82 ± 0.03 | 1.11 ± 0.02 | 3.00 ± 0.13 |
-| HRR F\|F | double | 10 | 36.35 ± 0.65 | 39.24 ± 0.59 | 17.21 ± 0.54 | 2.11 ± 0.08 |
-| HRR H\|F | double | 10 | 99.89 ± 1.46 | 101.31 ± 3.81 | 39.86 ± 2.94 | 2.51 ± 0.19 |
-| HRR G\|G | float | 10 | 45.13 ± 1.45 | 43.53 ± 1.31 | 18.36 ± 0.46 | 2.46 ± 0.10 |
-| VRR G\|G same-center | double | 10 | 95.69 ± 1.19 | 97.85 ± 2.48 | 31.20 ± 0.30 | 3.07 ± 0.05 |
+| VRR G\|G | float | 1 | 24.15 ± 0.07 | 12.76 ± 0.04 | 3.95 ± 0.05 | 6.12 ± 0.09 |
+| VRR G\|F | double | 1 | 24.89 ± 2.94 | 11.62 ± 0.66 | 4.41 ± 0.02 | 5.64 ± 0.67 |
+| VRR F\|D | float | 2 | 3.34 ± 0.02 | 1.84 ± 0.04 | 1.10 ± 0.01 | 3.04 ± 0.03 |
+| HRR F\|F | double | 10 | 37.79 ± 1.03 | 38.84 ± 0.42 | 17.63 ± 0.24 | 2.14 ± 0.07 |
+| HRR H\|F | double | 10 | 99.06 ± 0.70 | 98.26 ± 2.22 | 40.44 ± 2.35 | 2.45 ± 0.14 |
+| HRR G\|G | float | 10 | 48.23 ± 3.32 | 42.85 ± 0.86 | 18.79 ± 0.68 | 2.57 ± 0.20 |
+| VRR G\|G same-center | double | 10 | 95.92 ± 2.82 | 97.79 ± 2.23 | 33.19 ± 3.12 | 2.89 ± 0.29 |
 
-**Precision of the timings.** The median relative standard deviation over the 3 repeats is 2.4%
-(GCC) and 3.6% (clang). Of the 5256 timings per compiler, 8-11% vary by more than 10% and 1.1-1.3%
-by more than 20%; these are almost always two agreeing repeats and one 2-3x slower one (e.g. round
-2 VRR G|F double nprim = 10: 35.8, 34.9, 93.5 ms), i.e. an unlucky code/data layout in that run (see
-methodology), not clock noise, since each timing lasts 1 ms to 0.6 s. Group averages hardly depend
-on this: the geometric means from the median of the 3 repeats instead of the mean
-(`summarize.py --median`, `summary_*_median.md`) differ by at most 0.06 (GCC VRR double nprim = 10,
-from two such outliers) and 0.03 (clang).
+**Precision of the timings.** The median relative standard deviation over the 5 repeats is 3.0%
+(GCC) and 4.4% (clang). Of the 5184 timings per compiler, 7.9% (GCC) / 10.4% (clang) vary by more
+than 10% and 1.1% / 0.7% by more than 20%; these are mostly repeats with one or two 1.3-3x slower
+layouts (e.g. round 2 VRR G|G double nprim = 1: 23.6, 8.9, 8.7, 8.8, 9.3 ms, GCC), i.e. unlucky code/data layouts in those runs (see
+methodology). Group averages hardly depend on this: the geometric means from the median of the
+repeats instead of the mean (`summarize.py --median`, `summary_*_median.md`) differ by at most
+0.04 (GCC) and 0.03 (clang).
+
+**Are the timings long enough?** They last 20 us to 0.5 s (a third under 1 ms). 24 kernels with large
+standard deviations were re-timed with 5 repeats at 128,000 and 1,280,000 points, with different
+layouts per repeat and with a fixed binary and layout (`sweep.py --fixed-layout`), and the 10
+smallest also with 10 timed passes over the same 128,000 points (`--passes 10`;
+`results/zen5/longtest/`, details in `ROUND2_REPORT.md` section 5.10):
+* With a fixed layout the run-to-run noise of timings >= 1 ms is small (median 1.2% GCC, 2.6% clang)
+  and 10x more points reduce it only a little (0.9%, 1.9%).
+* The large deviations come from the layout changes between repeats and persist with 10x more
+  points: the same layouts give the same slow repeats (VRR G|F double nprim = 10: 34.9, 41.7, 35.1,
+  34.6, 40.1 ms at 128,000 points, 35.6, 43.5, 35.6, 34.6, 40.8 ms per 128,000 at 1,280,000).
+* 10x more distinct points push the inputs out of the L3 cache (round 2 speedups 6% lower on
+  average, short timings noisier), which the host code does not see; 10 passes over the same points
+  do not reduce the spread with varied layouts (median 6.3% -> 6.0% GCC, 6.4% -> 6.2% clang) and do
+  not change the speedups (ratio 1.00 / 1.01). Some short timings are bimodal from run to run even
+  with a fixed binary.
+* An independent 5-repeat rerun of those 24 kernels agrees with the main results (geometric mean of
+  the speedup ratio 0.99 GCC / 1.00 clang).
+
+So the timings are long enough; tighter results need more repeats with different layouts (the
+results above use 5) or the median, not longer timings.
 
 Where the round 2 gains come from (geometric mean over all kernels, the six configurations above;
-variants in `sweep.py`): new recurrences only (`ng_alg`) 1.24-1.42x (GCC) / 1.28-1.38x (clang),
-+ statement order (`ng_untiled`) 1.34-1.47x / 1.42-1.48x, + tiling (`ng`, default) 1.45-1.81x /
-1.53-1.83x (tiling matters most for nprim = 10 and for HRR kernels). The greedy order for every body
-(`ng_greedy`, no threshold) gives 1.43-1.83x / 1.49-1.83x: the threshold gains 2-3% at nprim <= 2
-(4-8% for same-center VRR kernels) and is neutral at nprim = 10.
+variants in `sweep.py`): new recurrences only (`ng_alg`) 1.23-1.43x (GCC) / 1.28-1.38x (clang),
++ statement order (`ng_untiled`) 1.33-1.48x / 1.41-1.50x, + tiling (`ng`, default) 1.45-1.79x /
+1.51-1.83x (tiling matters most for nprim = 10 and for HRR kernels). The greedy order for every body
+(`ng_greedy`, no threshold) gives 1.42-1.79x / 1.46-1.84x: the threshold gains 2-3% (GCC) / 2-4%
+(clang) at nprim <= 2 (4-8% / 5-9% for same-center VRR kernels), ratio 1.00-1.01 / 1.00-1.02 at nprim = 10.
 
-Large kernels reach 40-50% of the arithmetic peak of 2 FMAs per cycle (operations counted as in
-`opcount.py`, an FMA as two): e.g. GCC, VRR G|G float nprim = 10 130 Gop/s (48%), HRR G|G float
-nprim = 10 122 Gop/s (45%), VRR F|F double nprim = 1 58 Gop/s (43%). Same-center kernels at small
-nprim are limited by writing their outputs (VRR G|G same-center double nprim = 1: 9%, the same time
+Large kernels reach 37-51% of the arithmetic peak of 2 FMAs per cycle (median times; operations counted as in
+`opcount.py`, an FMA as two): e.g. GCC, VRR G|G float nprim = 10 132 Gop/s (49%), HRR G|G float
+nprim = 10 120 Gop/s (45%), VRR F|F double nprim = 1 57 Gop/s (42%). Same-center kernels at small
+nprim are limited by writing their outputs (VRR G|G same-center double nprim = 1: 12 Gop/s (9%), the same time
 as the original).
 
 **Comparison with single-batch timings.** An earlier run timed one 128-point batch, many times over,
 with the fastest of 15 rounds per layout and the median over 5 layouts
 (`results/zen5/singlebatch/`). It gave the same picture to within a few percent for nprim = 1 and 2.
-For nprim = 10 the 128,000-point speedups are somewhat lower (GCC VRR float 2.37 vs 2.55, VRR
-same-center double 1.66 vs 1.78), as expected: the inputs of 128,000 points no longer fit in the
+For nprim = 10 the 128,000-point speedups are somewhat lower (GCC VRR float 2.36 vs 2.55, VRR
+same-center double 1.64 vs 1.78), as expected: the inputs of 128,000 points no longer fit in the
 caches and stream from memory, which adds the same time to every variant. (The single-batch run
 used an earlier round 2: the greedy order for all bodies, tiles for every VRR call with nprim >= 3.)
 
@@ -172,17 +192,17 @@ Operations per primitive and grid point (`opcount.py`; HRR kernels: base integra
 | VRR F\|F, G\|G same-center | 274, 805 | unchanged | unchanged |
 
 Remaining weak spots: kernels significantly slower than the original (speedup + 2 sd < 0.95): with
-GCC VRR F|F, D|H, F|H same-center double nprim = 2 (0.90, 0.82, 0.86) and HRR F|G same-center float
-nprim = 1 (0.86); with clang VRR I|S same-center float nprim = 1 (0.76 ± 0.07), VRR F|H same-center
-double nprim = 1, 2 (0.89, 0.90) and HRR P|P same-center double nprim = 10 (0.85 ± 0.05). Only three
-of them have LA >= LB (F|F, I|S, HRR P|P), at 0.2-5 us per call. All are same-center kernels with
-an unrolled + CSE body, where the statement order changes the speed by +-10-20% depending on the
-kernel, the compiler and nprim in a way no simple rule captured (the intermediate rule had its own
-weak spots, VRR P|P and S|D with clang). The smallest kernels hardly change (LA + LB <= 2: about 1.05x
-on average).
+GCC VRR D|P same-center float nprim = 10 (0.76 ± 0.05); VRR D|H same-center double nprim = 1 (0.88 ± 0.03); VRR D|H same-center double nprim = 2 (0.82 ± 0.03); VRR G|F same-center double nprim = 2 (0.90 ± 0.02); VRR F|H same-center double nprim = 2 (0.84 ± 0.03); HRR F|G same-center float nprim = 1 (0.85 ± 0.03); with clang VRR D|D same-center float nprim = 10 (0.79 ± 0.07); VRR F|F same-center double nprim = 2 (0.92 ± 0.01); HRR P|P same-center double nprim = 10 (0.86 ± 0.04). All are same-center kernels with an unrolled + CSE body; the variants show three causes: the
+statement order (GCC VRR G|F same-center double nprim = 2: 0.97 with the original order, 0.90 with
+the greedy one; clang 1.13x faster with it), the templated loop structure of small kernels with GCC
+at nprim = 10 (VRR D|P / P|D same-center float: 0.76-0.78 already with only the new operation
+counts, 0.84-0.93 in round 1; clang 1.02 and 0.94), and tiling in one case (clang VRR D|D same-center
+float nprim = 10: 0.86 untiled, 0.79 tiled). The clang VRR I|S same-center case flagged in the
+earlier 3-repeat run is run-to-run noise (0.80 ± 0.19 now). The smallest kernels hardly change (LA + LB <= 2:
+1.04x (GCC) and 1.07x (clang) on average).
 
 **Accuracy** (max |error| / max |reference| over all integrals and grid points of one 128-point batch,
-worst over all 146 kernels and nprim = 1, 2, 10; GCC):
+worst over all 144 kernels and nprim = 1, 2, 10; GCC):
 
 | variant | double random | double physical | float random | float physical |
 | --- | --- | --- | --- | --- |
@@ -218,7 +238,7 @@ Round 1 on the M4 (for reference; single layout, older harness, 9 primitives): V
   code consumes each sub-batch's integrals right away); one untimed warm-up pass precedes the timed
   pass. Builds never overlap with timing; every binary runs pinned (`taskset`) to one hardware thread
   (CPU 5, SMT sibling idle). Boost was disabled (fixed 4.2 GHz, as in the paper).
-* **Repeats and layouts.** The timing is repeated 3 times, each in a separate run of a separately
+* **Repeats and layouts.** The timing is repeated 5 times, each in a separate run of a separately
   linked binary, and reported as mean ± sample standard deviation. The speed of these very long
   straight-line loop bodies depends on where code and data end up: two byte-identical executables
   differed by 2.5x (VRR K|S same-center, float, nprim = 10: 6.0 vs 14.8 us per call; the slow one was
@@ -307,7 +327,10 @@ python bench/sweep.py --kernels VRR:G:F:0,HRR:G:F:0 --variants ng,ng_tile8k,ng_t
 
 `sweep.py` options: `--lmax`, `--kinds VRR,HRR`, `--centers 0,1`, `--kernels`, `--variants` (first
 is the baseline), `--cxx` (comma list), `--flags`, `--cpu`, `--nprim`, `--gb` (points per call),
-`--points` (points per timing), `--repeats`, `--jobs`, `--phases gen,build,run`. `SNK_AB_LEN` (environment) sets
+`--points` (distinct grid points per timing), `--passes` (timed passes over them), `--repeats`,
+`--fixed-layout` (repeat the same binary and layout: run-to-run noise only), `--jobs`,
+`--phases gen,build,run`. `summarize.py` leaves out the S|S kernels (no recurrence) unless
+`--exclude ''` is given. `SNK_AB_LEN` (environment) sets
 |AB| of the physical accuracy inputs. `bench.py` (round 1 harness, includes the kernels in one TU,
 with the `_pad` stride-padding variants) is kept, with a new `--cpu` option.
 
@@ -321,5 +344,5 @@ with the `_pad` stride-padding variants) is kept, with a new `--cpu` option.
 | `regress.py` | Correctness check against the original generator |
 | `opcount.py` | Operation counts per method |
 | `bench.py` | Round 1 timing harness (single layout) |
-| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`previous_rule/`: the same sweep with the intermediate statement-order rule; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
+| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
 | `ROUND2_REPORT.md` | Round 2 report: all changes, all results for all kernels, prompts and console output of the session |

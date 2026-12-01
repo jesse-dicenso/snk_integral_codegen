@@ -11,6 +11,7 @@
 #   inputs, one batch), and every kernel where a variant is more than 10x (and above 1e-14 / 1e-6)
 #   less accurate than the baseline.
 #   (Also reads the older single-batch format: median over layouts of the fastest round, no sd.)
+#   The S|S kernels are left out by default (--exclude).
 #
 
 import argparse
@@ -95,12 +96,18 @@ def main():
     ap.add_argument("--detail", action="store_true", help="per-kernel tables: mean +- sd of every variant, speedups")
     ap.add_argument("--best", action="store_true", help="fastest variant(s) per kernel and configuration")
     ap.add_argument("--median", action="store_true", help="median over the repeats instead of the mean (robust to one bad layout)")
+    ap.add_argument("--exclude", default="VRR_S_S,VRR_S_S_SAMECENTER",
+                    help="kernels left out of every table (default: the S|S kernels, which contain no recurrence, only a "
+                         "sum of Boys values over primitives); '' for none")
     args = ap.parse_args()
+    excluded = set(filter(None, args.exclude.split(",")))
 
     for path in args.results:
-        rows = load(path, args.median)
+        rows = [r for r in load(path, args.median) if r["kernel"] not in excluded]
         with _open(path) as f:
             print(f"## {f.readline().lstrip('# ').strip()}\n")
+        if excluded:
+            print(f"Excluded kernels: {', '.join(sorted(excluded))}.\n")
         by = {(r["kernel"], r["type"], r["nprim"], r["gb"], r["variant"]): r for r in rows}
         variants = [v for v in dict.fromkeys(r["variant"] for r in rows) if v != args.baseline]
         allv = [args.baseline] + variants
