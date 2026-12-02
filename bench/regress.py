@@ -3,7 +3,7 @@
 #
 #   python bench/regress.py --cxx g++
 #
-#   70 cases (35 kernels x float/double) x 12 generator settings: VRR/HRR, same/different center,
+#   70 cases (35 kernels x float/double) x 16 generator settings: VRR/HRR, same/different center,
 #   S..G shells and the SP / SPD multishells (with contraction coefficient ratios).
 #   Output buffers are pre-filled with NaN so unwritten entries fail. Exit code = number of failures.
 #   (bench/sweep.py checks every kernel up to LA + LB = 8 against a long double reference.)
@@ -42,7 +42,11 @@ VARIANTS = {"ng_default": {},
             "ng_greedy": {"store_order": "greedy", "hrr_method": "dag"},
             "ng_shg": {"method": "shg"},                      # same-center kernels only (defaults elsewhere)
             "ng_shg_tile_min": {"method": "shg", "tile_bytes": 64},
-            "ng_shg_fallback": {"shg_min_nprim": 4}}          # same-center VRR: nprim = 3 takes the recurrence kernel
+            "ng_shg_fallback": {"shg_min_nprim": 4},          # same-center VRR: nprim = 3 takes the recurrence kernel
+            "ng_nopath": {"path_search": False},              # round 3 paths (the default uses stored plans)
+            "ng_path": {"path_search": True},                 # searched recursion paths (different center)
+            "ng_path_tile_min": {"path_search": True, "tile_bytes": 64},
+            "ng_path_untiled": {"path_search": True, "tile_bytes": None, "store_order": "end"}}
 
 # The original generator emits `PBx = PAx + ABx` without declaring PAx when LAmax == 0, so these
 # do not compile; they are checked against the new generator's unrolled 'cse' path instead.

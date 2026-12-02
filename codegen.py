@@ -51,6 +51,17 @@ def ccode_nopow(expr, **settings):
 #                same-center (untiled), 'dag' / 'hgp' for different-center (the fully unrolled form
 #                is far more expensive there, and very slow to generate at high L).
 #
+#   path_search (different-center VRR / HRR kernels; default 'auto'): also consider the recursion
+#       path found by pathsearch.py, where every intermediate may be built by VRR on A, VRR on B or
+#       HRR (at any auxiliary index), and an HRR kernel may contract any set of intermediates. The
+#       searched path is kept only where it has fewer operations (VRR kernels: per primitive; HRR
+#       kernels: at every nprim of pathsearch.HRR_NPRIMS), so it is never a worse choice by the cost
+#       model. 'auto': the plan stored in paths/, if there is one; True: also search a missing plan
+#       (deterministic, can take minutes for high L); False: the round 3 paths only.
+#
+#   hrr_store_order (HRR kernels): statement order of the HRR step, as store_order; default None:
+#       'end' (the original order), or store_order's rule with path_search.
+#
 #   hrr_method (HRR kernels: the final HRR step, once per contracted shell pair):
 #       'cse'  : fully unrolled HRR + sympy.cse (original)
 #       'dag'  : one temporary per HRR intermediate (build_HRR_dag) + sympy.cse
@@ -184,14 +195,18 @@ def dag_cse(assignments, outputs):
             live |= e.free_symbols
     return kept[::-1], out_exprs
 
-def vrr_cse_exprs(targets, unrolled_exprs_fn, same_center, method, verbose=False, hrr_base=False):
-    """per-primitive (repls, exprs) with the given method; 'auto' keeps the cheapest candidate"""
+def vrr_cse_exprs(targets, unrolled_exprs_fn, same_center, method, verbose=False, hrr_base=False, extra=None):
+    """
+    per-primitive (repls, exprs) with the given method; 'auto' keeps the cheapest candidate.
+    extra: further candidates {name: builder}, compared with the method's (e.g. the searched path)
+    """
     builders = {
         'cse': lambda: cse(unrolled_exprs_fn(), optimizations='basic'),
         'dag': lambda: dag_cse(*build_VRR_dag(targets, same_center, verbose)),
         'hgp': lambda: dag_cse(*build_HGP_dag(targets, verbose)),
     }
-    cands = resolve_method(method, same_center, hrr_base)
+    builders.update(extra or {})
+    cands = resolve_method(method, same_center, hrr_base) + list(extra or {})
     if verbose:
         print(f"Building per-primitive expressions (candidates {cands})...")
     _, repls, exprs = cheapest([(m, builders[m]) for m in cands], verbose, "per-primitive")
@@ -203,6 +218,64 @@ def shg_exprs(vLA, vLB):
     prim_exprs, ratio_idx, _ = shg.prim_targets(vLA, vLB)
     prim_repls, prim_exprs = cse(prim_exprs, optimizations='basic')
     return (prim_repls, prim_exprs, ratio_idx), dag_cse(*shg.finish_dag(vLA, vLB))
+
+def vrr_kernel_exprs(vLA, vLB, same_center, method='auto', path_search=False, verbose=False):
+    """
+    The per-primitive (repls, exprs) of a VRR kernel, in output order. path_search ('auto': stored
+    plans, True: also search missing ones): the searched path (pathsearch.py; different-center
+    kernels) is a further candidate, kept if it is cheaper.
+    """
+    extra = {}
+    if path_search and not same_center:
+        import pathsearch           # imported here: pathsearch imports codegen
+        dag = pathsearch.plan_dag('vrr', vLA, vLB, search_missing=path_search is True)
+        if dag is not None:         # the final integrals, in output order
+            extra['path'] = lambda: dag_cse(dag[0], [v for v, _ in dag[1]])
+    return vrr_cse_exprs(vrr_targets_multishell(vLA, vLB), lambda: do_VRR_multishell(vLA, vLB, same_center, verbose),
+                         same_center, method, verbose, extra=extra)
+
+def hrr_kernel_exprs(vLA, vLB, same_center, method='auto', hrr_method='auto', path_search=False, max_base=None,
+                     verbose=False):
+    """
+    (base repls, base exprs, base ratio indices, step repls, step exprs) of an HRR kernel: the
+    contracted base values, built per primitive, and the HRR step after the contraction.
+    path_search ('auto': stored plans, True: also search missing ones; different-center kernels):
+    the searched plan (pathsearch.py), and its base values
+    with today's step when they are today's base integrals, compete with today's; a candidate
+    replaces today's only if it is cheaper at every nprim of pathsearch.HRR_NPRIMS (accumulation
+    included) and has at most max_base base values (untiled kernels accumulate in the host's
+    base_integrals buffer).
+    """
+    nblocks = len(vLA)*len(vLB)
+    hrr_blist = get_hrr_blist(vLA, vLB, same_center)
+    unroll_base = 'cse' in resolve_method(method, same_center, hrr_base=True)
+    hrr_bi_exprs, hrr_exprs = do_HRR_multishell(vLA, vLB, same_center, hrr_blist, verbose, unroll_base)
+    br, be = vrr_cse_exprs([k[:6] for k in hrr_blist], lambda: hrr_bi_exprs, same_center, method, verbose, hrr_base=True)
+    sr, se = hrr_step_exprs(vLA, vLB, same_center, hrr_blist, lambda: hrr_exprs, hrr_method, verbose)
+    today = (br, be, hrr_base_ratio_indices(vLA, vLB, same_center) if nblocks > 1 else [None]*len(be), sr, se)
+    if not path_search or same_center:
+        return today
+    import pathsearch               # imported here: pathsearch imports codegen
+    dag = pathsearch.plan_dag('hrr', vLA, vLB, search_missing=path_search is True)
+    if dag is None:
+        return today
+    pre, acc, post, outputs = dag
+    ratio = lambda node: node[1] if node[1] != nblocks - 1 else None
+    cands = [today, dag_cse(pre, [v for v, _ in acc]) + ([ratio(n) for _, n in acc],) + dag_cse(post, outputs)]
+    value = {n[2] + n[3] + (vLA[n[1] // len(vLB)], vLB[n[1] % len(vLB)]): v for v, n in acc}
+    if set(value) == set(hrr_blist):
+        cands.append(dag_cse(pre, [value[k] for k in hrr_blist]) + today[2:])
+    counts = [(count_ops(c[0], c[1])[0], len(c[1]), sum(r is not None for r in c[2]), count_ops(c[3], c[4])[0])
+              for c in cands]
+    tot = lambda k, n: n*(counts[k][0] + counts[k][2]) + (n - 1)*counts[k][1] + counts[k][3]
+    ok = [k for k in range(len(cands)) if max_base is None or counts[k][1] <= max_base]
+    best = min(ok, key=lambda k: max(tot(k, n) / tot(0, n) for n in pathsearch.HRR_NPRIMS))
+    if verbose:
+        names = ["today", "path", "path base + today's step"]
+        for k, c in enumerate(counts):
+            print(f"  HRR kernel '{names[k]}': {c[0]} + {c[3]} operations, {c[1]} base values")
+        print(f"  HRR kernel: using '{names[best]}'")
+    return cands[best]
 
 def peak_live(stmts):
     """peak number of grid temporaries live at once when the grid loop's statements run in this order"""
@@ -672,8 +745,10 @@ def generate_shg(kind, MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order
 #####################################
 
 def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, method='auto', store_order='auto',
-                 tile_bytes=16384, greedy_min_live=32, shg_min_nprim=2, _into=None, _name=None):
+                 tile_bytes=16384, greedy_min_live=32, shg_min_nprim=2, path_search='auto', _into=None, _name=None):
     """
+    path_search: also consider the searched recursion path (pathsearch.py; different-center kernels):
+    'auto' the stored plan, True also search a missing plan, False the round 3 paths.
     _into / _name (internal, used by generate_shg): write the kernel into the open file _into as a
     static function _name, without header file, #include and explicit instantiations.
     """
@@ -691,10 +766,7 @@ def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
         sc_str = "same center," if same_center else ""
         print(f"Automatic integral code generation, {MSA}-{MSB} (multi)shellpair,{sc_str} {nci} cartesian integrals.")
 
-    cse_repls, cse_exprs = vrr_cse_exprs(
-        vrr_targets_multishell(vLA, vLB),
-        lambda: do_VRR_multishell(vLA, vLB, same_center, verbose),
-        same_center, method, verbose)
+    cse_repls, cse_exprs = vrr_kernel_exprs(vLA, vLB, same_center, method, path_search, verbose)
     store_order = resolve_store_order(store_order, cse_repls, cse_exprs, greedy_min_live)
 
     if verbose:
@@ -766,7 +838,13 @@ def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
 #####################################
 
 def generate_hrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, method='auto', store_order='auto',
-                 hrr_method='auto', tile_bytes=16384, greedy_min_live=32):
+                 hrr_method='auto', tile_bytes=16384, greedy_min_live=32, path_search='auto', hrr_store_order=None):
+    """
+    path_search: also consider the searched recursion paths (pathsearch.py; different-center kernels):
+    'auto' the stored plan, True also search a missing plan, False the round 3 paths.
+    hrr_store_order: statement order of the HRR step ('auto', 'end', 'asap', 'greedy'); None: 'end'
+    (the original order), or store_order's rule with path_search.
+    """
     vLA, vLB = MULTISHELLS[MSA], MULTISHELLS[MSB]
     nci = num_cartesian_integrals(vLA, vLB)
     hrr_blist = get_hrr_blist(vLA, vLB, same_center)
@@ -786,14 +864,15 @@ def generate_hrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
         sc_str = "same center," if same_center else ""
         print(f"Automatic integral code generation, {MSA}-{MSB} (multi)shellpair,{sc_str} {nci} cartesian integrals.")
 
-    unroll_base = 'cse' in resolve_method(method, same_center, hrr_base=True)
-    hrr_bi_exprs, hrr_exprs = do_HRR_multishell(vLA, vLB, same_center, hrr_blist, verbose, unroll_base)
-
-    cse_bi_repls, cse_bi_exprs = vrr_cse_exprs(
-        [lqns[:6] for lqns in hrr_blist], lambda: hrr_bi_exprs, same_center, method, verbose, hrr_base=True)
+    cse_bi_repls, cse_bi_exprs, base_ratio_idx, cse_repls, cse_exprs = hrr_kernel_exprs(
+        vLA, vLB, same_center, method, hrr_method, path_search, None if tile_bytes else len(hrr_blist), verbose)
+    # the HRR step keeps the original statement order unless hrr_store_order is given; with
+    # path_search, its DAG (many temporaries) is ordered like the other bodies (store_order)
+    if hrr_store_order is None:
+        hrr_store_order = store_order if path_search else 'end'
+    step_order = resolve_store_order(hrr_store_order, cse_repls, cse_exprs, greedy_min_live)
     store_order = resolve_store_order(store_order, cse_bi_repls, cse_bi_exprs, greedy_min_live)
-    cse_repls, cse_exprs = hrr_step_exprs(vLA, vLB, same_center, hrr_blist, lambda: hrr_exprs, hrr_method, verbose)
-    hrr_hoisted, hrr_stmts = schedule(cse_repls, cse_exprs, 'end')
+    hrr_hoisted, hrr_stmts = schedule(cse_repls, cse_exprs, step_order)
 
     need_coeff_ratios = (len(vLA)>1) or (len(vLB)>1)
     if verbose:
@@ -816,7 +895,7 @@ def generate_hrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
 
         # base integrals (per primitive) and the final HRR step (once per contracted shell pair)
         write_prim_kernel(f, helper_name, "base_integral", nbase, cse_bi_repls, cse_bi_exprs,
-                          hrr_base_ratio_indices(vLA, vLB, same_center) if need_coeff_ratios else [None]*nbase,
+                          base_ratio_idx,
                           same_center, need_coeff_ratios, nLA*nLB-1, Nmax, store_order)
         write_finish_step(f, hrr_name, nbase, nout, hrr_hoisted, hrr_stmts,
                           params=[] if same_center else ["T ABx", "T ABy", "T ABz"])

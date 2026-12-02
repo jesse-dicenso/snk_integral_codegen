@@ -43,6 +43,9 @@ VARIANTS = {
     "ng_untiled": (None, {"tile_bytes": None}),                          # + statement order, no tiling
     "ng_greedy":  (None, {"store_order": "greedy"}),                     # greedy order for every body
     "ng_shg":     (None, {"method": "shg"}),                             # same-center kernels: method 'shg'
+    "ng_path":    (None, {"path_search": True}),                         # searched recursion paths (round 4)
+    "ng_nopath":  (None, {"path_search": False}),                        # round 3 paths (round 4 default: stored plans)
+    "ng_hrrorder": (None, {"hrr_store_order": "auto"}),                  # HRR step ordered by the store_order rule
     "ng_end":     (None, {"store_order": "end"}),
     "ng_asap":    (None, {"store_order": "asap"}),
     "ng_cse":     (None, {"method": "cse"}),

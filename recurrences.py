@@ -401,3 +401,119 @@ def do_HRR_multishell(vLA,vLB,same_center,hrr_blist,verbose=False,unroll_base=Tr
             print(f"{ic}/{len(targets)} : Evaluated ({lax},{lay},{laz}|{lbx},{lby},{lbz})")
     return hrr_bi_exprs, hrr_exprs
 
+
+#######################################################################################################
+#                                                                                                     #
+#   Searched recursion paths (path_search option of the VRR / HRR kernels, see pathsearch.py)         #
+#                                                                                                     #
+#   Every intermediate may be built by any applicable recurrence, and m = 0 intermediates may be      #
+#   contracted (accumulated over the primitives); only the HRR, which does not depend on the          #
+#   exponents, may run after the contraction. Nodes:                                                  #
+#       ('p', a, b, m)   per-primitive auxiliary integral [a|b]^(m) (shared by the blocks of a        #
+#                        multishell, which share their exponents)                                     #
+#       ('q', k, a, b)   contracted integral [a|b] of (LA, LB) block k, after the primitive loop      #
+#   Rules (a plan picks one per node in use):                                                         #
+#       ('VA', i), ('VB', i)  two-center OS step on A / on B along axis i (as in _vrr_node_fn)         #
+#       ('H', i)              HRR A -> B: [a|b] = [a+1_i|b-1_i] + AB_i [a|b-1_i] (any m; also after   #
+#                             the contraction)                                                        #
+#       ('HB', i)             HRR B -> A: [a|b] = [a-1_i|b+1_i] - AB_i [a-1_i|b] (after the           #
+#                             contraction only, as the HRR kernels with LA < LB)                      #
+#       ('ACC',)              contracted node = the accumulated per-primitive [a|b]^(0) (times the    #
+#                             block's ratio)                                                          #
+#   One HRR direction per part keeps the graph acyclic: |b| (A -> B) or |a| (B -> A) never grows.     #
+#                                                                                                     #
+#######################################################################################################
+
+_RR_PA, _RR_PB, _RR_PG = _vrr_symbols(False)
+_RR_AB = symbols('ABx ABy ABz')
+
+def _vrr_children(x, y, i, mk, m):
+    """children of a two-center OS step on shell x (partner y) along axis i; mk(x', y', m') -> node"""
+    x1 = _dec(x, i)
+    ch = [mk(x1, y, m), mk(x1, y, m + 1)]
+    if x1[i] > 0:
+        ch += [mk(_dec(x1, i), y, m), mk(_dec(x1, i), y, m + 1)]
+    if y[i] > 0:
+        ch += [mk(x1, _dec(y, i), m), mk(x1, _dec(y, i), m + 1)]
+    return ch
+
+def rr_rules(node, post_dir='ab', post_hrr=True):
+    """
+    candidate rules of a node: [(rule key, [children])], [] for a leaf scaled_boys_m. post_dir:
+    HRR direction after the contraction ('ab' or 'ba'); post_hrr=False: contracted nodes only ACC.
+    """
+    if node[0] == 'p':
+        _, a, b, m = node
+        if sum(a) + sum(b) == 0:
+            return []
+        out = [(('VA', i), _vrr_children(a, b, i, lambda x, y, mm: ('p', x, y, mm), m)) for i in range(3) if a[i] > 0]
+        out += [(('VB', i), _vrr_children(b, a, i, lambda x, y, mm: ('p', y, x, mm), m)) for i in range(3) if b[i] > 0]
+        out += [(('H', i), [('p', _inc(a, i), _dec(b, i), m), ('p', a, _dec(b, i), m)]) for i in range(3) if b[i] > 0]
+        return out
+    _, k, a, b = node
+    out = [(('ACC',), [('p', a, b, 0)])]
+    if post_hrr:
+        for i in range(3):
+            if post_dir == 'ab' and b[i] > 0:
+                out.append((('H', i), [('q', k, _inc(a, i), _dec(b, i)), ('q', k, a, _dec(b, i))]))
+            if post_dir == 'ba' and a[i] > 0:
+                out.append((('HB', i), [('q', k, _dec(a, i), _inc(b, i)), ('q', k, _dec(a, i), b)]))
+    return out
+
+def rr_expr(node, key, c):
+    """expression of rule `key` for `node`, given the values c of its children (in rr_rules order)"""
+    kind = key[0]
+    if kind == 'ACC':
+        return c[0]
+    i = key[1]
+    if kind == 'H':
+        return c[0] + _RR_AB[i]*c[1]
+    if kind == 'HB':
+        return c[0] - _RR_AB[i]*c[1]
+    _, a, b, m = node
+    x, y = (a, b) if kind == 'VA' else (b, a)
+    expr = (_RR_PA if kind == 'VA' else _RR_PB)[i]*c[0] - _RR_PG[i]*c[1]
+    j = 2
+    if x[i] > 1:
+        expr += tpi_times(x[i] - 1)*(c[j] - c[j + 1])
+        j += 2
+    if y[i] > 0:
+        expr += tpi_times(y[i])*(c[j] - c[j + 1])
+    return expr
+
+def rr_targets(vLA, vLB):
+    """contracted target nodes ('q', block, a, b) in vrr_targets_multishell order; block = iLA*len(vLB) + iLB"""
+    out = []
+    for t in vrr_targets_multishell(vLA, vLB):
+        a, b = tuple(t[:3]), tuple(t[3:6])
+        out.append(('q', vLA.index(sum(a))*len(vLB) + vLB.index(sum(b)), a, b))
+    return out
+
+def build_RR_dag(vLA, vLB, policy, children):
+    """
+    The kernel of a plan. policy: node -> rule key; children: (node, key) -> child nodes.
+    Returns (pre_assignments, acc, post_assignments, outputs):
+      pre_assignments  per-primitive DAG (Symbol, expr), in dependency order
+      acc              [(value, contracted node)]: the contracted values, accumulated in this order
+                       as base_integral_<k>[g] (value: a pre symbol or scaled_boys_m[g])
+      post_assignments the HRR part after the contraction (Symbol, expr), on base_integral_<k>[g]
+      outputs          expressions of the targets, in vrr_targets_multishell order
+    """
+    pre, post = _Dag(prefix="r"), _Dag(prefix="t")
+    acc = []
+
+    def value(v):
+        dag = pre if v[0] == 'p' else post
+        if v[0] == 'p' and sum(v[1]) + sum(v[2]) == 0:
+            return Symbol(f"scaled_boys_{v[3]}[g]")
+        hit = dag.get(v)
+        if hit is not None:
+            return hit
+        key = policy[v]
+        if key == ('ACC',):
+            acc.append((value(('p', v[2], v[3], 0)), v))
+            return dag.add(v, Symbol(f"base_integral_{len(acc) - 1}[g]"))
+        return dag.add(v, rr_expr(v, key, [value(c) for c in children[(v, key)]]))
+
+    outputs = [value(t) for t in rr_targets(vLA, vLB)]
+    return pre.assignments, acc, post.assignments, outputs

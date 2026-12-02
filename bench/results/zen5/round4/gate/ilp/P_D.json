@@ -1,0 +1,119 @@
+{
+ "kernel": "P|D",
+ "rows": [
+  {
+   "n": 1,
+   "today_vrr": 145,
+   "today_hrr": 149,
+   "rr": 142,
+   "rr_counts": {
+    "pre": 130,
+    "acc": 20,
+    "ratio": 0,
+    "post": 12
+   },
+   "ilp": [
+    {
+     "mode": [
+      "ab",
+      "natural"
+     ],
+     "search": 144,
+     "ilp": 143.99999999999997,
+     "status": 0,
+     "gap": 0.0,
+     "time": 1.4,
+     "ilp_real": 141
+    },
+    {
+     "mode": [
+      "ab",
+      "ab"
+     ],
+     "search": 154,
+     "ilp": 154.0,
+     "status": 0,
+     "gap": 0.0,
+     "time": 9.3,
+     "ilp_real": 146
+    }
+   ]
+  },
+  {
+   "n": 2,
+   "today_vrr": 308,
+   "today_hrr": 271,
+   "rr": 265,
+   "rr_counts": {
+    "pre": 106,
+    "acc": 16,
+    "ratio": 0,
+    "post": 37
+   },
+   "ilp": [
+    {
+     "mode": [
+      "ab",
+      "natural"
+     ],
+     "search": 274,
+     "ilp": 274.0,
+     "status": 0,
+     "gap": 0.0,
+     "time": 0.2,
+     "ilp_real": 265
+    },
+    {
+     "mode": [
+      "ab",
+      "ab"
+     ],
+     "search": 317,
+     "ilp": 317.0,
+     "status": 0,
+     "gap": 0.0,
+     "time": 11.6,
+     "ilp_real": 301
+    }
+   ]
+  },
+  {
+   "n": 10,
+   "today_vrr": 1612,
+   "today_hrr": 1247,
+   "rr": 1241,
+   "rr_counts": {
+    "pre": 106,
+    "acc": 16,
+    "ratio": 0,
+    "post": 37
+   },
+   "ilp": [
+    {
+     "mode": [
+      "ab",
+      "natural"
+     ],
+     "search": 1314,
+     "ilp": 1314.0,
+     "status": 0,
+     "gap": 0.0,
+     "time": 0.1,
+     "ilp_real": 1241
+    },
+    {
+     "mode": [
+      "ab",
+      "ab"
+     ],
+     "search": 1381,
+     "ilp": 1381.0000000000027,
+     "status": 0,
+     "gap": 0.0,
+     "time": 3.7,
+     "ilp_real": 1301
+    }
+   ]
+  }
+ ]
+}

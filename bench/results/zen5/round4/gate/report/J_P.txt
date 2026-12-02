@@ -1,0 +1,3 @@
+operations per grid point (count_ops of the generated expressions + accumulation)
+kernel  | today n=1   RR n=1    ratio | today n=2   RR n=2    ratio | today n=10  RR n=10   ratio | acc today/RR(n=10) | ILP check
+J|P     |      1611      1499   0.930 |      3087      2875   0.931 |     14895     13859   0.930 |   81/81   |  exact (23 s)

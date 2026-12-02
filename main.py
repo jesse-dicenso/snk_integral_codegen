@@ -40,6 +40,11 @@
 #       tile_bytes        scratch tile size in bytes (default 16384), or None for no tiling
 #       shg_min_nprim     (generate_vrr only, same center) nprim below which the recurrence is used
 #                         instead of 'shg' (default 2)
+#       path_search       (different center) also consider the searched recursion paths of
+#                         pathsearch.py: 'auto' (default) the plans stored in paths/, True also
+#                         search missing plans, False the round 3 paths
+#       hrr_store_order   (generate_hrr only) order of the HRR step (default: store_order's rule
+#                         with path search, the original order without)
 #
 #   Compile-time macros of the generated code (override with -D..., no regeneration needed):
 #
@@ -75,8 +80,9 @@ def default_examples(dname="SNK_CODEGEN"):
 ########################################
 
 def vrr_diff_auto(d):
-    # Defaults: method='auto' builds the 'dag' and 'hgp' forms of the recurrence, counts their
-    # operations per grid point and keeps the cheaper one (verbose=True prints the counts);
+    # Defaults: method='auto' builds the 'dag' and 'hgp' forms of the recurrence and, with
+    # path_search='auto', the stored searched path, counts their operations per grid point and keeps
+    # the cheapest (verbose=True prints the counts);
     # store_order='auto'; tiled with a 16 KB scratch tile (used for calls with >= 3 primitives whose
     # output buffer is larger than the tile budget).
     codegen.generate_vrr("F", "D", same_center=False, dname=d, verbose=True)
@@ -118,6 +124,15 @@ def vrr_diff_tiling(d):
     # from SNK_TILE_BYTES, so it can also be changed at compile time (-DSNK_TILE_BYTES=32768)
     # without regenerating; SNK_TILE_MIN_NPRIM, SNK_TILE_MIN_BYTES and SNK_TILE_MAX likewise.
     codegen.generate_vrr("F", "D", same_center=False, dname=d + "/tile32k", tile_bytes=32768)
+
+def vrr_diff_path_search(d):
+    # path_search (default 'auto'): the recursion path found by pathsearch.py competes with 'dag' and
+    # 'hgp'. In the searched path every intermediate is built by whichever of VRR on A, VRR on B or
+    # HRR (at any auxiliary index) makes the whole kernel cheapest; it is used only if it has fewer
+    # operations. The plan comes from paths/VRR_<A>_<B>.json; path_search=True also searches a
+    # missing plan, path_search=False gives the round 3 kernel.
+    codegen.generate_vrr("G", "F", same_center=False, dname=d + "/default", verbose=True)
+    codegen.generate_vrr("G", "F", same_center=False, dname=d + "/round3", verbose=True, path_search=False)
 
 ########################################
 #   VRR kernels, same center (A = B)   #
@@ -162,9 +177,10 @@ def vrr_same_explicit_shg(d):
 ########################################
 
 def hrr_diff_auto(d):
-    # Defaults: base integrals [LA+LB|0] .. [LA|0] by the recurrence DAG ('auto' = 'dag' here),
-    # accumulated over the primitives in an on-stack tile, then the HRR step ('auto' = the cheaper
-    # of 'cse' and 'dag') once per tile; base_integrals is not used.
+    # Defaults: the contracted values (round 3: the base integrals [LA+LB|0] .. [LA|0] by the
+    # recurrence DAG; with the default path_search='auto' the stored searched plan when it is
+    # cheaper) accumulated over the primitives in an on-stack tile, then the HRR step (the cheapest of
+    # 'cse', 'dag' and the plan's, ordered by store_order) once per tile; base_integrals is not used.
     codegen.generate_hrr("F", "D", same_center=False, dname=d, verbose=True)
 
 def hrr_diff_methods(d):
@@ -176,8 +192,10 @@ def hrr_diff_methods(d):
     codegen.generate_hrr("F", "D", same_center=False, dname=d + "/hrr_dag", verbose=True, hrr_method="dag")
 
 def hrr_diff_store_order_and_tiling(d):
-    # store_order / greedy_min_live apply to both the base integrals and the HRR step.
+    # store_order / greedy_min_live apply to the base integrals; the HRR step keeps the original
+    # statement order unless hrr_store_order is given (with path_search=True it follows store_order).
     codegen.generate_hrr("F", "D", same_center=False, dname=d + "/greedy", store_order="greedy")
+    codegen.generate_hrr("F", "D", same_center=False, dname=d + "/step_greedy", hrr_store_order="greedy")
     # Untiled: the base integrals are accumulated in the base_integrals buffer, then one HRR pass
     # over the whole grid batch (the original structure).
     codegen.generate_hrr("F", "D", same_center=False, dname=d + "/untiled", tile_bytes=None)
@@ -186,6 +204,16 @@ def hrr_diff_skipped(d):
     # No kernel for an s shell: with LA = 0 or LB = 0 there is nothing for the HRR to do, the
     # generator prints a note (verbose) and writes nothing; use generate_vrr for these pairs.
     codegen.generate_hrr("G", "S", same_center=False, dname=d, verbose=True)
+
+def hrr_diff_path_search(d):
+    # path_search=True: the searched plan chooses which intermediates are contracted (mostly the
+    # base integrals [e|0]) and how each intermediate is built, per primitive and in the HRR step
+    # after the contraction; it is used only if it is cheaper than the round 3 kernel at nprim = 2, 4,
+    # 10 and 30. The plan comes from paths/HRR_<A>_<B>.json (default path_search='auto'). Untiled
+    # kernels keep at most as many contracted values as the host's base_integrals buffer holds. With
+    # path search the HRR step is ordered like the other bodies (hrr_store_order).
+    codegen.generate_hrr("G", "F", same_center=False, dname=d + "/default", verbose=True)
+    codegen.generate_hrr("G", "F", same_center=False, dname=d + "/round3", verbose=True, path_search=False)
 
 ########################################
 #   HRR kernels, same center (A = B)   #
@@ -223,9 +251,9 @@ def multishells(d):
     codegen.generate_hrr("SPD", "SPD", same_center=True, dname=d, verbose=True)   # 'shg'
 
 EXAMPLES = {f.__name__: f for f in (
-    vrr_diff_auto, vrr_diff_methods, vrr_diff_store_order, vrr_diff_greedy_min_live, vrr_diff_tiling,
+    vrr_diff_auto, vrr_diff_methods, vrr_diff_store_order, vrr_diff_greedy_min_live, vrr_diff_tiling, vrr_diff_path_search,
     vrr_same_auto, vrr_same_shg_min_nprim, vrr_same_recurrence, vrr_same_explicit_shg,
-    hrr_diff_auto, hrr_diff_methods, hrr_diff_store_order_and_tiling, hrr_diff_skipped,
+    hrr_diff_auto, hrr_diff_methods, hrr_diff_store_order_and_tiling, hrr_diff_skipped, hrr_diff_path_search,
     hrr_same_auto, hrr_same_recurrence,
     multishells)}
 

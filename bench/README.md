@@ -96,6 +96,31 @@ exact closed form of the same-center OS recurrence, `shg.py`):
   conflicts); D|D, K|S and float are unaffected. A host-side choice or an interface change, not made
   (`ROUND3_REPORT.md` section 6.9, `results/zen5/round3/batchsize_gcc.tsv.gz`).
 
+### Round 4: searched recursion paths (`path_search`, see `ROUND4_REPORT.md`)
+
+A search over all ways to build a different-center kernel's integrals (`pathsearch.py`): every
+intermediate may be built by VRR on A, VRR on B or HRR (at any auxiliary index), and an HRR kernel may
+contract any set of intermediates before its HRR step. Local search with exact incremental cost from
+today's kernels as seeds, checked against an exact ILP on small kernels; plans stored in `paths/` and
+verified exactly in rational arithmetic.
+* Freely mixing VRR and HRR saves only 0–4% beyond the best fixed structure, and the best plans keep
+  the two shapes of the VRR and HRR kernels, so the searched paths go into the existing kernels: option
+  `path_search`, the default (`'auto'`: the stored plans; `False` gives the round 3 kernels byte for
+  byte). A searched path is used only where it has fewer operations, so it is never a worse choice by
+  operation count.
+* Operations: median 3–4% fewer, up to 10% (K|S, J|S, J|P).
+* The searched HRR step needs to be ordered like the other bodies (it is, with path search); the new
+  option `hrr_store_order` orders the round 3 HRR step too.
+* Timings vs round 3 (geometric mean, double / float, nprim = 1, 2, 10): VRR kernels 1.03–1.06x; HRR
+  kernels 1.09–1.19x (GCC) and 1.14–1.18x (clang); the ordered step alone gives 1.01–1.12x. No kernel
+  slower than the original; slower than round 3: 3 VRR cases (2 of them D|I, an LA < LB order; clang
+  G|F float nprim = 2 0.85–0.89). Accuracy unchanged.
+* Cost: a one-off search of 62 CPU-minutes for the 85 stored plans; generation 65 s instead of 48 s
+  for the 73 different-center kernels; compile 6–14% faster, code 7–8% smaller.
+* All 144 kernels, round 4 defaults vs the original (geometric mean, double / float): GCC 1.61 / 1.70 at
+  nprim = 1, 1.93 / 2.05 at 2, 3.03 / 2.86 at 10; clang 1.65 / 1.71, 1.98 / 2.17, 3.21 / 3.26
+  (`ROUND4_REPORT.md` section 12.4, every kernel).
+
 ## Results: AMD Threadripper 9960X (Zen 5), all kernels with LA + LB <= 8
 
 144 kernels (VRR / HRR, same / different center, both shell orders; the two S|S kernels, which
@@ -337,7 +362,7 @@ Needs Python with SymPy (1.13 / 1.14 tested), a C++11 compiler with OpenMP SIMD 
 (the original and round 1 generators are read from the repo history). Run from the repo root:
 
 ```bash
-# Correctness: 70 cases x 12 generator settings vs the original generator
+# Correctness: 70 cases x 15 generator settings vs the original generator
 python bench/regress.py --cxx g++
 
 # Exact check of the same-center 'shg' formula against the OS recurrence (rational arithmetic)
@@ -373,6 +398,7 @@ one TU) was removed in round 3; `sweep.py` covers it (it is in the history at `e
 | `summarize.py` | Speedup / accuracy tables from `sweep.py` results |
 | `regress.py` | Correctness check against the original generator |
 | `opcount.py` | Operation counts per method |
-| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round3/`: same-center kernels, round 3, the batch-size test and the timing check after the code review; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
+| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round4/`: the path-search timings, op counts, gate data, generation and compile cost; `round3/`: same-center kernels, round 3, the batch-size test and the timing check after the code review; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
 | `ROUND2_REPORT.md` | Round 2 report: all changes, all results for all kernels, prompts and console output of the session |
 | `ROUND3_REPORT.md` | Round 3 report: same-center kernels with the solid-harmonic separation (`method='shg'`), results for every same-center kernel, prompts and console output |
+| `ROUND4_REPORT.md` | Round 4 report: searched recursion paths (`path_search`), the gate analysis, op counts and timings for every different-center kernel, generation and compile cost, prompts and console output |

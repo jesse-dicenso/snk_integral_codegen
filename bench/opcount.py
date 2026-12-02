@@ -19,28 +19,26 @@ import argparse
 from common import multishell, parse_kernels
 
 def kernel_ops(kind, A, B, sc, method):
+    """(per-primitive ops, temporaries), and for HRR / 'shg' kernels the once-per-grid-point part;
+    'auto' is the generator's default (stored searched paths), 'path' also searches missing plans,
+    the other methods are without the path search (the generator's own expressions in every case)"""
     import codegen
-    from recurrences import do_VRR_multishell, get_hrr_blist, do_HRR_multishell, vrr_targets_multishell
     vLA, vLB = multishell(A), multishell(B)
-    if sc and method in ('shg', 'auto'):
+    if sc and method in ('shg', 'auto', 'path'):
         (pr, pe, _), (fr, fe) = codegen.shg_exprs(vLA, vLB)
         return codegen.count_ops(pr, pe), codegen.count_ops(fr, fe)
+    path = {'path': True, 'auto': 'auto'}.get(method, False)
+    method = 'auto' if method == 'path' else method
     if kind == "VRR":
-        repls, exprs = codegen.vrr_cse_exprs(vrr_targets_multishell(vLA, vLB),
-                                             lambda: do_VRR_multishell(vLA, vLB, sc), sc, method)
-        return codegen.count_ops(repls, exprs), None
-    blist = get_hrr_blist(vLA, vLB, sc)
-    unroll = 'cse' in codegen.resolve_method(method, sc, hrr_base=True)
-    bex, hex_ = do_HRR_multishell(vLA, vLB, sc, blist, False, unroll)
-    repls, exprs = codegen.vrr_cse_exprs([k[:6] for k in blist], lambda: bex, sc, method, hrr_base=True)
+        return codegen.count_ops(*codegen.vrr_kernel_exprs(vLA, vLB, sc, method, path)), None
     hrr_method = method if method in ('cse', 'dag') else 'auto'
-    hr, he = codegen.hrr_step_exprs(vLA, vLB, sc, blist, lambda: hex_, hrr_method)
-    return codegen.count_ops(repls, exprs), codegen.count_ops(hr, he)
+    br, be, _, hr, he = codegen.hrr_kernel_exprs(vLA, vLB, sc, method, hrr_method, path)
+    return codegen.count_ops(br, be), codegen.count_ops(hr, he)
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--kernels", default="VRR:D:P:0,VRR:D:D:0,VRR:F:D:0,VRR:F:F:0,VRR:G:F:0,HRR:F:F:0,HRR:G:F:0,VRR:D:D:1,VRR:F:F:1")
-    ap.add_argument("--methods", default="dag,hgp,auto", help="comma list from cse,dag,hgp,shg,auto")
+    ap.add_argument("--methods", default="dag,hgp,auto", help="comma list from cse,dag,hgp,shg,auto,path (auto + path_search)")
     args = ap.parse_args()
     methods = args.methods.split(",")
     print(f"{'kernel':<22}" + "".join(f"{m:>12}" for m in methods) + "   (per-primitive ops + once per grid point: HRR step / 'shg' angular part)")

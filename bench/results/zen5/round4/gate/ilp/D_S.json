@@ -1,0 +1,83 @@
+{
+ "kernel": "D|S",
+ "rows": [
+  {
+   "n": 1,
+   "today_vrr": 41,
+   "today_hrr": null,
+   "rr": 41,
+   "rr_counts": {
+    "pre": 41,
+    "acc": 6,
+    "ratio": 0,
+    "post": 0
+   },
+   "ilp": [
+    {
+     "mode": [
+      "ab",
+      "natural"
+     ],
+     "search": 45,
+     "ilp": 45.0,
+     "status": 0,
+     "gap": 0.0,
+     "time": 0.3,
+     "ilp_real": 41
+    }
+   ]
+  },
+  {
+   "n": 2,
+   "today_vrr": 88,
+   "today_hrr": null,
+   "rr": 88,
+   "rr_counts": {
+    "pre": 41,
+    "acc": 6,
+    "ratio": 0,
+    "post": 0
+   },
+   "ilp": [
+    {
+     "mode": [
+      "ab",
+      "natural"
+     ],
+     "search": 96,
+     "ilp": 96.0,
+     "status": 0,
+     "gap": 0.0,
+     "time": 0.0,
+     "ilp_real": 88
+    }
+   ]
+  },
+  {
+   "n": 10,
+   "today_vrr": 464,
+   "today_hrr": null,
+   "rr": 464,
+   "rr_counts": {
+    "pre": 41,
+    "acc": 6,
+    "ratio": 0,
+    "post": 0
+   },
+   "ilp": [
+    {
+     "mode": [
+      "ab",
+      "natural"
+     ],
+     "search": 504,
+     "ilp": 504.0,
+     "status": 0,
+     "gap": 0.0,
+     "time": 0.0,
+     "ilp_real": 464
+    }
+   ]
+  }
+ ]
+}
