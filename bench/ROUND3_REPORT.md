@@ -61,8 +61,8 @@ Contents: [1. Summary](#1-summary) · [2. The papers](#2-the-papers) ·
   The formula used is the closed-form solution of the same-center Obara–Saika recurrence (derived in
   section 3), the Cartesian counterpart of the paper's solid-harmonic scheme.
 * **Exact and accurate:** the new formula is a polynomial identity with the generator's same-center
-  recurrence, checked in exact rational arithmetic for all 3,239 same-center integrals with
-  LA + LB <= 8 (multishells included). Measured errors are at the original's level (section 6.8);
+  recurrence, checked in exact rational arithmetic for all 3,259 same-center integrals of every
+  pair with LA + LB <= 8 and six SP / SPD multishell pairs (`python shg.py`). Measured errors are at the original's level (section 6.8);
   kernels more than 10x less accurate than the original: 0 (GCC), 0 (clang).
   `regress.py` passes all 840 checks with both compilers, without warnings from generated code.
 * **Drop-in:** same arguments, same Cartesian outputs, same host flow. The one assumption is the
@@ -369,17 +369,19 @@ larger ones.
 
 ### 3.8 Verification
 
-`shg.check_against_os(vLA, vLB)` evaluates the new formula and the generator's own same-center
+`shg.check_against_os(vLA, vLB)` (run by `python shg.py`) evaluates the new formula and the generator's own same-center
 recurrence (the DAG form `recurrences.build_VRR_dag`; the unrolled `do_VRR_multishell` too up to
-degree 7) in exact rational arithmetic, for random rational sb_n, tpi and u. All 3,239 same-center
-integrals with LA + LB <= 8 agree exactly: every single-shell pair and the SP / SPD multishells.
+degree 7) in exact rational arithmetic, for random rational sb_n, tpi and u. All 3,259 same-center
+integrals agree exactly: every single-shell pair with LA + LB <= 8 and the SP|SP, SPD|P, P|SPD,
+SPD|SP, SP|SPD and SPD|SPD multishell pairs (2 s).
 Since the identity is exact, the generated kernels can differ from the old ones only by rounding.
 
 ## 4. Changes made in round 3
 
-All generator changes are in `codegen.py` (+171 / −15 lines) and the new `shg.py` (161 lines); the
-bench tools changed by +31 / −8 lines. `generate_vrr` / `generate_hrr` keep their signatures and only gained keyword
-options. The generated kernels keep their interface.
+All generator changes are in `codegen.py` and the new `shg.py` (174 lines). After the code
+review of section 4.8, `codegen.py` is 840 lines (round 2: 731). `generate_vrr` /
+`generate_hrr` keep their signatures and only gained keyword options. The generated kernels keep
+their interface.
 
 ### 4.1 `shg.py` (new)
 
@@ -393,7 +395,8 @@ options. The generated kernels keep their interface.
   offsets.
 * `finish_dag(vLA, vLB)`: the finish step as a DAG of memoized nodes (powers of u, W, V and the
   integrals of section 3.5), outputs in the order of `recurrences.vrr_targets_multishell`.
-* `check_against_os(vLA, vLB)`: the exact verification of section 3.8.
+* `check_against_os(vLA, vLB)`: the exact verification of section 3.8; `python shg.py [lmax]` runs
+  it for every pair.
 
 ### 4.2 `codegen.py`
 
@@ -402,9 +405,9 @@ options. The generated kernels keep their interface.
   * the per-primitive body (`write_prim_kernel`, as for the other methods) computes the A_n and
     accumulates them in an on-stack tile (`write_tile_struct`, `write_tiled_prims` from round 2);
     `write_prim_kernel` declares `htpi = T(0.25) / v_p[prim]` when used;
-  * a finish step (`write_shg_finish`) builds the integrals from the tile and P − G of the first
-    primitive and writes them to the output array, for every tile (and for the small-batch path,
-    when gb_size is smaller than a tile);
+  * a finish step (`write_finish_step`, shared with the HRR step) builds the integrals from the
+    tile and P − G of the first primitive and writes them to the output array, for every tile (and
+    for the small-batch path, when gb_size is smaller than a tile);
   * the finish DAG goes through the round 2 machinery: `dag_cse`, `resolve_store_order`, `schedule`
     and `count_ops`.
 * **Fallback for one primitive (VRR kernels).** `generate_vrr` can write its normal kernel as a static
@@ -417,6 +420,8 @@ options. The generated kernels keep their interface.
 * **`method='auto'`** now selects `shg` for same-center kernels when tiling is on (`tile_bytes`, the
   default); untiled generation and different-center kernels are unchanged.
 * Method documentation and the new option in the comments at the top of `codegen.py`.
+* The output directory `dname` is now created together with any missing parent directories, so it
+  can be a nested path (added after the first round 3 commit, for the `main.py` examples).
 
 ### 4.3 Structure of a generated same-center kernel
 
@@ -463,7 +468,7 @@ void VRR_P_P_SAMECENTER(T* integrals, const T* v_scaled_boys, const T* v_p, cons
   real same-center pair produces either. The old kernels accepted such inputs (the reference used the
   same inputs), but the new ones rely on P − G being shared, and failed the regression tests with
   them (relative error 1.4) until the inputs were fixed. Now same-center kernels get one P − G for all
-  primitives (`common.make_inputs`, `sweep.py` random and timing inputs) and B = A (`sweep.py`
+  primitives (the C++ `make_inputs` in `common.py`, `sweep.py` random and timing inputs) and B = A (`sweep.py`
   physical inputs). The timings of the Cartesian kernels do not depend on these values.
 * `regress.py`: new settings `ng_shg` (`method='shg'`), `ng_shg_tile_min` (`method='shg'`,
   64-byte tiles: full tiles, the overlapping last tile and the small-batch path) and
@@ -479,11 +484,99 @@ void VRR_P_P_SAMECENTER(T* integrals, const T* v_scaled_boys, const T* v_p, cons
 `bench/README.md` (round 3 section, files), this report, and the raw results in
 `bench/results/zen5/round3/`.
 
+`main.py` (added after the first round 3 commit) keeps its two default examples (`python main.py`)
+and now also contains commented examples of every generator option for every kernel type: VRR and
+HRR kernels, different and same center, and multishells (SP, SPD). `python main.py --list` lists
+them, `python main.py --all` runs all of them (each into its own directory under `SNK_EXAMPLES/`,
+since several generate the same kernel with different options), `python main.py NAME` runs one.
+The comments explain what each option changes in the generated code and when to use it, the
+kernel types and their arguments, and the compile-time macros. All examples generate in about 15 s,
+and the 30 generated files compile without warnings with `-Wall -Werror` under GCC and clang.
+
 ### 4.7 What did not change
 
 The different-center kernels (byte-identical to round 2; checked for all 73), the recurrence
 formulations, tiling, statement ordering and every option of round 2, and the generator's
 behaviour with `tile_bytes=0` (untiled) or an explicit `method` other than `shg`.
+
+### 4.8 Code review and cleanup
+
+At the end of the round the whole code base was reviewed for unused, redundant or unnecessarily long
+code (prompt 12). Changes:
+
+* **`codegen.py`:**
+  * the HRR step and the `shg` finish step are written by one function (`write_finish_step`);
+  * prototypes (`prototypes`) and the `SNK_NOINLINE` macro are each built in one place;
+  * `generate_shg` and `bench/opcount.py` share `shg_exprs`;
+  * `greedy_order` keeps a plain list of ready statements (it kept a heap that it scanned and
+    re-heapified at every step);
+  * removed: a one-line wrapper (`is_grid_dependent`), parameters and locals that were never used,
+    a duplicated branch, an import inside a function.
+* **`recurrences.py`:** `do_VRR_multishell` / `do_HRR_multishell` iterate over
+  `vrr_targets_multishell` (one definition of the output order instead of three nested loops);
+  `get_hrr_blist` and `HRR_ltr` / `HRR_rtl` without the duplicated same-center branches; two wrong
+  error messages fixed.
+* **`codestrings.py`:** the kernel arguments as one table, from which the template, float and
+  double argument lists are built (86 → 40 lines). This fixes four doc comments in the generated
+  headers (`v_PAy`, `v_PAz`, `ABy`, `ABz` were described as "(Px - Ax)" and "(Ax - Bx)").
+* **`shg.py`:** `python shg.py` runs the exact verification, which had no entry point.
+* **Bench tools:** `bench.py` (the round 1 harness; broken with its default stride-padding variant
+  since round 2, and superseded by `sweep.py`) removed; `sweep.py` uses the shared generation
+  script and generator export of `common.py` instead of its own copies, and now hashes and exports
+  `shg.py` too (before, a change in `shg.py` alone would have reused stale kernels, and a commit with
+  `shg.py` could not be exported as a variant); `opcount.py` counts `shg`, and its `auto` column
+  reports what the generator builds for same-center kernels.
+
+In total 3,139 → 2,836 lines of Python. **Verification:**
+
+* The generated code is unchanged: 2,064 files (14 option settings, including every option `main.py`
+  demonstrates, for every kernel with LA + LB <= 5 and the SP / SPD multishells, and the defaults
+  for every kernel with LA + LB <= 8) are identical before and after the cleanup apart from the four
+  doc comments, and all 146 default kernels are identical to the kernels timed for this report. The
+  compiled kernels, and therefore their speed, are the same.
+* `regress.py` passes all 840 checks with GCC and clang without warnings; `python shg.py` confirms
+  the exact identity (3,259 integrals); all `main.py` examples generate and compile without
+  warnings (`-Wall -Werror`, both compilers).
+* A short timing run with the cleaned-up `sweep.py` reproduces the timings of this report:
+  GCC, five kernels (three same-center, two different-center), 128,000 points, 3 repeats,
+  variants `orig`, `ng2` (exported from git with the new `export_generator`) and `ng`
+  (`results/zen5/round3/cleanup_check_gcc.tsv.gz`). "Report run" is the run of section 6 for the
+  same-center kernels and the round 2 run (`results/zen5/sweep_gcc.tsv.gz`) for the different-center
+  ones, whose code has not changed since round 2. All ratios are 0.94–1.04, within the run-to-run
+  variation (section 6.7), and the speedups over the original agree:
+
+  | kernel | precision | nprim | this run, round 3 (µs) | report run (µs) | ratio | this run, round 3 / original | report run |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | HRR_G_F | double | 1 | 7036.4 ± 151.6 | 6684.9 ± 238.8 | 0.95 | 2.09 | 2.24 |
+  | HRR_G_F | double | 2 | 8868.9 ± 150.4 | 8752.0 ± 122.8 | 0.99 | 2.16 | 2.22 |
+  | HRR_G_F | double | 10 | 27498.6 ± 706.3 | 28194.3 ± 843.9 | 1.03 | 2.40 | 2.33 |
+  | HRR_G_F | float | 1 | 2242.0 ± 50.4 | 2255.0 ± 23.2 | 1.01 | 2.74 | 2.72 |
+  | HRR_G_F | float | 2 | 3633.9 ± 32.4 | 3591.6 ± 40.8 | 0.99 | 2.31 | 2.31 |
+  | HRR_G_F | float | 10 | 14304.2 ± 361.7 | 14556.4 ± 426.0 | 1.02 | 2.06 | 2.05 |
+  | HRR_G_G_SAMECENTER | double | 1 | 7170.3 ± 356.1 | 7056.5 ± 179.6 | 0.98 | 1.16 | 1.17 |
+  | HRR_G_G_SAMECENTER | double | 2 | 7333.5 ± 195.0 | 7328.5 ± 248.4 | 1.00 | 1.33 | 1.34 |
+  | HRR_G_G_SAMECENTER | double | 10 | 9925.5 ± 93.0 | 9981.8 ± 295.0 | 1.01 | 2.76 | 2.62 |
+  | HRR_G_G_SAMECENTER | float | 1 | 1370.8 ± 20.8 | 1378.4 ± 37.5 | 1.01 | 1.90 | 1.93 |
+  | HRR_G_G_SAMECENTER | float | 2 | 1454.8 ± 30.1 | 1457.6 ± 45.7 | 1.00 | 2.24 | 2.27 |
+  | HRR_G_G_SAMECENTER | float | 10 | 2498.8 ± 19.4 | 2481.7 ± 63.0 | 0.99 | 4.00 | 4.09 |
+  | VRR_F_D_SAMECENTER | double | 1 | 968.8 ± 44.4 | 957.3 ± 30.3 | 0.99 | 1.01 | 1.11 |
+  | VRR_F_D_SAMECENTER | double | 2 | 1143.6 ± 55.2 | 1129.6 ± 26.1 | 0.99 | 1.66 | 1.69 |
+  | VRR_F_D_SAMECENTER | double | 10 | 2467.7 ± 93.3 | 2441.0 ± 15.5 | 0.99 | 6.10 | 6.11 |
+  | VRR_F_D_SAMECENTER | float | 1 | 171.9 ± 2.3 | 178.8 ± 11.2 | 1.04 | 1.23 | 1.16 |
+  | VRR_F_D_SAMECENTER | float | 2 | 245.4 ± 11.0 | 234.1 ± 3.4 | 0.95 | 2.06 | 2.26 |
+  | VRR_F_D_SAMECENTER | float | 10 | 862.9 ± 23.1 | 880.9 ± 24.1 | 1.02 | 5.16 | 4.64 |
+  | VRR_G_F | double | 1 | 4681.8 ± 303.8 | 4409.2 ± 21.7 | 0.94 | 5.04 | 5.64 |
+  | VRR_G_F | double | 2 | 8532.7 ± 173.0 | 8620.5 ± 79.2 | 1.01 | 5.53 | 5.64 |
+  | VRR_G_F | double | 10 | 36907.6 ± 547.8 | 36199.2 ± 759.6 | 0.98 | 6.68 | 6.85 |
+  | VRR_G_F | float | 1 | 2162.7 ± 15.7 | 2128.1 ± 25.2 | 0.98 | 5.44 | 5.54 |
+  | VRR_G_F | float | 2 | 4225.1 ± 162.6 | 4138.5 ± 47.9 | 0.98 | 5.59 | 5.70 |
+  | VRR_G_F | float | 10 | 17043.7 ± 665.5 | 17035.9 ± 777.3 | 1.00 | 7.25 | 7.26 |
+  | VRR_G_G_SAMECENTER | double | 1 | 8399.0 ± 152.0 | 8398.8 ± 139.4 | 1.00 | 1.00 | 1.01 |
+  | VRR_G_G_SAMECENTER | double | 2 | 7346.2 ± 225.8 | 7438.3 ± 524.6 | 1.01 | 2.28 | 2.26 |
+  | VRR_G_G_SAMECENTER | double | 10 | 9913.9 ± 128.4 | 10197.8 ± 408.7 | 1.03 | 9.46 | 9.21 |
+  | VRR_G_G_SAMECENTER | float | 1 | 1621.7 ± 33.5 | 1616.3 ± 9.5 | 1.00 | 1.04 | 1.04 |
+  | VRR_G_G_SAMECENTER | float | 2 | 1444.5 ± 19.1 | 1455.4 ± 41.8 | 1.01 | 2.29 | 2.27 |
+  | VRR_G_G_SAMECENTER | float | 10 | 2515.1 ± 11.0 | 2553.6 ± 60.5 | 1.02 | 9.44 | 9.40 |
 
 ## 5. Benchmark methodology
 
@@ -835,12 +928,46 @@ outside the generator's current interface:
    outputs in double, if the host's batch size is a power of two. Cheapest to try: a host batch
    size of, e.g., 120 points (in double; float showed no gain).
 2. **Fewer outputs.** A same-center block has only (D+1)(D+2)/2 distinct values (G|G: 45 of 225), and
-   the host could read the duplicates from one array. This changes the output layout.
+   the host could read the duplicates from one array. This changes the output layout (section 7.1).
 3. **Fusing the contraction into the kernel.** The host contracts the outputs with matrices right
    away; a kernel that does this would never store them.
 
 The different-center kernels are as in round 2 (`ROUND2_REPORT.md` section 2): 37–51% of arithmetic
 peak for high L, and no published scheme found that would do fewer operations on a grid (section 8).
+
+### 7.1 Future direction: storing each distinct value once
+
+**No value is computed twice today.** The generated code of all 146 kernels was checked loop by loop
+(prompt 10 in the appendix). Every repeated output is written from a temporary computed once:
+
+| kernels | output loops | loops with repeated values | repeated values recomputed |
+| --- | --- | --- | --- |
+| same-center | 191 | 84 | 0 |
+| different-center | 101 | 0 | 0 |
+
+* In the `shg` finish step, outputs with the same product monomial share one memoized node (G|G:
+  45 values computed, 225 stores; the operation counts of section 3.7 count each value once).
+* In the round 2 recurrence (the single-primitive fallback), identical expressions are merged by the
+  common-subexpression elimination (P|P: 6 values for 9 outputs).
+* Different-center kernels have no repeated values: with A ≠ B, (x|y) and (y|x) are different
+  integrals. Intermediates shared between outputs are computed once by the recurrence DAG.
+
+So the arithmetic has no duplicates left to remove; what is repeated is the store. Since the
+stores now limit the large same-center kernels in double (section 6.9), removing the duplicate
+stores is a natural next step:
+
+* **Layout:** an optional generator setting (the current layout stays the default) under which a
+  same-center kernel writes only the (D+1)(D+2)/2 distinct values of each block (G|G: 45 instead of
+  225), with the same stride gb_size, both in the `shg` finish step and in the single-primitive
+  fallback.
+* **Map:** the generator also emits a constant table, e.g. in the kernel's header, mapping each
+  Cartesian pair (a, b) to the index of its value; the host's contraction reads `out[map[a][b]]`
+  instead of `out[a][b]`.
+* **Expected effect:** 5x fewer stores for G|G, 4.7x for H|F, 3.6x for F|F, 2.4x for J|P; none
+  for K|S, whose 45 outputs are all distinct. Probably also less of the batch-size penalty, since
+  fewer output arrays compete for the cache sets. Not measured.
+* **Cost:** a moderate generator change, regression checks through the map, timings; and a change
+  in the host code. Only the same-center kernels are affected.
 
 ## 8. Other approaches assessed
 
@@ -2022,8 +2149,9 @@ Every prompt since round 2 was concluded and all text I printed to the console, 
 * The session log does not record every message: many short progress messages are missing from it. Messages the log has are taken from it; the others are copied from the conversation itself. All are numbered.
 * Two responses (during prompts 1 and 7) were stopped by a safety classifier; their text was withheld and is not reproduced.
 * Question dialogs, their answers and plan approvals are noted in brackets.
+* Automatic messages (background-task notifications, a “Tool loaded.” notice) are not prompts and are not reproduced.
 * During prompt 7 the session's context filled up and was continued from an automatic summary. The summary is not reproduced; the messages before and after it are.
-* The first version of this report was written during prompt 7 and expanded during prompt 8, then committed and pushed. This appendix runs up to that commit; the final reply to prompt 8 came after it and is not included.
+* The first version of this report was written during prompt 7, expanded and committed during prompt 8, extended during prompt 11 (section 7.1, the `main.py` examples) and prompt 12 (section 4.8, code review), then committed and pushed. This appendix runs up to that commit; the final reply to prompt 12 came after it and is not included.
 
 ### Prompt 1 (2026-12-01 20:41:22 UTC)
 
@@ -2444,3 +2572,278 @@ Locating the plan wording:
 **[15]** Building the final report and copying it into the repo. The round 3 section of `bench/README.md` also gets the batch-size finding:
 
 **[16]** Report and README are in place. Committing round 3 to `experimental/codegen-optimizations` and pushing:
+
+**[17]** Round 3 is committed and pushed to `experimental/codegen-optimizations` as commit `ed7cf3a`. The full report is `bench/ROUND3_REPORT.md`, about 290 KB.
+
+**What the report covers:**
+- **The papers:**
+  - **Golze et al.:** the problem it addresses, Hobson's theorem, solid-harmonic Gaussians as operators, the two-center and three-index schemes, and its reported speedups.
+  - **Hu et al.:** a summary of their vector-coupling method.
+  - **Fit with our kernels:** why the separation works for same-center kernels and not for different-center ones.
+- **My derivations:**
+  - the paper's route via Hobson's theorem, worked through step by step;
+  - a full proof by induction of the closed form the generator uses;
+  - a worked example showing the two routes agree only through the Boys recursion. That is why the generator uses the closed form: it matches the old kernels for any input values.
+  - the split into separate x, y and z factors, hand-checked examples (p|s, p|p, f|s), and excerpts of the generated code.
+- **Changes to the generator:** `shg.py`, the `codegen.py` functions, how a generated kernel is laid out, the interface assumptions, and the test and benchmark changes.
+- **Speedups for every kernel:**
+  - overview tables of round 3 vs your original and vs round 2 for all 72 same-center kernels, both compilers;
+  - per-configuration tables with times, standard deviations, round 1/2/3 speedups and errors;
+  - group and per-LA+LB tables, plus sections on where the gains come from, the 1-primitive cutoff, and accuracy.
+- **Appendix:** your 8 prompts since round 2 and my console output.
+
+**New in the expanded version:**
+- **Batch size:** in double precision, the same-center kernels with many outputs (F|F up to G|G) run 1.4–3× faster with 120 or 136 points per batch than with 128.
+  - With 128 points the output arrays are exactly 1 KB apart, which points to cache conflicts between them. I didn't investigate the mechanism further.
+  - D|D, K|S and float kernels are unaffected.
+  - The round 2 kernels have the same problem. Different-center kernels weren't tested.
+  - If Q-Chem uses 128-point batches, trying a batch size of 120 in double may be worthwhile.
+- **One case where round 3 is slower than round 2:** clang, HRR G|G same-center, float, 1 primitive runs at about 0.89× of round 2 in both runs, though still faster than your original. It doesn't meet the "significantly slower" threshold, so the summary of no regressions stands, but I had called it noise earlier and it isn't. I didn't add a special case for it.
+- **Compile time and code size:** about the same as round 2.
+
+**Two things to know:**
+- **Appendix correction:** the earlier draft of the appendix had two progress messages that I never actually printed. I removed them, so the appendix now contains only real output.
+- **Commit message:** the rounds 1 and 2 commits start with "[EXPERIMENTAL, TEMPORARY]", but this one doesn't. Adding it would need an amend and a force-push, which I'll only do if you want it.
+
+Still open from before: please confirm Q-Chem only calls the same-center kernels when A = B exactly. The new kernels read P − G from the first primitive only.
+
+### Prompt 9 (2026-12-01 23:40:14 UTC)
+
+> I see this in the README: "'shg' (same-center kernels only) separates the integrals into a radial part that depends on the exponents (a few scalars per grid point, accumulated over the primitives) and an angular part that does not (evaluated once per grid point after the primitive loop), following the solid-harmonic Gaussian scheme of Golze et al., J. Chem. Phys. 146, 034105 (2017); see shg.py and bench/ROUND3_REPORT.md. The outputs are the same Cartesian integrals." So the SHG code outputs cartesian integrals (L+1)(L+2)/2 instead of pure integrals (2L+1)? Is the point that for same-center cases, it is better to do the integrals in the pure basis regardless of whether or not the actual shells involved are pure/cartesian?
+
+#### Console output for prompt 9
+
+**[1]** Yes, the `shg` kernels still output Cartesian integrals: (LA+1)(LA+2)/2 × (LB+1)(LB+2)/2 per block, the same values in the same order as before. But no, the point isn't that the pure basis is better. The speedup comes from an idea in the paper that doesn't depend on the basis at all.
+
+**Where the speedup comes from.** For a same-center pair, every primitive has the same P − G. Each integral then splits into two parts:
+- **Radial part:** depends on the exponents, but is just a few numbers per grid point.
+- **Angular part:** a polynomial in P − G that is the same for every primitive.
+
+So the kernel sums only the few radial numbers over the primitives, then builds the angular part once per grid point. The old recurrence ran in full for every primitive. Golze et al. present this in the pure basis because pure functions were their target, but the split holds for Cartesian functions too. The kernels use the Cartesian version, which I proved exactly equal to the old recurrence (report section 3.3). They contain no solid harmonics at all.
+
+What the kernel computes for G|G, per grid point:
+
+| quantity | count |
+|---|---|
+| Cartesian outputs (15 × 15) | 225 |
+| pure outputs, if they were wanted (9 × 9) | 81 |
+| distinct values among the 225 | 45 |
+| numbers summed over primitives (the radial part) | 5 |
+
+So the work in the primitive loop isn't on Cartesian or pure integrals but on those 5 numbers. Whether your shells are pure or Cartesian doesn't affect the kernel: it gives the host the same Cartesian outputs as before, and the host converts the contracted matrices to pure as it does now.
+
+The name `shg` credits the paper rather than describing the output, so the README sentence can easily be misread. I can reword it to say plainly that no pure integrals are computed, if you'd like.
+
+One related point: these kernels now spend most of their time writing outputs, so emitting fewer values could speed them up. That could mean 81 pure outputs, or only the 45 distinct values. Either would change how the host reads the outputs, so I've left it as an open option (report section 7).
+
+### Prompt 10 (2026-12-01 23:43:24 UTC)
+
+> For all kernels: are repeated values recomputed or only computed once and assigned? You say for instance that there are only 45 distinct values among the 225 total. Do we only compute these 45 and then assign to the 225 integral buffer slots, or do we actually compute each one? Is it possible to design the code generator so that we do not recompute any non-distinct values?
+
+#### Console output for prompt 10
+
+**[1]** I'll answer from the generated code itself rather than from memory, checking three kinds of kernels: the new same-center kernels, the round 2 body they fall back to for one primitive, and the different-center kernels.
+
+**[2]** No values are recomputed in any kernel. Every repeated value is computed once, stored in a temporary, and that temporary is written into each slot that needs it. What is repeated is the store, not the arithmetic.
+
+I checked all 146 kernels the current generator produces, loop by loop:
+
+| kernels | output loops | loops with repeated values | repeated values recomputed |
+|---|---|---|---|
+| same-center | 191 | 84 | 0 |
+| different-center | 101 | 0 | 0 |
+
+- **Same-center:** for G|G the finish step computes 45 values and makes 225 stores. The 465 operations I quoted for G|G count each of the 45 once. In code it looks like `integral_1[g] = s_u_0_1_1_0;` … `integral_3[g] = s_u_0_1_1_0;`.
+- **Single-primitive fallback (round 2 body):** the same holds, because the generator merges identical expressions. P|P computes 6 values for its 9 outputs:
+  ```c++
+  const T x2 = PGy[g]*x1;   // x·y value, computed once
+  { const T r = x2; ... integral_1[g] = r; }   // (x|y)
+  { const T r = x2; ... integral_3[g] = r; }   // (y|x)
+  ```
+- **Different-center:** no two outputs are equal, because with A ≠ B the integral for (x|y) differs from (y|x). Intermediate values shared between outputs are already computed once by the round 2 machinery.
+
+So nothing is left to remove on the arithmetic side. Avoiding the duplicate stores as well is possible, but it changes what the host receives:
+
+- **What the change would be:** the kernel writes only the distinct values (45 for G|G) to a compact array. The generator also emits a small fixed table mapping each Cartesian pair (a, b) to its value. The host's contraction then reads `out[map[a][b]]` instead of `out[a][b]`. That's a host-code change, so it would be an optional generator setting with today's layout as the default.
+- **Why it might pay off:** stores are now what limits the large same-center kernels in double (report sections 6.9 and 7). Writing 45 values instead of 225 is 5× fewer stores for G|G, and it would probably also avoid most of the 128-point batch-size penalty. I haven't measured either effect.
+- **Cost:** a moderate generator change plus regression and timing runs, mostly reusing the existing tooling.
+
+Do you want me to add it as an optional output layout and measure it, or leave it until you've decided how the host would use it?
+
+### Prompt 11 (2026-12-01 23:48:16 UTC)
+
+> Thank you. Let's just save this in the round 3 document as a future direction. Can you update main.py to also reflect all of our changes? I would like examples detailing the use of each of the options for each type of kernel, with comments.
+
+#### Console output for prompt 11
+
+**[1]** I'll start by reading `main.py` and the generator's current option signatures:
+
+**[2]** The repo's `multishells.py` lists only single shells. The generator still supports multishells (SP, SPD) through an extra `v_ratios` argument, and the tests add those entries at run time. Checking where that argument goes in the signature, so the examples can describe it correctly:
+
+**[3]** Writing the new `main.py`. Plain `python main.py` keeps the two original examples, so the README's Usage section stays correct. `--all` runs every example, each into its own directory, because different options generate kernels with the same name:
+
+**[4]** The generator creates `dname` with `mkdir(exist_ok=True)` but not `parents=True`, so nested example directories like `SNK_EXAMPLES/vrr_diff_methods/dag` would fail. The README says `dname` "will be created if it does not exist", so letting the generator create parent directories too is a small fix in line with that. Applying it:
+
+**[5]** Running every example in a scratch directory, then compiling everything it generates with both compilers and `-Wall -Werror`:
+
+**[6]** All 16 examples ran in 15 s, and plain `python main.py` still produces the two original kernels. Compiling everything generated, and checking that each example's comment matches its generated code (fallback present or absent, the threshold macro, tile size, untiled structure, `v_ratios` argument):
+
+**[7]** Many files fail, but this time I added `-Wextra`, which is stricter than the `-Wall -Werror` used in every earlier check. Looking at the actual diagnostics before drawing conclusions:
+
+**[8]** With the `-Wall -Werror` standard used for every earlier check, all 32 generated files compile cleanly under both compilers. The extra `-Wextra` warnings are only unused parameters in internal helper functions, which all share one signature. The original generator's kernels already fail `-Wall` with unused variables, so nothing here is a regression.
+
+The checks confirm each example's comment matches its code:
+- **Same-center VRR:** contains the fallback and the `SNK_SHG_MIN_NPRIM` value given (2, 1 or 4).
+- **Explicit recurrence or untiled:** no `shg` part.
+- **Same-center HRR:** `shg` with no HRR step, unless a recurrence method is forced.
+- **Tile size:** `tile32k` sets 32768.
+- **Multishells:** take `v_ratios` before `nprim`.
+
+One example is pointless as written: `greedy_min_live=16` on F|D produces exactly the default kernel, because F|D is above both thresholds. Finding a kernel where the threshold actually matters:
+
+**[9]** For D|P (different center) the threshold changes the generated order, so the example will use it. Applying that and three comment refinements, so that comments describing measured behaviour say "on average" where the data does:
+
+**[10]** The README paragraph landed between the usage code block and the sentence explaining it ("where `MSA`, `MSB` are…"). Moving it after that explanation, then getting the session-log timestamps for the appendix:
+
+**[11]** Now the future direction in the round 3 report (section 7), plus the `main.py` examples and the directory fix in its list of changes. Rebuilding the report with this session's later prompts added to the appendix:
+
+**[12]** One number in the new section is off: "2.5–5x for the other large kernels" is wrong at the low end. K|S has 45 outputs that are all distinct, so there is nothing to save there, and J|P is 2.4x. Correcting it:
+
+**[13]** I've saved the idea of storing each distinct value only once as a future direction in the round 3 report, and rewritten `main.py` with commented examples of every option for every kernel type. Nothing is committed yet.
+
+**Round 3 report:** new section 7.1, "Storing each distinct value once", with:
+- the check showing no value is computed twice in any of the 146 kernels;
+- the proposed optional layout (distinct values only, plus a map the host uses to find each pair's value);
+- the expected reduction in stores: 5× for G|G, 4.7× for H|F, 3.6× for F|F, 2.4× for J|P, and none for K|S, whose outputs are all distinct. None of this is measured.
+
+The report's list of changes now also covers `main.py` and the directory fix below. The appendix now runs through this prompt.
+
+**`main.py`:**
+- **Usage:** `python main.py` still generates the two original examples, so the README's Usage section stays correct. `--list` lists the examples, `--all` runs every one, and `python main.py NAME` runs one. Each example writes into its own folder under `SNK_EXAMPLES/`, because several produce the same kernel with different options.
+- **Header comments:** what each kernel type computes, the kernel arguments (including `v_ratios` for multishells), a summary of every generator option, and the compile-time macros.
+- **16 examples, by kernel type:**
+  - **VRR, different center:** each `method` (`auto`, `dag`, `hgp`, `cse`), each `store_order`, `greedy_min_live`, and tiling (`None`, 32 KB).
+  - **VRR, same center:** the default `shg` kernel, `shg_min_nprim` set to 1 and 4, the older recurrence kernels (tiled and untiled), and explicit `shg` with the greedy statement order.
+  - **HRR, different center:** the default, `method` and `hrr_method` choices, store order, untiled, and the case where no kernel is written because a shell has L = 0.
+  - **HRR, same center:** the default `shg` kernel, and the base integrals plus HRR step instead.
+  - **Multishells:** SP and SPD, which `multishells.py` doesn't list, so the example adds them.
+
+All examples generate in about 15 s. The 30 generated files compile with `-Wall -Werror` under GCC and clang, and I checked that each comment matches the code it produces.
+
+**Two other changes:**
+- **`codegen.py`:** the output directory is now created together with any missing parent folders, which the nested example folders need. The README already said the directory "will be created if it does not exist". The generated code is unchanged.
+- **`README.md`:** a short paragraph in Usage points to the examples.
+
+The changed files are `main.py`, `codegen.py`, `README.md` and `bench/ROUND3_REPORT.md`. Should I commit and push them?
+
+### Prompt 12 (2026-12-02 00:02:33 UTC)
+
+> Thank you. Please review the codebase so far for any code which is unused, redundant, or unnecessarily long/complex. Then, upon confirmation of function and performance, please review the round 3 document once more and commit/push the changes. This may conclude round 3.
+
+#### Console output for prompt 12
+
+**[1]** I'll start with an inventory of the code, then read each file looking for unused, redundant or overly complex code.
+
+**[2]** Lint findings are minor: a few `f`-strings with no placeholders, three unused locals, and one unused import. Only two definitions are never referenced: `MULTISHELLS_LMAX` (original file) and `shg.check_against_os` (the verification routine, which has no entry point). Now reading the code itself for redundancy and complexity, starting with `codegen.py`:
+
+**[3]** Findings in `codegen.py` so far:
+- `write_hrr_step` and `write_shg_finish` are nearly duplicate functions.
+- The `SNK_NOINLINE` macro block and the four prototype strings are written out in two or three places.
+- `is_grid_dependent` is a one-line wrapper.
+- `greedy_order` keeps a heap it never uses as one: it scans the whole list each step and re-heapifies.
+- `write_prim_kernel` takes `LAmax`/`LBmax`, which it never uses.
+- `generate_vrr` has an if/else whose branches end in the same call, and an import inside the function.
+
+Now `recurrences.py`:
+
+**[4]** `recurrences.py` mixes your original code with code added in the rounds. Findings:
+- **Our code:** `build_HGP_dag` computes `LA`/`LB` and never uses them.
+- **Your original code, harmless:**
+  - `do_VRR_multishell` and `do_HRR_multishell` repeat the six-level loop of `vrr_targets_multishell`.
+  - `get_hrr_blist` has two near-identical branches.
+  - `HRR_ltr`/`HRR_rtl` duplicate their whole body for the same-center case.
+  - Two error messages are wrong: one says "expects 10 arguments" while checking 13, and one names the wrong function.
+
+Next the bench scripts and the remaining small files:
+
+**[5]** Two bench findings so far:
+- **`bench.py`:** the round 1 timing harness, fully superseded by `sweep.py`, and its docs are out of date (they say the default `store_order` is `'end'`).
+- **`opcount.py`:** knows nothing about `shg`. Its `auto` column, documented as "what the generator picks by default", still reports the old recurrence for same-center kernels.
+
+Checking which shared helpers `bench.py` alone uses, and whether it still runs at all:
+
+**[6]** `bench.py` no longer works with its default settings: its stride-padding variant can't find the buffer pointers that round 2 removed. It's superseded by `sweep.py`, so I'll delete it. No shared helper becomes unused as a result. Checking the bench scripts for functions duplicated between files:
+
+**[7]** Review complete. Before changing anything, I'm saving a snapshot of the current generator, so every cleanup can be checked against the timed code by comparing generated output byte for byte:
+
+**[8]** `MULTISHELLS_LMAX` is in your original `multishells.py`, a public module that outside code may import, so I'll leave it. Now the `codegen.py` cleanups:
+
+**[9]** `codegen.py` is lint-clean and down from 887 to 835 lines. Next `recurrences.py`: simplifications that leave every generated expression unchanged, plus the two wrong error messages:
+
+**[10]** `recurrences.py` is down from 493 to 403 lines. Next `codestrings.py`, which spells out every argument list three times (template, float, double). Checking its tail before turning it into one table:
+
+**[11]** The table version reproduces the original argument lists exactly. The only differences are four comment fixes in the generated headers: `v_PAy`, `v_PAz`, `ABy` and `ABz` had been described as "(Px - Ax)" and "(Ax - Bx)". `codestrings.py` goes from 86 to 40 lines.
+
+Next:
+- **`shg.py`:** give the exact verification a command-line entry point (`python shg.py`), so it isn't dead code.
+- **Bench tools:** remove the broken `bench.py`; let `sweep.py` reuse the shared generation script instead of its own copy; teach `opcount.py` about `shg`.
+
+Checking how `sweep.py` names its source directories first, since the generation script may be part of that hash:
+
+**[12]** This turned up a real bug. `sweep.py` decides when to regenerate kernels by hashing the generator files, and exports past generators from git, using a hard-coded list of four files that doesn't include `shg.py`. So an edit to `shg.py` alone would silently reuse stale kernels, and a round 3 commit could not be exported as a comparison variant. Fixing it with one shared file list and one export function, which skips files a commit doesn't have:
+
+**[13]** Next `opcount.py`. So that it can't drift from the generator, it will get its `shg` expressions from the same helper `generate_shg` uses. I'm adding that helper now:
+
+**[14]** All files are lint-clean, and the code is down from 3,139 to 2,835 lines. Now confirming function and performance. Starting the two long checks in the background on separate cores:
+- the full regression suite, under both compilers;
+- the new `python shg.py` exact verification.
+
+**[15]** While those run: comparing the code the cleaned-up generator produces against the timed round 3 kernels, and against the pre-cleanup snapshot across a grid of non-default options. That grid is every option `main.py` demonstrates, applied to every kernel with LA+LB ≤ 5, plus the SP/SPD multishells. Doc comments are ignored in the comparison because four of them were deliberately corrected:
+
+**[16]** Function check, first part: all 2,064 generated files across 14 option settings are identical before and after the cleanup, apart from the four corrected doc comments. All 146 default kernels are identical to the ones timed for round 3. Compiled code and performance are therefore unchanged by construction.
+
+The exact `shg` check runs in 2 s via `python shg.py`. Its count (3,219) differs from the 3,239 in the report because my earlier check used a slightly different set of multishell pairs. I'm adding SP|SPD so the runner covers both orders of every multishell pair it tests, and will cite the runner's count. Then testing `opcount.py` and the `main.py` examples:
+
+**[17]** `opcount.py` now reports what the generator actually builds: for example, VRR G|G same-center shows 20 operations per primitive plus 465 once per grid point. All 32 files the `main.py` examples generate compile without warnings under both compilers. While the regression runs finish, updating the docs for the removed `bench.py` and the new `python shg.py` check:
+
+**[18]** While the regression runs finish, updating the round 3 report: the exact-check count, the renamed finish-step function, the `python shg.py` entry point, and a new subsection 4.8 recording this review and its verification. The `codegen.py` line counts in section 4 will now be computed from git at build time rather than typed in:
+
+**[19]** With clang, all 840 regression checks pass with no warnings. Continuing the report edits:
+
+**[20]** While the GCC regression finishes, re-reading the report's text sections for anything stale after this round's later changes:
+
+**[21]** Two small fixes in those sections: one over-long line, and "`common.make_inputs`" refers to a C++ function inside `common.py`, not a Python function, so I'm rewording it:
+
+**[22]** The GCC regression is still compiling (GCC takes longer than clang). Once it finishes, a short timing run with the cleaned-up `sweep.py` will serve as the performance check. That run also exercises the new git export, since it rebuilds the round 2 generator from commit `06e78a7`.
+
+**[23]** The GCC regression is on cores 12–17 and their SMT siblings. The timing run pins to CPU 5, on another CCD, so I can start it now with its build jobs on cores 18–23 and siblings:
+
+**[24]** While both runs proceed, adding this turn's messages so far to the appendix source:
+
+**[25]** Checking that the report builds with the new placeholders while the runs finish (with a temporary timing table):
+
+**[26]** Two wording fixes from the test build: a line that ran on into the next sentence, and a bullet that just says "`python shg.py`;" without saying what it confirms:
+
+**[27]** Both background runs are still going: the GCC regression and the timing sweep, which has to compile the original generator's large kernels. I'll continue as soon as they report.
+
+**[28]** Waiting for the GCC regression run and the timing sweep to finish. I'll resume when they report.
+
+**[29]** Both runs are still in progress: the GCC regression suite, and the timing sweep, which has to compile the original generator's large kernels first. I'll pick up as soon as they finish.
+
+**[30]** The timing sweep finished, and the git export worked: the three old generators were exported without `shg.py`, as intended. The GCC regression has printed no results yet, so checking that it's alive before comparing timings:
+
+**[31]** The cleaned-up `sweep.py` reproduces the report's timings: every case is within 0.94–1.04 of the report run, inside the usual run-to-run variation, with the same speedups over the original. Since compiled code is identical, this mainly confirms the bench tooling. Writing that table into the report:
+
+**[32]** Archiving those timings with the other round 3 data and citing the file in the report:
+
+**[33]** There's an untracked `.main.py.swp`, a vim swap file, which suggests `main.py` is open in an editor. I won't commit the swap file. Checking that `main.py` on disk is still the version I tested, unchanged since the snapshot at the start of this review:
+
+**[34]** `main.py` on disk is exactly the tested version. The swap file is from a vim session opened after my last edit, presumably yours, so I'll leave it alone and keep it out of the commit.
+
+Only the GCC regression is still running: it compiles the original generator's kernels in a single translation unit, which takes GCC a while. I'll finish the report and commit once it passes.
+
+**[35]** With GCC, all 840 regression checks also pass with no warnings, so function and performance are both confirmed. Before building the final report, checking how the session log recorded this turn's interruptions (a "Tool loaded." message and the background-task notifications), so the appendix describes them correctly:
+
+**[36]** The log records the background-task notifications as automatic events, and doesn't record the "Tool loaded." message at all. The appendix will say in its notes that such automatic messages are not prompts. Building the final report, then a last read-through before committing:
+
+**[37]** The report reads correctly. Committing the conclusion of round 3 (without the editor's swap file) and pushing:

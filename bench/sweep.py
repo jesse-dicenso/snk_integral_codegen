@@ -31,7 +31,7 @@ import subprocess
 import sys
 import time
 
-from common import BENCH_DIR, REPO_DIR, kernel_name, kernel_sizes
+from common import GENERATOR_FILES, REPO_DIR, export_generator, generate_command, kernel_name, kernel_sizes
 
 # variant -> (generator source: git commit or None for the working tree, generator kwargs)
 VARIANTS = {
@@ -55,18 +55,6 @@ SHELLS = "SPDFGHIJK"   # multishells.py naming: J = 7, K = 8
 
 DEFAULT_FLAGS = "-std=c++11 -O3 -march=native -ffast-math -fopenmp-simd"   # as in the paper (GCC 15.2.1)
 REF_FLAGS = "-std=c++11 -O1"
-
-GEN_SCRIPT = r'''
-import sys, json, inspect
-gen_dir, out_dir, spec = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
-sys.path.insert(0, gen_dir)
-import codegen
-kind, A, B, sc, kw = spec
-f = codegen.generate_vrr if kind == "VRR" else codegen.generate_hrr
-if kw.get("method") == "shg" and not sc:      # 'shg' is a same-center method: defaults elsewhere
-    kw = {k: v for k, v in kw.items() if k != "method"}
-f(A, B, sc, out_dir, False, **{k: v for k, v in kw.items() if k in inspect.signature(f).parameters})
-'''
 
 INPUTS_H = r'''
 #ifndef SWEEP_INPUTS_H
@@ -223,11 +211,7 @@ def generator_dir(work, variant):
         return REPO_DIR
     d = os.path.join(work, "generators", commit)
     if not os.path.exists(os.path.join(d, ".ok")):
-        os.makedirs(d, exist_ok=True)
-        for fname in ("codegen.py", "recurrences.py", "codestrings.py", "multishells.py"):
-            src = subprocess.check_output(["git", "-C", REPO_DIR, "show", f"{commit}:{fname}"])
-            with open(os.path.join(d, fname), "wb") as f:
-                f.write(src)
+        export_generator(commit, d)
         open(os.path.join(d, ".ok"), "w").close()
     return d
 
@@ -235,9 +219,11 @@ def variant_src_dir(work, variant):
     """generated sources live in a directory keyed by the generator's content and kwargs"""
     gdir = generator_dir(work, variant)
     parts = []
-    for fname in ("codegen.py", "recurrences.py", "codestrings.py", "multishells.py"):
-        with open(os.path.join(gdir, fname), "rb") as f:
-            parts.append(f.read())
+    for fname in GENERATOR_FILES:
+        path = os.path.join(gdir, fname)
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                parts.append(fname.encode() + f.read())
     key = file_hash(*parts, json.dumps(VARIANTS[variant][1], sort_keys=True))
     return gdir, os.path.join(work, "src", f"{variant}-{key}")
 
@@ -271,9 +257,9 @@ def phase_gen(work, variants, kernels, jobs):
             fn = kernel_name(*k)
             if os.path.exists(os.path.join(sdir, fn + ".ok")):
                 continue
-            spec = json.dumps([k[0], k[1], k[2], bool(k[3]), VARIANTS[v][1]])
             # generate, then stamp (a killed run leaves no stamp and is regenerated)
-            argv = ["sh", "-c", f"{shlex.quote(sys.executable)} -c {shlex.quote(GEN_SCRIPT)} {shlex.quote(gdir)} {shlex.quote(sdir)} {shlex.quote(spec)} && touch {shlex.quote(os.path.join(sdir, fn + '.ok'))}"]
+            gen = " ".join(shlex.quote(a) for a in generate_command(gdir, sdir, [k], VARIANTS[v][1]))
+            argv = ["sh", "-c", f"{gen} && touch {shlex.quote(os.path.join(sdir, fn + '.ok'))}"]
             tasks.append((f"{v} {fn}", argv, None))
     # the original generator is by far the slowest: start the expensive kernels first
     tasks.sort(key=lambda t: 0 if t[0].startswith("orig") else 1)

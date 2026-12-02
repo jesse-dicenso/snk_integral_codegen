@@ -13,7 +13,7 @@ sys.path.insert(0, REPO_DIR)
 
 # Commit holding the original generator (before the DAG / templated-body changes)
 ORIGINAL_COMMIT = "f15df00"
-GENERATOR_FILES = ("codegen.py", "recurrences.py", "codestrings.py", "multishells.py")
+GENERATOR_FILES = ("codegen.py", "recurrences.py", "codestrings.py", "multishells.py", "shg.py")
 
 # Extra multishells used by the tests, injected into both generators
 EXTRA_MULTISHELLS = {"SP": (0, 1), "SPD": (0, 1, 2)}
@@ -22,14 +22,21 @@ def multishell(name):
     from multishells import MULTISHELLS
     return EXTRA_MULTISHELLS.get(name) or MULTISHELLS[name]
 
-def export_original_generator(dest):
-    """Write the original generator (at ORIGINAL_COMMIT) into dest, via git show."""
+def export_generator(commit, dest):
+    """Write the generator at a git commit into dest (the GENERATOR_FILES that commit has)."""
     os.makedirs(dest, exist_ok=True)
     for fname in GENERATOR_FILES:
-        src = subprocess.check_output(["git", "-C", REPO_DIR, "show", f"{ORIGINAL_COMMIT}:{fname}"])
+        if subprocess.run(["git", "-C", REPO_DIR, "cat-file", "-e", f"{commit}:{fname}"],
+                          stderr=subprocess.DEVNULL).returncode != 0:
+            continue    # e.g. shg.py before round 3
+        src = subprocess.check_output(["git", "-C", REPO_DIR, "show", f"{commit}:{fname}"])
         with open(os.path.join(dest, fname), "wb") as f:
             f.write(src)
     return dest
+
+def export_original_generator(dest):
+    """Write the original generator (at ORIGINAL_COMMIT) into dest."""
+    return export_generator(ORIGINAL_COMMIT, dest)
 
 _GEN_SCRIPT = r'''
 import sys, json, inspect
@@ -46,12 +53,16 @@ for kind, A, B, sc, kw in spec["kernels"]:
     f(A, B, sc, out_dir, False, **{k: v for k, v in kw.items() if k in accepted})
 '''
 
-def generate_async(gen_dir, out_dir, kernels, kwargs):
-    """Start a subprocess generating kernels [(kind, A, B, same_center), ...] with the generator in gen_dir."""
-    os.makedirs(out_dir, exist_ok=True)
+def generate_command(gen_dir, out_dir, kernels, kwargs):
+    """argv generating kernels [(kind, A, B, same_center), ...] with the generator in gen_dir."""
     spec = {"extra": EXTRA_MULTISHELLS,
             "kernels": [(k, a, b, bool(sc), kwargs) for (k, a, b, sc) in kernels]}
-    return subprocess.Popen([sys.executable, "-c", _GEN_SCRIPT, gen_dir, out_dir, json.dumps(spec)])
+    return [sys.executable, "-c", _GEN_SCRIPT, gen_dir, out_dir, json.dumps(spec)]
+
+def generate_async(gen_dir, out_dir, kernels, kwargs):
+    """Start a subprocess generating kernels with the generator in gen_dir (see generate_command)."""
+    os.makedirs(out_dir, exist_ok=True)
+    return subprocess.Popen(generate_command(gen_dir, out_dir, kernels, kwargs))
 
 def kernel_name(kind, A, B, sc):
     return f"{kind}_{A}_{B}" + ("_SAMECENTER" if sc else "")

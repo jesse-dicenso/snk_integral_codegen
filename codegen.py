@@ -8,8 +8,8 @@ from recurrences import (do_VRR_multishell, get_hrr_blist, do_HRR_multishell, bu
 from codestrings import get_codestrings
 import shg
 
-import heapq
 import re
+from contextlib import nullcontext
 from pathlib import Path
 from sympy import cse, Mul
 from sympy.printing.c import C99CodePrinter
@@ -197,6 +197,13 @@ def vrr_cse_exprs(targets, unrolled_exprs_fn, same_center, method, verbose=False
     _, repls, exprs = cheapest([(m, builders[m]) for m in cands], verbose, "per-primitive")
     return repls, exprs
 
+def shg_exprs(vLA, vLB):
+    """method 'shg': (repls, exprs, ratio indices) of the per-primitive part and (repls, exprs) of
+    the finish step, which runs once per grid point after the primitive loop"""
+    prim_exprs, ratio_idx, _ = shg.prim_targets(vLA, vLB)
+    prim_repls, prim_exprs = cse(prim_exprs, optimizations='basic')
+    return (prim_repls, prim_exprs, ratio_idx), dag_cse(*shg.finish_dag(vLA, vLB))
+
 def peak_live(stmts):
     """peak number of grid temporaries live at once when the grid loop's statements run in this order"""
     defs = {st[1] for st in stmts if st[0] == 't'}
@@ -237,9 +244,6 @@ def hrr_step_exprs(vLA, vLB, same_center, hrr_blist, hrr_exprs_fn, hrr_method, v
     _, repls, exprs = cheapest([(m, builders[m]) for m in cands], verbose, "HRR step")
     return repls, exprs
 
-def is_grid_dependent(expr, grid_syms):
-    return _grid_dependent(expr, grid_syms)
-
 def schedule(repls, exprs, store_order):
     """
     Split into per-primitive scalars (no grid dependence; hoisted out of the grid loop) and the
@@ -250,7 +254,7 @@ def schedule(repls, exprs, store_order):
     grid_syms = set()
     hoisted, body = [], []
     for s, e in repls:
-        if is_grid_dependent(e, grid_syms):
+        if _grid_dependent(e, grid_syms):
             grid_syms.add(s)
             body.append(('t', s, e))
         else:
@@ -288,18 +292,15 @@ def greedy_order(stmts):
     remaining = {s: len(v) for s, v in users.items()}
     npred = [len(u) for u in used]
     ready = [k for k in range(n) if npred[k] == 0]
-    heapq.heapify(ready)
+
+    def key(k):     # (live values added - live values freed, original position)
+        adds = 1 if (stmts[k][0] == 't' and stmts[k][1] in users) else 0
+        return (adds - sum(1 for s in used[k] if remaining[s] == 1), k)
+
     order = []
     while ready:
-        best, bkey = None, None
-        for k in ready:
-            frees = sum(1 for s in used[k] if remaining[s] == 1)
-            adds = 1 if (stmts[k][0] == 't' and stmts[k][1] in users) else 0
-            key = (adds - frees, k)
-            if bkey is None or key < bkey:
-                best, bkey = k, key
+        best = min(ready, key=key)
         ready.remove(best)
-        heapq.heapify(ready)
         order.append(best)
         for s in used[best]:
             remaining[s] -= 1
@@ -307,7 +308,7 @@ def greedy_order(stmts):
             for u in users.get(stmts[best][1], []):
                 npred[u] -= 1
                 if npred[u] == 0:
-                    heapq.heappush(ready, u)
+                    ready.append(u)
     assert len(order) == n
     return [stmts[k] for k in order]
 
@@ -362,6 +363,15 @@ def hrr_base_ratio_indices(vLA, vLB, same_center):
 #                                   #
 #####################################
 
+NOINLINE_MACRO = ("#ifndef SNK_NOINLINE\n#if defined(__GNUC__)\n#define SNK_NOINLINE __attribute__((noinline))\n"
+                  "#else\n#define SNK_NOINLINE\n#endif\n#endif\n")
+
+def prototypes(func_name, hrr, need_coeff_ratios, same_center):
+    """(declaration for the header, template definition, float and double instantiations)"""
+    args_T, args_f, args_d, header = get_codestrings(hrr, need_coeff_ratios, same_center)
+    return (f"void {func_name}(\n{header}", f"void {func_name}(\n{args_T}",
+            f"void {func_name}<float>(\n{args_f}", f"void {func_name}<double>(\n{args_d}")
+
 def write_header(dname, func_name, func_proto_h):
     with open(f"{dname}/{func_name}.h", 'w') as f:
         f.write(f"#ifndef SNK_{func_name}\n")
@@ -405,7 +415,7 @@ def write_tile_struct(f, struct_name, nout, tile_bytes, vrr=False):
         f.write("#define SNK_TILE_MIN_BYTES SNK_TILE_BYTES  // VRR kernels: untiled if the output buffer is no larger\n")
         f.write("#endif\n")
     f.write("#ifndef SNK_TILE_MAX\n#define SNK_TILE_MAX 64  // grid points per tile, upper bound\n#endif\n\n")
-    f.write(f"// grid points per tile: 64 bytes times a power of two (so that power-of-two batches split into\n")
+    f.write("// grid points per tile: 64 bytes times a power of two (so that power-of-two batches split into\n")
     f.write(f"// whole tiles), as large as fits ({nout} x TB values) into SNK_TILE_BYTES, at most SNK_TILE_MAX\n")
     f.write(f"template <typename T> struct {struct_name} {{\n")
     f.write("    enum { LINE = 64 / (int)sizeof(T),\n")
@@ -416,7 +426,7 @@ def write_tile_struct(f, struct_name, nout, tile_bytes, vrr=False):
     f.write("};\n\n")
 
 def write_prim_kernel(f, helper_name, outname, nout, repls, exprs, ratio_idx,
-                      same_center, need_coeff_ratios, nratios, LAmax, LBmax, Nmax, store_order):
+                      same_center, need_coeff_ratios, nratios, Nmax, store_order):
     """
     One primitive shellpair's contribution to grid points g0 .. g0+nb-1, written once as a template:
     ACCUMULATE == false overwrites the output buffer (first primitive), true accumulates into it.
@@ -432,7 +442,7 @@ def write_prim_kernel(f, helper_name, outname, nout, repls, exprs, ratio_idx,
 
     f.write("template <typename T, bool ACCUMULATE, int LD, int NB>\n")
     f.write(f"static inline void {helper_name}(\n")
-    f.write(f"        T* out,\n")
+    f.write("        T* out,\n")
     for p in params:
         f.write(f"        {p},\n")
     f.write("        int prim,\n        int g0,\n        int nb,\n        int gb_size)\n{\n")
@@ -502,8 +512,7 @@ def write_tiled_prims(f, helper_name, struct_name, nout, Nmax, nratios, same_cen
     Batches smaller than one tile copy each primitive's grid inputs into a padded tile instead.
     finish_full(indent) / finish_small(indent) write the code that consumes the finished tile.
     """
-    params, args = prim_kernel_args(same_center, need_coeff_ratios)
-    a = ", ".join(args)
+    _, args = prim_kernel_args(same_center, need_coeff_ratios)
     f.write(f"    const int TB = {struct_name}<T>::value;\n")
     f.write(f"    alignas(64) T tile[{nout}*TB];\n")
     f.write("    if (gb_size >= TB) {\n")
@@ -533,41 +542,12 @@ def write_tiled_prims(f, helper_name, struct_name, nout, Nmax, nratios, same_cen
     finish_small(f, "        ")
     f.write("    }\n")
 
-def write_hrr_step(f, helper_name, nbase, nout, hoisted, stmts, same_center):
+def write_finish_step(f, helper_name, nbase, nout, hoisted, stmts, params=(), setup=()):
     """
-    The final HRR step for grid points g0 .. g0+n-1: base integrals (leading dimension LDB, or
-    gb_size for LDB == 0, already offset to g0) -> integrals (leading dimension gb_size).
-    The trip count n is NB if NB > 0 (full tiles), else the runtime nb.
-    """
-    f.write("template <typename T, int LDB, int NB>\n")
-    f.write(f"static inline void {helper_name}(\n")
-    f.write("        T* integrals,\n        const T* base,\n")
-    if not same_center:
-        f.write("        T ABx,\n        T ABy,\n        T ABz,\n")
-    f.write("        int g0,\n        int nb,\n        int gb_size)\n{\n")
-    f.write("    const int ldb = LDB > 0 ? LDB : gb_size;\n")
-    for i in range(nbase):
-        f.write(f"    const T* __restrict base_integral_{i} = &base[{i}*ldb];\n")
-    for i in range(nout):
-        f.write(f"    T* __restrict integral_{i} = &integrals[{i}*gb_size + g0];\n")
-    for s, e in hoisted:
-        f.write(f"    const T {s} = {ccode_nopow(e)};\n")
-    f.write("\n    const int n = NB > 0 ? NB : nb;\n")
-    f.write("    #pragma omp simd\n")
-    f.write("    for (int g = 0; g < n; ++g) {\n")
-    for st in stmts:
-        if st[0] == 't':
-            f.write(f"        const T {st[1]} = {ccode_nopow(st[2])};\n")
-        else:
-            f.write(f"        integral_{st[1]}[g] = {ccode_nopow(st[2])};\n")
-    f.write("    } // for g\n")
-    f.write(f"}} // {helper_name}\n\n")
-
-def write_shg_finish(f, helper_name, nacc, nout, hoisted, stmts):
-    """
-    method 'shg', after the primitive loop: accumulators (leading dimension LDB, or gb_size for
-    LDB == 0, already offset to g0) and P - G of primitive 0 (P = A for every primitive) ->
-    integrals (leading dimension gb_size) for grid points g0 .. g0+n-1 (n = NB if NB > 0, else nb).
+    The step after the primitive loop, for grid points g0 .. g0+n-1 (n = NB if NB > 0, else nb):
+    accumulated values (leading dimension LDB, or gb_size for LDB == 0, already offset to g0) ->
+    integrals (leading dimension gb_size). HRR kernels: the HRR step (params: AB for different
+    centers); method 'shg': the angular part (params: P - G, read from primitive 0 by setup lines).
     """
     used = set()
     for e in [e for _, e in hoisted] + [st[2] for st in stmts]:
@@ -575,17 +555,15 @@ def write_shg_finish(f, helper_name, nacc, nout, hoisted, stmts):
     f.write("template <typename T, int LDB, int NB>\n")
     f.write(f"static inline void {helper_name}(\n")
     f.write("        T* integrals,\n        const T* base,\n")
-    f.write("        const T* v_PGx,\n        const T* v_PGy,\n        const T* v_PGz,\n")
+    for p in params:
+        f.write(f"        {p},\n")
     f.write("        int g0,\n        int nb,\n        int gb_size)\n{\n")
     f.write("    const int ldb = LDB > 0 ? LDB : gb_size;\n")
-    for i in range(nacc):
+    for i in range(nbase):
         if f"base_integral_{i}[g]" in used:
             f.write(f"    const T* __restrict base_integral_{i} = &base[{i}*ldb];\n")
-    for c in "xyz":
-        if f"PG{c}[g]" in used:
-            f.write(f"    const T* __restrict PG{c} = &v_PG{c}[g0];   // primitive 0\n")
-        else:
-            f.write(f"    (void)v_PG{c};\n")
+    for line in setup:
+        f.write(f"    {line}\n")
     for i in range(nout):
         f.write(f"    T* __restrict integral_{i} = &integrals[{i}*gb_size + g0];\n")
     for sym, e in hoisted:
@@ -625,10 +603,8 @@ def generate_shg(kind, MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order
         print(f"Automatic integral code generation, {MSA}-{MSB} (multi)shellpair, same center, method 'shg', "
               f"{nci} cartesian integrals.")
 
-    prim_exprs, ratio_idx, _ = shg.prim_targets(vLA, vLB)
-    prim_repls, prim_exprs = cse(prim_exprs, optimizations='basic')
+    (prim_repls, prim_exprs, ratio_idx), (fin_repls, fin_exprs) = shg_exprs(vLA, vLB)
     prim_order = resolve_store_order(store_order, prim_repls, prim_exprs, greedy_min_live)
-    fin_repls, fin_exprs = dag_cse(*shg.finish_dag(vLA, vLB))
     fin_order = resolve_store_order(store_order, fin_repls, fin_exprs, greedy_min_live)
     fin_hoisted, fin_stmts = schedule(fin_repls, fin_exprs, fin_order)
     if verbose:
@@ -636,13 +612,9 @@ def generate_shg(kind, MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order
               f"{count_ops(fin_repls, fin_exprs)[0]} operations per grid point")
 
     need_coeff_ratios = (nLA > 1) or (nLB > 1)
-    args_str_T, args_str_f, args_str_d, header_str = get_codestrings(hrr, need_coeff_ratios, True)
     func_name = f"{kind}_{MSA}_{MSB}_SAMECENTER"
-    func_proto_h = f"void {func_name}(\n{header_str}"
-    func_proto_T = f"void {func_name}(\n{args_str_T}"
-    func_proto_f = f"void {func_name}<float>(\n{args_str_f}"
-    func_proto_d = f"void {func_name}<double>(\n{args_str_d}"
-    Path(dname).mkdir(exist_ok=True)
+    func_proto_h, func_proto_T, func_proto_f, func_proto_d = prototypes(func_name, hrr, need_coeff_ratios, True)
+    Path(dname).mkdir(parents=True, exist_ok=True)
     write_header(dname, func_name, func_proto_h)
 
     helper_name, fin_name, tile_name = f"{func_name}_prim", f"{func_name}_fin", f"{func_name}_tile"
@@ -657,8 +629,12 @@ def generate_shg(kind, MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order
                          _into=f, _name=f"{func_name}_os")
         write_tile_struct(f, tile_name, nacc, tile_bytes)
         write_prim_kernel(f, helper_name, "acc", nacc, prim_repls, prim_exprs, ratio_idx,
-                          True, need_coeff_ratios, nLA*nLB-1, LAmax, LBmax, Nmax, prim_order)
-        write_shg_finish(f, fin_name, nacc, len(fin_exprs), fin_hoisted, fin_stmts)
+                          True, need_coeff_ratios, nLA*nLB-1, Nmax, prim_order)
+        fin_used = {x.name for e in [e for _, e in fin_hoisted] + [st[2] for st in fin_stmts] for x in e.free_symbols}
+        write_finish_step(f, fin_name, nacc, len(fin_exprs), fin_hoisted, fin_stmts,
+                          params=[f"const T* v_PG{c}" for c in "xyz"],
+                          setup=[f"const T* __restrict PG{c} = &v_PG{c}[g0];   // primitive 0" if f"PG{c}[g]" in fin_used
+                                 else f"(void)v_PG{c};" for c in "xyz"])
         f.write("template <typename T>\n")
         if hrr:
             f.write(f"{func_proto_T} \n{{\n")
@@ -666,9 +642,8 @@ def generate_shg(kind, MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order
             f.write("    (void)base_integrals;  // not needed: the integrals are built from the accumulator tile\n")
         else:
             # own (not inlined) function: its tile makes a stack frame the fallback should not pay for
-            f.write("#ifndef SNK_NOINLINE\n#if defined(__GNUC__)\n#define SNK_NOINLINE __attribute__((noinline))\n")
-            f.write("#else\n#define SNK_NOINLINE\n#endif\n#endif\n")
-            f.write(f"SNK_NOINLINE static void {func_name}_shg(\n{args_str_T}\n{{\n")
+            f.write(NOINLINE_MACRO)
+            f.write(f"SNK_NOINLINE static {prototypes(func_name + '_shg', False, need_coeff_ratios, True)[1]}\n{{\n")
         write_tiled_prims(f, helper_name, tile_name, nacc, Nmax, nLA*nLB-1, True, need_coeff_ratios,
                           lambda f, ind: f.write(f"{ind}{fin_name}<T, TB, TB>(integrals, tile, v_PGx, v_PGy, v_PGz, g0, TB, gb_size);\n"),
                           lambda f, ind: f.write(f"{ind}{fin_name}<T, TB, 0>(integrals, tile, v_PGx, v_PGy, v_PGz, 0, gb_size, gb_size);\n"))
@@ -723,30 +698,20 @@ def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
     store_order = resolve_store_order(store_order, cse_repls, cse_exprs, greedy_min_live)
 
     if verbose:
-        print(f"Writing generated code...")
+        print("Writing generated code...")
 
     need_coeff_ratios = (len(vLA)>1) or (len(vLB)>1)
-    args_str_T, args_str_f, args_str_d, header_str = get_codestrings(False, need_coeff_ratios, same_center)
-
-    func_name = f"VRR_{MSA}_{MSB}"
-    if same_center:
-        func_name += "_SAMECENTER"
+    func_name = _name if _into is not None else f"VRR_{MSA}_{MSB}" + ("_SAMECENTER" if same_center else "")
+    func_proto_h, func_proto_T, func_proto_f, func_proto_d = prototypes(func_name, False, need_coeff_ratios, same_center)
     if _into is not None:
-        func_name = _name
-    func_proto_h = f"void {func_name}(\n{header_str}"
-    func_proto_T = f"void {func_name}(\n{args_str_T}" if _into is None else f"static void {func_name}(\n{args_str_T}"
-    func_proto_f = f"void {func_name}<float>(\n{args_str_f}"
-    func_proto_d = f"void {func_name}<double>(\n{args_str_d}"
-
-    if _into is None:
-        code_dir = Path(dname)
-        code_dir.mkdir(exist_ok=True)
+        func_proto_T = "static " + func_proto_T
+    else:
+        Path(dname).mkdir(parents=True, exist_ok=True)
         write_header(dname, func_name, func_proto_h)
 
     # Implementation file
     helper_name = f"{func_name}_prim"
     nout = len(cse_exprs)
-    from contextlib import nullcontext
     with (open(f"{dname}/{func_name}.C", 'w') if _into is None else nullcontext(_into)) as f:
         if _into is None:
             f.write(f'#include "{func_name}.h"\n\n')
@@ -754,16 +719,15 @@ def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
             write_tile_struct(f, f"{func_name}_tile", nout, tile_bytes, vrr=True)
         ratio_idx = vrr_ratio_indices(vLA, vLB) if need_coeff_ratios else [None]*nout
         write_prim_kernel(f, helper_name, "integral", nout, cse_repls, cse_exprs, ratio_idx,
-                          same_center, need_coeff_ratios, nLA*nLB-1, LAmax, LBmax, Nmax, store_order)
+                          same_center, need_coeff_ratios, nLA*nLB-1, Nmax, store_order)
         if tile_bytes:
             # the tiled path lives in its own (not inlined) function: its scratch arrays make a large,
             # 64-byte aligned stack frame (probed page by page with -fstack-clash-protection), which
             # the untiled path for few primitives should not pay for (~15 ns per call measured)
             _, pargs = prim_kernel_args(same_center, need_coeff_ratios)
-            f.write("#ifndef SNK_NOINLINE\n#if defined(__GNUC__)\n#define SNK_NOINLINE __attribute__((noinline))\n")
-            f.write("#else\n#define SNK_NOINLINE\n#endif\n#endif\n\n")
+            f.write(NOINLINE_MACRO + "\n")
             f.write("template <typename T>\n")
-            f.write(f"SNK_NOINLINE static void {func_name}_tiled(\n{args_str_T}\n{{\n")
+            f.write(f"SNK_NOINLINE static {prototypes(func_name + '_tiled', False, need_coeff_ratios, same_center)[1]}\n{{\n")
             def copy_out(g0, n):
                 def w(f, ind):
                     f.write(f"{ind}for (int i = 0; i < {nout}; ++i) {{  // write the tile out\n")
@@ -786,16 +750,14 @@ def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
             f.write(f"        {func_name}_tiled<T>(integrals, {', '.join(pargs)}, nprim, gb_size);\n")
             f.write("        return;\n")
             f.write("    }\n")
-            write_prim_loop(f, helper_name, "integrals", same_center, need_coeff_ratios)
-        else:
-            write_prim_loop(f, helper_name, "integrals", same_center, need_coeff_ratios)
+        write_prim_loop(f, helper_name, "integrals", same_center, need_coeff_ratios)
         f.write(f"}} // {func_name}\n\n")
         if _into is None:
             f.write(f"template {func_proto_f};\n\n")
             f.write(f"template {func_proto_d};\n\n")
 
     if verbose and _into is None:
-        print(f"Finished!")
+        print("Finished!")
 
 #####################################
 #                                   #
@@ -834,22 +796,12 @@ def generate_hrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
     hrr_hoisted, hrr_stmts = schedule(cse_repls, cse_exprs, 'end')
 
     need_coeff_ratios = (len(vLA)>1) or (len(vLB)>1)
-    args_str_T, args_str_f, args_str_d, header_str = get_codestrings(True, need_coeff_ratios, same_center)
-
-    code_dir = Path(dname)
-    code_dir.mkdir(exist_ok=True)
-
     if verbose:
-        print(f"Writing generated code...")
+        print("Writing generated code...")
 
-    func_name = f"HRR_{MSA}_{MSB}"
-    if same_center:
-        func_name += "_SAMECENTER"
-    func_proto_h = f"void {func_name}(\n{header_str}"
-    func_proto_T = f"void {func_name}(\n{args_str_T}"
-    func_proto_f = f"void {func_name}<float>(\n{args_str_f}"
-    func_proto_d = f"void {func_name}<double>(\n{args_str_d}"
-
+    func_name = f"HRR_{MSA}_{MSB}" + ("_SAMECENTER" if same_center else "")
+    func_proto_h, func_proto_T, func_proto_f, func_proto_d = prototypes(func_name, True, need_coeff_ratios, same_center)
+    Path(dname).mkdir(parents=True, exist_ok=True)
     write_header(dname, func_name, func_proto_h)
 
     # Implementation file
@@ -865,8 +817,9 @@ def generate_hrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
         # base integrals (per primitive) and the final HRR step (once per contracted shell pair)
         write_prim_kernel(f, helper_name, "base_integral", nbase, cse_bi_repls, cse_bi_exprs,
                           hrr_base_ratio_indices(vLA, vLB, same_center) if need_coeff_ratios else [None]*nbase,
-                          same_center, need_coeff_ratios, nLA*nLB-1, LAmax, LBmax, Nmax, store_order)
-        write_hrr_step(f, hrr_name, nbase, nout, hrr_hoisted, hrr_stmts, same_center)
+                          same_center, need_coeff_ratios, nLA*nLB-1, Nmax, store_order)
+        write_finish_step(f, hrr_name, nbase, nout, hrr_hoisted, hrr_stmts,
+                          params=[] if same_center else ["T ABx", "T ABy", "T ABz"])
 
         f.write("template <typename T>\n")
         f.write(f"{func_proto_T} \n{{\n")
@@ -884,4 +837,4 @@ def generate_hrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
         f.write(f"template {func_proto_d};\n\n")
 
     if verbose:
-        print(f"Finished!")
+        print("Finished!")

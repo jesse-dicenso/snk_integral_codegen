@@ -337,11 +337,14 @@ Needs Python with SymPy (1.13 / 1.14 tested), a C++11 compiler with OpenMP SIMD 
 (the original and round 1 generators are read from the repo history). Run from the repo root:
 
 ```bash
-# Correctness: 70 cases x 9 generator settings vs the original generator
+# Correctness: 70 cases x 12 generator settings vs the original generator
 python bench/regress.py --cxx g++
 
-# Operation counts per primitive and grid point (HRR kernels: base integrals + final HRR step)
-python bench/opcount.py --kernels VRR:F:F:0,HRR:G:F:0 --methods dag,hgp,auto
+# Exact check of the same-center 'shg' formula against the OS recurrence (rational arithmetic)
+python shg.py
+
+# Operations per primitive and grid point (+ once per grid point: HRR step / 'shg' angular part)
+python bench/opcount.py --kernels VRR:F:F:0,HRR:G:F:0,VRR:G:G:1 --methods dag,hgp,shg,auto
 
 # Full sweep (generation, build, pinned timing; work dir is reused, phases are cached)
 python bench/sweep.py --variants orig,ng1,ng --cxx g++,clang++ --cpu 5 --out /path/to/work
@@ -358,8 +361,8 @@ is the baseline), `--cxx` (comma list), `--flags`, `--cpu`, `--nprim`, `--gb` (p
 `--fixed-layout` (repeat the same binary and layout: run-to-run noise only), `--jobs`,
 `--phases gen,build,run`. `summarize.py` leaves out the S|S kernels (no recurrence) unless
 `--exclude ''` is given. `SNK_AB_LEN` (environment) sets
-|AB| of the physical accuracy inputs. `bench.py` (round 1 harness, includes the kernels in one TU,
-with the `_pad` stride-padding variants) is kept, with a new `--cpu` option.
+|AB| of the physical accuracy inputs. The round 1 harness `bench.py` (single layout, all kernels in
+one TU) was removed in round 3; `sweep.py` covers it (it is in the history at `ed7cf3a`).
 
 ## Files
 
@@ -370,7 +373,6 @@ with the `_pad` stride-padding variants) is kept, with a new `--cpu` option.
 | `summarize.py` | Speedup / accuracy tables from `sweep.py` results |
 | `regress.py` | Correctness check against the original generator |
 | `opcount.py` | Operation counts per method |
-| `bench.py` | Round 1 timing harness (single layout) |
-| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round3/`: same-center kernels, round 3, and the batch-size test; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
+| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round3/`: same-center kernels, round 3, the batch-size test and the timing check after the code review; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
 | `ROUND2_REPORT.md` | Round 2 report: all changes, all results for all kernels, prompts and console output of the session |
 | `ROUND3_REPORT.md` | Round 3 report: same-center kernels with the solid-harmonic separation (`method='shg'`), results for every same-center kernel, prompts and console output |

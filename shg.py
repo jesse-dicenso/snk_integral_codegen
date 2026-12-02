@@ -159,3 +159,16 @@ def check_against_os(vLA, vLB, trials=2, seed=1, unrolled=False):
             got, want = o.xreplace(val), r.xreplace(val)
             assert got == want, (vLA, vLB, i, got, want)
     return len(outputs)
+
+if __name__ == "__main__":
+    # python shg.py [lmax]: the exact check for every single-shell pair with LA + LB <= lmax (default
+    # 8) and the SP / SPD multishells
+    import sys
+    lmax = int(sys.argv[1]) if len(sys.argv) > 1 else 8
+    pairs = [((a,), (b,)) for a in range(lmax + 1) for b in range(lmax + 1 - a)]
+    pairs += [((0, 1), (0, 1)), ((0, 1, 2), (1,)), ((1,), (0, 1, 2)), ((0, 1, 2), (0, 1)), ((0, 1), (0, 1, 2)),
+              ((0, 1, 2), (0, 1, 2))]
+    n = 0
+    for vLA, vLB in pairs:
+        n += check_against_os(vLA, vLB)
+    print(f"shg: all {n} integrals of {len(pairs)} (multi)shell pairs agree exactly with the OS recurrence")
