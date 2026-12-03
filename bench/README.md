@@ -121,12 +121,48 @@ verified exactly in rational arithmetic.
   nprim = 1, 1.93 / 2.05 at 2, 3.03 / 2.86 at 10; clang 1.65 / 1.71, 1.98 / 2.17, 3.21 / 3.26
   (`ROUND4_REPORT.md` section 12.4, every kernel).
 
+### Round 5: kernels over pure functions (`codegen.generate_pure`, see `ROUND5_REPORT.md`)
+
+New kernels `PURE_<A>_<B>[_SAMECENTER]` return the integrals over real solid harmonics (Racah
+normalization, m = -l..l, p shells x, y, z; Q-Chem's purecart convention), (2LA+1)(2LB+1) per pair
+(G|G: 81 instead of 225), with the VRR kernels' arguments, for every nprim (`pure.py`). Built from a
+prototype made in another session (a pair frame with AB along an axis, the OS recurrence and HRR in
+that frame, cheap harmonic projections, a back-rotation; Gaunt form for same center), reviewed (exact;
+gaps: multishells, LA < LB, numerical coefficients) and improved: a new per-primitive structure
+`'sep'` (transverse separation: per primitive only a 1-D recurrence along AB; G|G 262 operations and
+82 accumulated values per primitive instead of 1472 and 145 for the round 4 HRR kernel),
+primitive-invariant frame coordinates, exact coefficients, a joint phi rotation, a second same-center
+form, and the tiled bodies in frame `'zy'` (measured). The Cartesian kernels are unchanged (byte for
+byte).
+* Exact in 50-digit arithmetic for every pair with LA + LB <= 8 (both orders), SP / SPD, every frame
+  and method (`python pure.py --check`); `regress.py` covers 23 PURE kernels x 11 settings.
+* Speed vs the faster round 4 Cartesian kernel (VRR or HRR), geometric mean over 24 pairs, double /
+  float, GCC, 192-point batches: different centers 0.78 / 0.76 at nprim = 1, 1.02 / 0.98 at 2,
+  1.71 / 1.71 at 10 (faster in every case at nprim = 10, 1.02–2.94x with both compilers); same center
+  1.27 / 1.10, 1.10 / 1.09, 1.03 / 1.07 (clang: 1.51 / 1.33, 1.25 / 1.22, 1.09 / 1.09). With
+  128-point batches the same-center gains were 2–4x for the large pairs, mostly from the batch stride
+  (next bullet).
+* Why the gains are modest: the pure basis saves stores, but on Zen 5 the Cartesian kernels are not
+  store-bound once the batch size is right (44–74% of FMA peak at nprim = 1, different centers); the
+  in-kernel projection and back-rotation add up to 28% operations, 1.7–7x more register spills (IPC
+  1.64 vs 2.22 for G|G) and a per-call setup in double. The PURE kernels win by doing fewer operations
+  (`'sep'` at nprim >= 2), not by storing less (`ROUND5_REPORT.md` section 6.6).
+* Grid batch size: a scan of 17 sizes (64–448 points) showed that power-of-two batches put the lines
+  that a kernel touches at one grid point into few L1 sets (128 points in double: 4 of 64), and that
+  sizes that are not multiples of 64 cost float vector alignment and tile overlap (120 points: 0.87x
+  the time of 128 in double, 1.12x in float). 192 = 3 x 64 avoids both: 0.86x (double) and 0.98x
+  (float) the time of 128 over all kernels. `sweep.py` now uses 192-point batches by default; the
+  round 5 results were rerun with them (`ROUND5_REPORT.md` section 6.7).
+* Recommendation: PURE as a third candidate of the host's per-case choice (different centers at
+  nprim >= 2, same center for most pairs), and a host batch size (or output leading dimension) that
+  is a multiple of 64 but not a power of two, e.g. 192.
+
 ## Results: AMD Threadripper 9960X (Zen 5), all kernels with LA + LB <= 8
 
 144 kernels (VRR / HRR, same / different center, both shell orders; the two S|S kernels, which
 contain no recurrence, are timed but left out of all results), float and double, nprim = 1, 2,
 10. Each timing covers 128,000 grid points (1000 calls of 128-point sub-batches with distinct
-inputs), pinned to one hardware thread, boost off (4.2 GHz); 5 repeats, each a separate run with a
+inputs; the setting of rounds 1–4), pinned to one hardware thread, boost off (4.2 GHz); 5 repeats, each a separate run with a
 different code / data layout (see methodology below). Speedup over the original generator = ratio of
 the mean times; geometric mean over the kernels of each group, "round 1 -> **round 2**" (round 2 =
 the generator defaults now). Per-kernel mean ± standard deviation of every variant and speedups ± sd:
@@ -280,7 +316,10 @@ Round 1 on the M4 (for reference; single layout, older harness, 9 primitives): V
 ## Benchmark methodology (`sweep.py`)
 
 * Every kernel with LA + LB <= 8: VRR and HRR, same and different center, both orders of the shells
-  (146 kernels), float and double, nprim = 1, 2, 10, gb_size = 128 (the paper's sub-batch size).
+  (146 kernels), float and double, nprim = 1, 2, 10, gb_size = 128 (the paper's sub-batch size) for
+  rounds 1–4. Since round 5 the default is gb_size = 192 (128,064 points per timing): power-of-two
+  sizes cause L1 set conflicts (`ROUND5_REPORT.md` section 6.7). The results of rounds 1–4 in this
+  file and in their reports are at 128 points.
 * Each variant's kernel is compiled as its own translation unit, as in production (otherwise small
   kernels get inlined into the timing loop with a constant nprim), with the paper's flags
   (`-std=c++11 -O3 -march=native -ffast-math`, plus `-fopenmp-simd`), GCC 15.2.1 and clang 22.1.8.
@@ -375,14 +414,27 @@ python bench/opcount.py --kernels VRR:F:F:0,HRR:G:F:0,VRR:G:G:1 --methods dag,hg
 python bench/sweep.py --variants orig,ng1,ng --cxx g++,clang++ --cpu 5 --out /path/to/work
 python bench/summarize.py /path/to/work/results_g++-*.tsv --baseline orig [--best] [--detail]
 
+# Round 5: exact checks of the pure-function kernels (every pair, frame, method; 50 digits), op counts,
+# and the PURE sweep (its binaries also time the Cartesian VRR / HRR kernels of --cart-variants)
+python pure.py --check
+python bench/opcount.py --pure --json counts.json
+python bench/sweep.py --kinds PURE --lmax 8 --centers 0 --variants pure,pure_ops,pure_zy --ref-variant ng1 \
+    --cxx g++,clang++ --cpu 5 --out /path/to/work_pure
+python bench/pure_summarize.py /path/to/work_pure/results_g++-*.tsv --ops counts.json --detail
+# (the main round 5 run: --lmax 8 with both centers, --variants pure --cart-variants orig,ng)
+
+# Batch-size scan: one sweep per size (e.g. --gb 120 --points 128040 --suffix _gbscan120), then
+python bench/results/zen5/round5/gbscan/analyze.py g++    # reads the stored scan_*.tsv.gz files
+
 # Subset, other flags (e.g. an AVX2 target), other variants (see VARIANTS in sweep.py)
 python bench/sweep.py --kernels VRR:G:F:0,HRR:G:F:0 --variants ng,ng_tile8k,ng_tile32k --ref-variant ng1 \
     --flags "-std=c++11 -O3 -march=x86-64-v3 -ffast-math -fopenmp-simd" --out /path/to/work
 ```
 
 `sweep.py` options: `--lmax`, `--kinds VRR,HRR`, `--centers 0,1`, `--kernels`, `--variants` (first
-is the baseline), `--cxx` (comma list), `--flags`, `--cpu`, `--nprim`, `--gb` (points per call),
-`--points` (distinct grid points per timing), `--passes` (timed passes over them), `--repeats`,
+is the baseline), `--cxx` (comma list), `--flags`, `--cpu`, `--nprim`, `--gb` (points per call,
+default 192; rounds 1–4: 128), `--points` (distinct grid points per timing, default 128,064), `--cart-variants`
+(PURE kind: the Cartesian variants timed in the same binaries), `--suffix` (results file name), `--passes` (timed passes over them), `--repeats`,
 `--fixed-layout` (repeat the same binary and layout: run-to-run noise only), `--jobs`,
 `--phases gen,build,run`. `summarize.py` leaves out the S|S kernels (no recurrence) unless
 `--exclude ''` is given. `SNK_AB_LEN` (environment) sets
@@ -397,8 +449,10 @@ one TU) was removed in round 3; `sweep.py` covers it (it is in the history at `e
 | `sweep.py` | Full sweep: generation, separate-TU builds, layout-randomized pinned timing, accuracy |
 | `summarize.py` | Speedup / accuracy tables from `sweep.py` results |
 | `regress.py` | Correctness check against the original generator |
-| `opcount.py` | Operation counts per method |
-| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round4/`: the path-search timings, op counts, gate data, generation and compile cost; `round3/`: same-center kernels, round 3, the batch-size test and the timing check after the code review; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
+| `opcount.py` | Operation counts per method; `--pure`: PURE kernels vs the Cartesian ones |
+| `pure_summarize.py` | Round 5: PURE vs the faster Cartesian kernel, per-pair tables, % of FMA peak, accuracy |
+| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round5/`: the PURE kernel timings (192-point batches: `sweep_gb192_*`; 128-point batches: different and same center, frame variants; 120-point batches), the batch-size scan (`gbscan/`, with its analysis script), the diagnosis of the PURE kernels' speed (`why/`: counters, static loop profile, setup cost, tile budget), op counts, exact-check output, generation and compile cost; `round4/`: the path-search timings, op counts, gate data, generation and compile cost; `round3/`: same-center kernels, round 3, the batch-size test and the timing check after the code review; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
 | `ROUND2_REPORT.md` | Round 2 report: all changes, all results for all kernels, prompts and console output of the session |
 | `ROUND3_REPORT.md` | Round 3 report: same-center kernels with the solid-harmonic separation (`method='shg'`), results for every same-center kernel, prompts and console output |
 | `ROUND4_REPORT.md` | Round 4 report: searched recursion paths (`path_search`), the gate analysis, op counts and timings for every different-center kernel, generation and compile cost, prompts and console output |
+| `ROUND5_REPORT.md` | Round 5 report: kernels over pure functions (`generate_pure`), the review of the prototype, the scheme and its derivations, op counts and timings for every pair, % of peak and batch-size analysis, accuracy, generation and compile cost, prompts and console output |

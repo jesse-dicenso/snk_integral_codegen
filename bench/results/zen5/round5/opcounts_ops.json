@@ -1,0 +1,3594 @@
+[
+ {
+  "pair": "P|S",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    9,
+    3
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 9,
+   "pre": 9,
+   "acc": 3,
+   "post": 0,
+   "npure": 3,
+   "choice": [
+    [
+     "orig",
+     "hgp"
+    ],
+    [
+     "orig",
+     "hgp"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 9,
+    "acc": 3,
+    "post": 0,
+    "fused": 9
+   },
+   "orig/path": {
+    "pre": 9,
+    "acc": 3,
+    "post": 0,
+    "fused": 9
+   },
+   "z/hgp": {
+    "pre": 9,
+    "acc": 3,
+    "post": 17,
+    "fused": 23
+   },
+   "z/path": {
+    "pre": 9,
+    "acc": 3,
+    "post": 17,
+    "fused": 23
+   },
+   "zy/hgp": {
+    "pre": 6,
+    "acc": 3,
+    "post": 25,
+    "fused": 30
+   },
+   "zy/sep": {
+    "pre": 4,
+    "acc": 2,
+    "post": 27,
+    "fused": 30
+   },
+   "zy/path": {
+    "pre": 6,
+    "acc": 3,
+    "post": 25,
+    "fused": 30
+   }
+  },
+  "totals": {
+   "1": [
+    9,
+    9
+   ],
+   "2": [
+    21,
+    21
+   ],
+   "10": [
+    117,
+    117
+   ]
+  }
+ },
+ {
+  "pair": "D|S",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    41,
+    6
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 49,
+   "pre": 14,
+   "acc": 4,
+   "post": 57,
+   "npure": 5,
+   "choice": [
+    [
+     "orig",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 43,
+    "acc": 6,
+    "post": 8,
+    "fused": 51
+   },
+   "orig/path": {
+    "pre": 45,
+    "acc": 6,
+    "post": 8,
+    "fused": 53
+   },
+   "z/hgp": {
+    "pre": 34,
+    "acc": 6,
+    "post": 29,
+    "fused": 60
+   },
+   "z/path": {
+    "pre": 39,
+    "acc": 6,
+    "post": 29,
+    "fused": 65
+   },
+   "zy/hgp": {
+    "pre": 24,
+    "acc": 6,
+    "post": 46,
+    "fused": 69
+   },
+   "zy/sep": {
+    "pre": 14,
+    "acc": 4,
+    "post": 58,
+    "fused": 71
+   },
+   "zy/path": {
+    "pre": 26,
+    "acc": 6,
+    "post": 46,
+    "fused": 71
+   }
+  },
+  "totals": {
+   "1": [
+    41,
+    49
+   ],
+   "2": [
+    88,
+    89
+   ],
+   "10": [
+    464,
+    233
+   ]
+  }
+ },
+ {
+  "pair": "P|P",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    50,
+    9
+   ],
+   "hrr": [
+    41,
+    9,
+    12
+   ]
+  },
+  "pure": {
+   "fused": 50,
+   "pre": 14,
+   "acc": 6,
+   "post": 92,
+   "npure": 9,
+   "choice": [
+    [
+     "orig",
+     "path"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 43,
+    "acc": 9,
+    "post": 18,
+    "fused": 61
+   },
+   "orig/path": {
+    "pre": 54,
+    "acc": 9,
+    "post": 0,
+    "fused": 54
+   },
+   "z/hgp": {
+    "pre": 35,
+    "acc": 9,
+    "post": 61,
+    "fused": 93
+   },
+   "z/path": {
+    "pre": 46,
+    "acc": 9,
+    "post": 49,
+    "fused": 92
+   },
+   "zy/hgp": {
+    "pre": 26,
+    "acc": 9,
+    "post": 83,
+    "fused": 108
+   },
+   "zy/sep": {
+    "pre": 14,
+    "acc": 6,
+    "post": 95,
+    "fused": 108
+   },
+   "zy/path": {
+    "pre": 35,
+    "acc": 9,
+    "post": 77,
+    "fused": 111
+   }
+  },
+  "totals": {
+   "1": [
+    50,
+    50
+   ],
+   "2": [
+    103,
+    126
+   ],
+   "10": [
+    503,
+    286
+   ]
+  }
+ },
+ {
+  "pair": "F|S",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    100,
+    10
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 120,
+   "pre": 30,
+   "acc": 6,
+   "post": 111,
+   "npure": 7,
+   "choice": [
+    [
+     "orig",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 104,
+    "acc": 10,
+    "post": 20,
+    "fused": 124
+   },
+   "orig/path": {
+    "pre": 108,
+    "acc": 10,
+    "post": 20,
+    "fused": 128
+   },
+   "z/hgp": {
+    "pre": 85,
+    "acc": 10,
+    "post": 48,
+    "fused": 130
+   },
+   "z/path": {
+    "pre": 90,
+    "acc": 10,
+    "post": 48,
+    "fused": 135
+   },
+   "zy/hgp": {
+    "pre": 66,
+    "acc": 10,
+    "post": 81,
+    "fused": 146
+   },
+   "zy/sep": {
+    "pre": 30,
+    "acc": 6,
+    "post": 112,
+    "fused": 143
+   },
+   "zy/path": {
+    "pre": 70,
+    "acc": 10,
+    "post": 81,
+    "fused": 150
+   }
+  },
+  "totals": {
+   "1": [
+    100,
+    120
+   ],
+   "2": [
+    210,
+    177
+   ],
+   "10": [
+    1090,
+    465
+   ]
+  }
+ },
+ {
+  "pair": "D|P",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    136,
+    18
+   ],
+   "hrr": [
+    106,
+    16,
+    30
+   ]
+  },
+  "pure": {
+   "fused": 160,
+   "pre": 31,
+   "acc": 10,
+   "post": 207,
+   "npure": 15,
+   "choice": [
+    [
+     "orig",
+     "path"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 110,
+    "acc": 16,
+    "post": 60,
+    "fused": 170
+   },
+   "orig/path": {
+    "pre": 144,
+    "acc": 18,
+    "post": 24,
+    "fused": 168
+   },
+   "z/hgp": {
+    "pre": 90,
+    "acc": 16,
+    "post": 117,
+    "fused": 204
+   },
+   "z/path": {
+    "pre": 116,
+    "acc": 18,
+    "post": 93,
+    "fused": 206
+   },
+   "zy/hgp": {
+    "pre": 69,
+    "acc": 16,
+    "post": 172,
+    "fused": 240
+   },
+   "zy/sep": {
+    "pre": 31,
+    "acc": 10,
+    "post": 209,
+    "fused": 241
+   },
+   "zy/path": {
+    "pre": 83,
+    "acc": 18,
+    "post": 160,
+    "fused": 242
+   }
+  },
+  "totals": {
+   "1": [
+    136,
+    160
+   ],
+   "2": [
+    258,
+    279
+   ],
+   "10": [
+    1234,
+    607
+   ]
+  }
+ },
+ {
+  "pair": "G|S",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    192,
+    15
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 229,
+   "pre": 54,
+   "acc": 9,
+   "post": 190,
+   "npure": 9,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 210,
+    "acc": 15,
+    "post": 37,
+    "fused": 247
+   },
+   "orig/path": {
+    "pre": 207,
+    "acc": 15,
+    "post": 37,
+    "fused": 244
+   },
+   "z/hgp": {
+    "pre": 167,
+    "acc": 15,
+    "post": 73,
+    "fused": 237
+   },
+   "z/path": {
+    "pre": 177,
+    "acc": 15,
+    "post": 73,
+    "fused": 247
+   },
+   "zy/hgp": {
+    "pre": 130,
+    "acc": 15,
+    "post": 128,
+    "fused": 257
+   },
+   "zy/sep": {
+    "pre": 54,
+    "acc": 9,
+    "post": 191,
+    "fused": 250
+   },
+   "zy/path": {
+    "pre": 143,
+    "acc": 15,
+    "post": 128,
+    "fused": 270
+   }
+  },
+  "totals": {
+   "1": [
+    192,
+    229
+   ],
+   "2": [
+    399,
+    307
+   ],
+   "10": [
+    2055,
+    811
+   ]
+  }
+ },
+ {
+  "pair": "F|P",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    264,
+    30
+   ],
+   "hrr": [
+    210,
+    25,
+    54
+   ]
+  },
+  "pure": {
+   "fused": 324,
+   "pre": 56,
+   "acc": 15,
+   "post": 383,
+   "npure": 21,
+   "choice": [
+    [
+     "orig",
+     "path"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 222,
+    "acc": 25,
+    "post": 120,
+    "fused": 342
+   },
+   "orig/path": {
+    "pre": 279,
+    "acc": 30,
+    "post": 60,
+    "fused": 339
+   },
+   "z/hgp": {
+    "pre": 179,
+    "acc": 25,
+    "post": 198,
+    "fused": 374
+   },
+   "z/path": {
+    "pre": 224,
+    "acc": 30,
+    "post": 158,
+    "fused": 379
+   },
+   "zy/hgp": {
+    "pre": 142,
+    "acc": 25,
+    "post": 305,
+    "fused": 446
+   },
+   "zy/sep": {
+    "pre": 56,
+    "acc": 15,
+    "post": 385,
+    "fused": 446
+   },
+   "zy/path": {
+    "pre": 169,
+    "acc": 30,
+    "post": 285,
+    "fused": 453
+   }
+  },
+  "totals": {
+   "1": [
+    264,
+    324
+   ],
+   "2": [
+    499,
+    510
+   ],
+   "10": [
+    2379,
+    1078
+   ]
+  }
+ },
+ {
+  "pair": "D|D",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    354,
+    36
+   ],
+   "hrr": [
+    216,
+    31,
+    144
+   ]
+  },
+  "pure": {
+   "fused": 442,
+   "pre": 57,
+   "acc": 19,
+   "post": 450,
+   "npure": 25,
+   "choice": [
+    [
+     "orig",
+     "path"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 228,
+    "acc": 31,
+    "post": 246,
+    "fused": 474
+   },
+   "orig/path": {
+    "pre": 369,
+    "acc": 36,
+    "post": 88,
+    "fused": 457
+   },
+   "z/hgp": {
+    "pre": 184,
+    "acc": 31,
+    "post": 279,
+    "fused": 460
+   },
+   "z/path": {
+    "pre": 285,
+    "acc": 36,
+    "post": 181,
+    "fused": 463
+   },
+   "zy/hgp": {
+    "pre": 145,
+    "acc": 31,
+    "post": 365,
+    "fused": 509
+   },
+   "zy/sep": {
+    "pre": 57,
+    "acc": 19,
+    "post": 445,
+    "fused": 507
+   },
+   "zy/path": {
+    "pre": 194,
+    "acc": 36,
+    "post": 321,
+    "fused": 514
+   }
+  },
+  "totals": {
+   "1": [
+    354,
+    442
+   ],
+   "2": [
+    607,
+    583
+   ],
+   "10": [
+    2583,
+    1191
+   ]
+  }
+ },
+ {
+  "pair": "H|S",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    344,
+    21
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 381,
+   "pre": 84,
+   "acc": 12,
+   "post": 299,
+   "npure": 11,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 376,
+    "acc": 21,
+    "post": 69,
+    "fused": 445
+   },
+   "orig/path": {
+    "pre": 369,
+    "acc": 21,
+    "post": 69,
+    "fused": 438
+   },
+   "z/hgp": {
+    "pre": 288,
+    "acc": 21,
+    "post": 109,
+    "fused": 394
+   },
+   "z/path": {
+    "pre": 309,
+    "acc": 21,
+    "post": 109,
+    "fused": 415
+   },
+   "zy/hgp": {
+    "pre": 226,
+    "acc": 21,
+    "post": 189,
+    "fused": 414
+   },
+   "zy/sep": {
+    "pre": 84,
+    "acc": 12,
+    "post": 300,
+    "fused": 398
+   },
+   "zy/path": {
+    "pre": 255,
+    "acc": 21,
+    "post": 189,
+    "fused": 443
+   }
+  },
+  "totals": {
+   "1": [
+    344,
+    381
+   ],
+   "2": [
+    709,
+    479
+   ],
+   "10": [
+    3629,
+    1247
+   ]
+  }
+ },
+ {
+  "pair": "G|P",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    453,
+    45
+   ],
+   "hrr": [
+    369,
+    36,
+    84
+   ]
+  },
+  "pure": {
+   "fused": 561,
+   "pre": 89,
+   "acc": 21,
+   "post": 628,
+   "npure": 27,
+   "choice": [
+    [
+     "orig",
+     "path"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 397,
+    "acc": 36,
+    "post": 201,
+    "fused": 598
+   },
+   "orig/path": {
+    "pre": 480,
+    "acc": 45,
+    "post": 111,
+    "fused": 591
+   },
+   "z/hgp": {
+    "pre": 315,
+    "acc": 36,
+    "post": 301,
+    "fused": 613
+   },
+   "z/path": {
+    "pre": 400,
+    "acc": 45,
+    "post": 241,
+    "fused": 638
+   },
+   "zy/hgp": {
+    "pre": 251,
+    "acc": 36,
+    "post": 476,
+    "fused": 726
+   },
+   "zy/sep": {
+    "pre": 89,
+    "acc": 21,
+    "post": 628,
+    "fused": 731
+   },
+   "zy/path": {
+    "pre": 310,
+    "acc": 45,
+    "post": 446,
+    "fused": 755
+   }
+  },
+  "totals": {
+   "1": [
+    453,
+    561
+   ],
+   "2": [
+    858,
+    827
+   ],
+   "10": [
+    4098,
+    1707
+   ]
+  }
+ },
+ {
+  "pair": "F|D",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    624,
+    60
+   ],
+   "hrr": [
+    387,
+    46,
+    242
+   ]
+  },
+  "pure": {
+   "fused": 777,
+   "pre": 91,
+   "acc": 27,
+   "post": 790,
+   "npure": 35,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 409,
+    "acc": 46,
+    "post": 434,
+    "fused": 843
+   },
+   "orig/path": {
+    "pre": 649,
+    "acc": 60,
+    "post": 176,
+    "fused": 825
+   },
+   "z/hgp": {
+    "pre": 325,
+    "acc": 46,
+    "post": 466,
+    "fused": 788
+   },
+   "z/path": {
+    "pre": 504,
+    "acc": 60,
+    "post": 308,
+    "fused": 809
+   },
+   "zy/hgp": {
+    "pre": 261,
+    "acc": 46,
+    "post": 628,
+    "fused": 888
+   },
+   "zy/sep": {
+    "pre": 91,
+    "acc": 27,
+    "post": 787,
+    "fused": 892
+   },
+   "zy/path": {
+    "pre": 363,
+    "acc": 60,
+    "post": 558,
+    "fused": 920
+   }
+  },
+  "totals": {
+   "1": [
+    624,
+    777
+   ],
+   "2": [
+    1062,
+    999
+   ],
+   "10": [
+    4526,
+    1943
+   ]
+  }
+ },
+ {
+  "pair": "I|S",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    558,
+    28
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 576,
+   "pre": 127,
+   "acc": 16,
+   "post": 438,
+   "npure": 13,
+   "choice": [
+    [
+     "zy",
+     "sep"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 596,
+    "acc": 28,
+    "post": 101,
+    "fused": 697
+   },
+   "orig/path": {
+    "pre": 594,
+    "acc": 28,
+    "post": 101,
+    "fused": 695
+   },
+   "z/hgp": {
+    "pre": 487,
+    "acc": 28,
+    "post": 152,
+    "fused": 636
+   },
+   "z/path": {
+    "pre": 501,
+    "acc": 28,
+    "post": 152,
+    "fused": 650
+   },
+   "zy/hgp": {
+    "pre": 361,
+    "acc": 28,
+    "post": 262,
+    "fused": 622
+   },
+   "zy/sep": {
+    "pre": 124,
+    "acc": 16,
+    "post": 443,
+    "fused": 595
+   },
+   "zy/path": {
+    "pre": 396,
+    "acc": 28,
+    "post": 262,
+    "fused": 657
+   }
+  },
+  "totals": {
+   "1": [
+    558,
+    576
+   ],
+   "2": [
+    1144,
+    708
+   ],
+   "10": [
+    5832,
+    1852
+   ]
+  }
+ },
+ {
+  "pair": "H|P",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    736,
+    63
+   ],
+   "hrr": [
+    614,
+    49,
+    120
+   ]
+  },
+  "pure": {
+   "fused": 932,
+   "pre": 134,
+   "acc": 28,
+   "post": 942,
+   "npure": 33,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 649,
+    "acc": 49,
+    "post": 333,
+    "fused": 982
+   },
+   "orig/path": {
+    "pre": 777,
+    "acc": 63,
+    "post": 207,
+    "fused": 984
+   },
+   "z/hgp": {
+    "pre": 518,
+    "acc": 49,
+    "post": 441,
+    "fused": 956
+   },
+   "z/path": {
+    "pre": 648,
+    "acc": 63,
+    "post": 357,
+    "fused": 1002
+   },
+   "zy/hgp": {
+    "pre": 409,
+    "acc": 49,
+    "post": 691,
+    "fused": 1099
+   },
+   "zy/sep": {
+    "pre": 131,
+    "acc": 28,
+    "post": 949,
+    "fused": 1108
+   },
+   "zy/path": {
+    "pre": 513,
+    "acc": 63,
+    "post": 649,
+    "fused": 1161
+   }
+  },
+  "totals": {
+   "1": [
+    734,
+    932
+   ],
+   "2": [
+    1397,
+    1238
+   ],
+   "10": [
+    6701,
+    2534
+   ]
+  }
+ },
+ {
+  "pair": "G|D",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    998,
+    90
+   ],
+   "hrr": [
+    631,
+    64,
+    370
+   ]
+  },
+  "pure": {
+   "fused": 1208,
+   "pre": 138,
+   "acc": 37,
+   "post": 1250,
+   "npure": 45,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 670,
+    "acc": 64,
+    "post": 676,
+    "fused": 1346
+   },
+   "orig/path": {
+    "pre": 1041,
+    "acc": 90,
+    "post": 294,
+    "fused": 1335
+   },
+   "z/hgp": {
+    "pre": 535,
+    "acc": 64,
+    "post": 701,
+    "fused": 1233
+   },
+   "z/path": {
+    "pre": 807,
+    "acc": 90,
+    "post": 469,
+    "fused": 1273
+   },
+   "zy/hgp": {
+    "pre": 425,
+    "acc": 64,
+    "post": 959,
+    "fused": 1383
+   },
+   "zy/sep": {
+    "pre": 135,
+    "acc": 37,
+    "post": 1244,
+    "fused": 1407
+   },
+   "zy/path": {
+    "pre": 567,
+    "acc": 90,
+    "post": 857,
+    "fused": 1423
+   }
+  },
+  "totals": {
+   "1": [
+    998,
+    1208
+   ],
+   "2": [
+    1696,
+    1563
+   ],
+   "10": [
+    7256,
+    2963
+   ]
+  }
+ },
+ {
+  "pair": "F|F",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    1243,
+    100
+   ],
+   "hrr": [
+    650,
+    74,
+    602
+   ]
+  },
+  "pure": {
+   "fused": 1432,
+   "pre": 140,
+   "acc": 43,
+   "post": 1377,
+   "npure": 49,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 682,
+    "acc": 74,
+    "post": 978,
+    "fused": 1660
+   },
+   "orig/path": {
+    "pre": 1287,
+    "acc": 100,
+    "post": 340,
+    "fused": 1627
+   },
+   "z/hgp": {
+    "pre": 545,
+    "acc": 74,
+    "post": 906,
+    "fused": 1448
+   },
+   "z/path": {
+    "pre": 993,
+    "acc": 100,
+    "post": 528,
+    "fused": 1518
+   },
+   "zy/hgp": {
+    "pre": 435,
+    "acc": 74,
+    "post": 1106,
+    "fused": 1540
+   },
+   "zy/sep": {
+    "pre": 137,
+    "acc": 43,
+    "post": 1382,
+    "fused": 1546
+   },
+   "zy/path": {
+    "pre": 664,
+    "acc": 100,
+    "post": 944,
+    "fused": 1607
+   }
+  },
+  "totals": {
+   "1": [
+    1243,
+    1432
+   ],
+   "2": [
+    1976,
+    1700
+   ],
+   "10": [
+    7768,
+    3164
+   ]
+  }
+ },
+ {
+  "pair": "J|S",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    801,
+    36
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 822,
+   "pre": 176,
+   "acc": 20,
+   "post": 628,
+   "npure": 15,
+   "choice": [
+    [
+     "zy",
+     "sep"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 906,
+    "acc": 36,
+    "post": 155,
+    "fused": 1061
+   },
+   "orig/path": {
+    "pre": 852,
+    "acc": 36,
+    "post": 155,
+    "fused": 1007
+   },
+   "z/hgp": {
+    "pre": 759,
+    "acc": 36,
+    "post": 216,
+    "fused": 972
+   },
+   "z/path": {
+    "pre": 735,
+    "acc": 36,
+    "post": 216,
+    "fused": 948
+   },
+   "zy/hgp": {
+    "pre": 552,
+    "acc": 36,
+    "post": 353,
+    "fused": 904
+   },
+   "zy/sep": {
+    "pre": 170,
+    "acc": 20,
+    "post": 629,
+    "fused": 850
+   },
+   "zy/path": {
+    "pre": 610,
+    "acc": 36,
+    "post": 353,
+    "fused": 962
+   }
+  },
+  "totals": {
+   "1": [
+    801,
+    822
+   ],
+   "2": [
+    1638,
+    1000
+   ],
+   "10": [
+    8334,
+    2568
+   ]
+  }
+ },
+ {
+  "pair": "I|P",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    1087,
+    84
+   ],
+   "hrr": [
+    915,
+    64,
+    166
+   ]
+  },
+  "pure": {
+   "fused": 1382,
+   "pre": 188,
+   "acc": 36,
+   "post": 1339,
+   "npure": 39,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 982,
+    "acc": 64,
+    "post": 471,
+    "fused": 1453
+   },
+   "orig/path": {
+    "pre": 1146,
+    "acc": 84,
+    "post": 303,
+    "fused": 1449
+   },
+   "z/hgp": {
+    "pre": 804,
+    "acc": 64,
+    "post": 606,
+    "fused": 1407
+   },
+   "z/path": {
+    "pre": 936,
+    "acc": 84,
+    "post": 494,
+    "fused": 1427
+   },
+   "zy/hgp": {
+    "pre": 626,
+    "acc": 64,
+    "post": 944,
+    "fused": 1569
+   },
+   "zy/sep": {
+    "pre": 182,
+    "acc": 36,
+    "post": 1355,
+    "fused": 1588
+   },
+   "zy/path": {
+    "pre": 734,
+    "acc": 84,
+    "post": 888,
+    "fused": 1621
+   }
+  },
+  "totals": {
+   "1": [
+    1081,
+    1382
+   ],
+   "2": [
+    2060,
+    1751
+   ],
+   "10": [
+    9892,
+    3543
+   ]
+  }
+ },
+ {
+  "pair": "H|D",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    1484,
+    126
+   ],
+   "hrr": [
+    965,
+    85,
+    510
+   ]
+  },
+  "pure": {
+   "fused": 1810,
+   "pre": 194,
+   "acc": 48,
+   "post": 1844,
+   "npure": 55,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 1035,
+    "acc": 85,
+    "post": 1032,
+    "fused": 2067
+   },
+   "orig/path": {
+    "pre": 1545,
+    "acc": 126,
+    "post": 502,
+    "fused": 2047
+   },
+   "z/hgp": {
+    "pre": 833,
+    "acc": 85,
+    "post": 1009,
+    "fused": 1839
+   },
+   "z/path": {
+    "pre": 1199,
+    "acc": 126,
+    "post": 689,
+    "fused": 1885
+   },
+   "zy/hgp": {
+    "pre": 654,
+    "acc": 85,
+    "post": 1368,
+    "fused": 2021
+   },
+   "zy/sep": {
+    "pre": 188,
+    "acc": 48,
+    "post": 1836,
+    "fused": 2075
+   },
+   "zy/path": {
+    "pre": 851,
+    "acc": 126,
+    "post": 1228,
+    "fused": 2078
+   }
+  },
+  "totals": {
+   "1": [
+    1475,
+    1810
+   ],
+   "2": [
+    2525,
+    2280
+   ],
+   "10": [
+    10925,
+    4216
+   ]
+  }
+ },
+ {
+  "pair": "G|F",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    1872,
+    150
+   ],
+   "hrr": [
+    993,
+    100,
+    880
+   ]
+  },
+  "pure": {
+   "fused": 2167,
+   "pre": 198,
+   "acc": 57,
+   "post": 2135,
+   "npure": 63,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 1056,
+    "acc": 100,
+    "post": 1478,
+    "fused": 2534
+   },
+   "orig/path": {
+    "pre": 1936,
+    "acc": 150,
+    "post": 550,
+    "fused": 2486
+   },
+   "z/hgp": {
+    "pre": 850,
+    "acc": 100,
+    "post": 1346,
+    "fused": 2193
+   },
+   "z/path": {
+    "pre": 1474,
+    "acc": 150,
+    "post": 802,
+    "fused": 2273
+   },
+   "zy/hgp": {
+    "pre": 670,
+    "acc": 100,
+    "post": 1654,
+    "fused": 2323
+   },
+   "zy/sep": {
+    "pre": 192,
+    "acc": 57,
+    "post": 2129,
+    "fused": 2371
+   },
+   "zy/path": {
+    "pre": 1011,
+    "acc": 150,
+    "post": 1424,
+    "fused": 2434
+   }
+  },
+  "totals": {
+   "1": [
+    1872,
+    2167
+   ],
+   "2": [
+    2966,
+    2588
+   ],
+   "10": [
+    11710,
+    4628
+   ]
+  }
+ },
+ {
+  "pair": "K|S",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    1160,
+    45
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 1113,
+   "pre": 237,
+   "acc": 25,
+   "post": 843,
+   "npure": 17,
+   "choice": [
+    [
+     "zy",
+     "sep"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 1323,
+    "acc": 45,
+    "post": 212,
+    "fused": 1535
+   },
+   "orig/path": {
+    "pre": 1230,
+    "acc": 45,
+    "post": 212,
+    "fused": 1442
+   },
+   "z/hgp": {
+    "pre": 1132,
+    "acc": 45,
+    "post": 275,
+    "fused": 1404
+   },
+   "z/path": {
+    "pre": 1066,
+    "acc": 45,
+    "post": 275,
+    "fused": 1338
+   },
+   "zy/hgp": {
+    "pre": 805,
+    "acc": 45,
+    "post": 442,
+    "fused": 1246
+   },
+   "zy/sep": {
+    "pre": 228,
+    "acc": 25,
+    "post": 846,
+    "fused": 1157
+   },
+   "zy/path": {
+    "pre": 854,
+    "acc": 45,
+    "post": 442,
+    "fused": 1295
+   }
+  },
+  "totals": {
+   "1": [
+    1160,
+    1113
+   ],
+   "2": [
+    2365,
+    1342
+   ],
+   "10": [
+    12005,
+    3438
+   ]
+  }
+ },
+ {
+  "pair": "J|P",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    1502,
+    108
+   ],
+   "hrr": [
+    1292,
+    81,
+    210
+   ]
+  },
+  "pure": {
+   "fused": 1908,
+   "pre": 252,
+   "acc": 45,
+   "post": 1863,
+   "npure": 45,
+   "choice": [
+    [
+     "z",
+     "path"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 1431,
+    "acc": 81,
+    "post": 681,
+    "fused": 2112
+   },
+   "orig/path": {
+    "pre": 1578,
+    "acc": 108,
+    "post": 465,
+    "fused": 2043
+   },
+   "z/hgp": {
+    "pre": 1192,
+    "acc": 81,
+    "post": 838,
+    "fused": 2027
+   },
+   "z/path": {
+    "pre": 1308,
+    "acc": 108,
+    "post": 694,
+    "fused": 1999
+   },
+   "zy/hgp": {
+    "pre": 919,
+    "acc": 81,
+    "post": 1253,
+    "fused": 2171
+   },
+   "zy/sep": {
+    "pre": 243,
+    "acc": 45,
+    "post": 1871,
+    "fused": 2197
+   },
+   "zy/path": {
+    "pre": 1037,
+    "acc": 108,
+    "post": 1181,
+    "fused": 2217
+   }
+  },
+  "totals": {
+   "1": [
+    1502,
+    1908
+   ],
+   "2": [
+    2875,
+    2412
+   ],
+   "10": [
+    13859,
+    4788
+   ]
+  }
+ },
+ {
+  "pair": "I|D",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    2077,
+    168
+   ],
+   "hrr": [
+    1404,
+    109,
+    680
+   ]
+  },
+  "pure": {
+   "fused": 2561,
+   "pre": 261,
+   "acc": 61,
+   "post": 2573,
+   "npure": 65,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 1507,
+    "acc": 109,
+    "post": 1412,
+    "fused": 2919
+   },
+   "orig/path": {
+    "pre": 2165,
+    "acc": 168,
+    "post": 710,
+    "fused": 2875
+   },
+   "z/hgp": {
+    "pre": 1230,
+    "acc": 109,
+    "post": 1370,
+    "fused": 2597
+   },
+   "z/path": {
+    "pre": 1721,
+    "acc": 168,
+    "post": 948,
+    "fused": 2666
+   },
+   "zy/hgp": {
+    "pre": 958,
+    "acc": 109,
+    "post": 1845,
+    "fused": 2802
+   },
+   "zy/sep": {
+    "pre": 252,
+    "acc": 61,
+    "post": 2572,
+    "fused": 2907
+   },
+   "zy/path": {
+    "pre": 1216,
+    "acc": 168,
+    "post": 1661,
+    "fused": 2876
+   }
+  },
+  "totals": {
+   "1": [
+    2077,
+    2561
+   ],
+   "2": [
+    3597,
+    3156
+   ],
+   "10": [
+    15701,
+    5732
+   ]
+  }
+ },
+ {
+  "pair": "H|F",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    2663,
+    210
+   ],
+   "hrr": [
+    1457,
+    130,
+    1220
+   ]
+  },
+  "pure": {
+   "fused": 3127,
+   "pre": 267,
+   "acc": 73,
+   "post": 3079,
+   "npure": 77,
+   "choice": [
+    [
+     "z",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 1560,
+    "acc": 130,
+    "post": 2175,
+    "fused": 3735
+   },
+   "orig/path": {
+    "pre": 2752,
+    "acc": 210,
+    "post": 903,
+    "fused": 3655
+   },
+   "z/hgp": {
+    "pre": 1259,
+    "acc": 130,
+    "post": 1908,
+    "fused": 3164
+   },
+   "z/path": {
+    "pre": 2128,
+    "acc": 210,
+    "post": 1168,
+    "fused": 3293
+   },
+   "zy/hgp": {
+    "pre": 986,
+    "acc": 130,
+    "post": 2321,
+    "fused": 3306
+   },
+   "zy/sep": {
+    "pre": 258,
+    "acc": 73,
+    "post": 3079,
+    "fused": 3419
+   },
+   "zy/path": {
+    "pre": 1441,
+    "acc": 210,
+    "post": 2011,
+    "fused": 3451
+   }
+  },
+  "totals": {
+   "1": [
+    2663,
+    3127
+   ],
+   "2": [
+    4264,
+    3686
+   ],
+   "10": [
+    16960,
+    6406
+   ]
+  }
+ },
+ {
+  "pair": "G|G",
+  "same_center": false,
+  "cart": {
+   "vrr": [
+    3186,
+    225
+   ],
+   "hrr": [
+    1472,
+    145,
+    1724
+   ]
+  },
+  "pure": {
+   "fused": 3553,
+   "pre": 271,
+   "acc": 82,
+   "post": 3291,
+   "npure": 81,
+   "choice": [
+    [
+     "zy",
+     "hgp"
+    ],
+    [
+     "zy",
+     "sep"
+    ]
+   ]
+  },
+  "candidates": {
+   "orig/hgp": {
+    "pre": 1581,
+    "acc": 145,
+    "post": 2782,
+    "fused": 4363
+   },
+   "orig/path": {
+    "pre": 3280,
+    "acc": 225,
+    "post": 888,
+    "fused": 4168
+   },
+   "z/hgp": {
+    "pre": 1276,
+    "acc": 145,
+    "post": 2289,
+    "fused": 3562
+   },
+   "z/path": {
+    "pre": 2509,
+    "acc": 225,
+    "post": 1225,
+    "fused": 3731
+   },
+   "zy/hgp": {
+    "pre": 1002,
+    "acc": 145,
+    "post": 2541,
+    "fused": 3542
+   },
+   "zy/sep": {
+    "pre": 262,
+    "acc": 82,
+    "post": 3279,
+    "fused": 3620
+   },
+   "zy/path": {
+    "pre": 1691,
+    "acc": 225,
+    "post": 2111,
+    "fused": 3801
+   }
+  },
+  "totals": {
+   "1": [
+    3186,
+    3553
+   ],
+   "2": [
+    4813,
+    3915
+   ],
+   "10": [
+    17749,
+    6739
+   ]
+  }
+ },
+ {
+  "pair": "P|S",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    6,
+    3
+   ],
+   "shg": [
+    1,
+    1,
+    3
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 4,
+   "pre": 1,
+   "acc": 1,
+   "post": 3,
+   "npure": 3,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 4,
+    "pre": 1,
+    "acc": 1,
+    "post": 3
+   },
+   "-/proj": {
+    "fused": 5,
+    "pre": 1,
+    "acc": 1,
+    "post": 3
+   }
+  },
+  "totals": {
+   "1": [
+    6,
+    4
+   ],
+   "2": [
+    6,
+    6
+   ],
+   "10": [
+    22,
+    22
+   ]
+  }
+ },
+ {
+  "pair": "D|S",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    16,
+    6
+   ],
+   "shg": [
+    2,
+    2,
+    15
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 22,
+   "pre": 2,
+   "acc": 2,
+   "post": 22,
+   "npure": 5,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 22,
+    "pre": 2,
+    "acc": 2,
+    "post": 22
+   },
+   "-/proj": {
+    "fused": 26,
+    "pre": 2,
+    "acc": 2,
+    "post": 23
+   }
+  },
+  "totals": {
+   "1": [
+    16,
+    22
+   ],
+   "2": [
+    21,
+    28
+   ],
+   "10": [
+    53,
+    60
+   ]
+  }
+ },
+ {
+  "pair": "P|P",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    16,
+    9
+   ],
+   "shg": [
+    2,
+    2,
+    15
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 18,
+   "pre": 2,
+   "acc": 2,
+   "post": 15,
+   "npure": 9,
+   "choice": [
+    [
+     "-",
+     "proj"
+    ],
+    [
+     "-",
+     "proj"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 30,
+    "pre": 2,
+    "acc": 2,
+    "post": 29
+   },
+   "-/proj": {
+    "fused": 18,
+    "pre": 2,
+    "acc": 2,
+    "post": 15
+   }
+  },
+  "totals": {
+   "1": [
+    16,
+    18
+   ],
+   "2": [
+    21,
+    21
+   ],
+   "10": [
+    53,
+    53
+   ]
+  }
+ },
+ {
+  "pair": "F|S",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    37,
+    10
+   ],
+   "shg": [
+    3,
+    2,
+    38
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 47,
+   "pre": 3,
+   "acc": 2,
+   "post": 46,
+   "npure": 7,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 47,
+    "pre": 3,
+    "acc": 2,
+    "post": 46
+   },
+   "-/proj": {
+    "fused": 65,
+    "pre": 3,
+    "acc": 2,
+    "post": 58
+   }
+  },
+  "totals": {
+   "1": [
+    37,
+    47
+   ],
+   "2": [
+    46,
+    54
+   ],
+   "10": [
+    86,
+    94
+   ]
+  }
+ },
+ {
+  "pair": "D|P",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    37,
+    18
+   ],
+   "shg": [
+    3,
+    2,
+    38
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 67,
+   "pre": 3,
+   "acc": 2,
+   "post": 60,
+   "npure": 15,
+   "choice": [
+    [
+     "-",
+     "proj"
+    ],
+    [
+     "-",
+     "proj"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 84,
+    "pre": 3,
+    "acc": 2,
+    "post": 81
+   },
+   "-/proj": {
+    "fused": 67,
+    "pre": 3,
+    "acc": 2,
+    "post": 60
+   }
+  },
+  "totals": {
+   "1": [
+    37,
+    67
+   ],
+   "2": [
+    46,
+    68
+   ],
+   "10": [
+    86,
+    108
+   ]
+  }
+ },
+ {
+  "pair": "G|S",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    70,
+    15
+   ],
+   "shg": [
+    6,
+    3,
+    75
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 78,
+   "pre": 6,
+   "acc": 3,
+   "post": 78,
+   "npure": 9,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 78,
+    "pre": 6,
+    "acc": 3,
+    "post": 78
+   },
+   "-/proj": {
+    "fused": 122,
+    "pre": 6,
+    "acc": 3,
+    "post": 111
+   }
+  },
+  "totals": {
+   "1": [
+    70,
+    78
+   ],
+   "2": [
+    90,
+    93
+   ],
+   "10": [
+    162,
+    165
+   ]
+  }
+ },
+ {
+  "pair": "F|P",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    70,
+    30
+   ],
+   "shg": [
+    6,
+    3,
+    75
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 141,
+   "pre": 6,
+   "acc": 3,
+   "post": 130,
+   "npure": 21,
+   "choice": [
+    [
+     "-",
+     "proj"
+    ],
+    [
+     "-",
+     "proj"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 142,
+    "pre": 6,
+    "acc": 3,
+    "post": 141
+   },
+   "-/proj": {
+    "fused": 141,
+    "pre": 6,
+    "acc": 3,
+    "post": 130
+   }
+  },
+  "totals": {
+   "1": [
+    70,
+    141
+   ],
+   "2": [
+    90,
+    145
+   ],
+   "10": [
+    162,
+    217
+   ]
+  }
+ },
+ {
+  "pair": "D|D",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    70,
+    36
+   ],
+   "shg": [
+    6,
+    3,
+    75
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 143,
+   "pre": 6,
+   "acc": 3,
+   "post": 138,
+   "npure": 25,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 143,
+    "pre": 6,
+    "acc": 3,
+    "post": 138
+   },
+   "-/proj": {
+    "fused": 168,
+    "pre": 6,
+    "acc": 3,
+    "post": 157
+   }
+  },
+  "totals": {
+   "1": [
+    70,
+    143
+   ],
+   "2": [
+    90,
+    153
+   ],
+   "10": [
+    162,
+    225
+   ]
+  }
+ },
+ {
+  "pair": "H|S",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    136,
+    21
+   ],
+   "shg": [
+    7,
+    3,
+    131
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 119,
+   "pre": 7,
+   "acc": 3,
+   "post": 118,
+   "npure": 11,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 119,
+    "pre": 7,
+    "acc": 3,
+    "post": 118
+   },
+   "-/proj": {
+    "fused": 220,
+    "pre": 7,
+    "acc": 3,
+    "post": 199
+   }
+  },
+  "totals": {
+   "1": [
+    136,
+    119
+   ],
+   "2": [
+    148,
+    135
+   ],
+   "10": [
+    228,
+    215
+   ]
+  }
+ },
+ {
+  "pair": "G|P",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    136,
+    45
+   ],
+   "shg": [
+    7,
+    3,
+    131
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 210,
+   "pre": 7,
+   "acc": 3,
+   "post": 207,
+   "npure": 27,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 210,
+    "pre": 7,
+    "acc": 3,
+    "post": 207
+   },
+   "-/proj": {
+    "fused": 254,
+    "pre": 7,
+    "acc": 3,
+    "post": 233
+   }
+  },
+  "totals": {
+   "1": [
+    136,
+    210
+   ],
+   "2": [
+    148,
+    224
+   ],
+   "10": [
+    228,
+    304
+   ]
+  }
+ },
+ {
+  "pair": "F|D",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    136,
+    60
+   ],
+   "shg": [
+    7,
+    3,
+    131
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 280,
+   "pre": 7,
+   "acc": 3,
+   "post": 272,
+   "npure": 35,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 280,
+    "pre": 7,
+    "acc": 3,
+    "post": 272
+   },
+   "-/proj": {
+    "fused": 320,
+    "pre": 7,
+    "acc": 3,
+    "post": 299
+   }
+  },
+  "totals": {
+   "1": [
+    136,
+    280
+   ],
+   "2": [
+    148,
+    289
+   ],
+   "10": [
+    228,
+    369
+   ]
+  }
+ },
+ {
+  "pair": "I|S",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    274,
+    28
+   ],
+   "shg": [
+    12,
+    4,
+    211
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 166,
+   "pre": 12,
+   "acc": 4,
+   "post": 166,
+   "npure": 13,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 166,
+    "pre": 12,
+    "acc": 4,
+    "post": 166
+   },
+   "-/proj": {
+    "fused": 335,
+    "pre": 12,
+    "acc": 4,
+    "post": 308
+   }
+  },
+  "totals": {
+   "1": [
+    274,
+    166
+   ],
+   "2": [
+    239,
+    194
+   ],
+   "10": [
+    367,
+    322
+   ]
+  }
+ },
+ {
+  "pair": "H|P",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    274,
+    63
+   ],
+   "shg": [
+    12,
+    4,
+    211
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 285,
+   "pre": 12,
+   "acc": 4,
+   "post": 284,
+   "npure": 33,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 285,
+    "pre": 12,
+    "acc": 4,
+    "post": 284
+   },
+   "-/proj": {
+    "fused": 429,
+    "pre": 12,
+    "acc": 4,
+    "post": 402
+   }
+  },
+  "totals": {
+   "1": [
+    274,
+    285
+   ],
+   "2": [
+    239,
+    312
+   ],
+   "10": [
+    367,
+    440
+   ]
+  }
+ },
+ {
+  "pair": "G|D",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    274,
+    90
+   ],
+   "shg": [
+    12,
+    4,
+    211
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 404,
+   "pre": 12,
+   "acc": 4,
+   "post": 400,
+   "npure": 45,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 404,
+    "pre": 12,
+    "acc": 4,
+    "post": 400
+   },
+   "-/proj": {
+    "fused": 518,
+    "pre": 12,
+    "acc": 4,
+    "post": 491
+   }
+  },
+  "totals": {
+   "1": [
+    274,
+    404
+   ],
+   "2": [
+    239,
+    428
+   ],
+   "10": [
+    367,
+    556
+   ]
+  }
+ },
+ {
+  "pair": "F|F",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    274,
+    100
+   ],
+   "shg": [
+    12,
+    4,
+    211
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 347,
+   "pre": 12,
+   "acc": 4,
+   "post": 341,
+   "npure": 49,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 347,
+    "pre": 12,
+    "acc": 4,
+    "post": 341
+   },
+   "-/proj": {
+    "fused": 550,
+    "pre": 12,
+    "acc": 4,
+    "post": 523
+   }
+  },
+  "totals": {
+   "1": [
+    274,
+    347
+   ],
+   "2": [
+    239,
+    369
+   ],
+   "10": [
+    367,
+    497
+   ]
+  }
+ },
+ {
+  "pair": "J|S",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    459,
+    36
+   ],
+   "shg": [
+    13,
+    4,
+    320
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 223,
+   "pre": 13,
+   "acc": 4,
+   "post": 222,
+   "npure": 15,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 223,
+    "pre": 13,
+    "acc": 4,
+    "post": 222
+   },
+   "-/proj": {
+    "fused": 512,
+    "pre": 13,
+    "acc": 4,
+    "post": 471
+   }
+  },
+  "totals": {
+   "1": [
+    459,
+    223
+   ],
+   "2": [
+    350,
+    252
+   ],
+   "10": [
+    486,
+    388
+   ]
+  }
+ },
+ {
+  "pair": "I|P",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    459,
+    84
+   ],
+   "shg": [
+    13,
+    4,
+    320
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 366,
+   "pre": 13,
+   "acc": 4,
+   "post": 363,
+   "npure": 39,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 366,
+    "pre": 13,
+    "acc": 4,
+    "post": 363
+   },
+   "-/proj": {
+    "fused": 643,
+    "pre": 13,
+    "acc": 4,
+    "post": 602
+   }
+  },
+  "totals": {
+   "1": [
+    459,
+    366
+   ],
+   "2": [
+    350,
+    393
+   ],
+   "10": [
+    486,
+    529
+   ]
+  }
+ },
+ {
+  "pair": "H|D",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    459,
+    126
+   ],
+   "shg": [
+    13,
+    4,
+    320
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 532,
+   "pre": 13,
+   "acc": 4,
+   "post": 520,
+   "npure": 55,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 532,
+    "pre": 13,
+    "acc": 4,
+    "post": 520
+   },
+   "-/proj": {
+    "fused": 839,
+    "pre": 13,
+    "acc": 4,
+    "post": 798
+   }
+  },
+  "totals": {
+   "1": [
+    459,
+    532
+   ],
+   "2": [
+    350,
+    550
+   ],
+   "10": [
+    486,
+    686
+   ]
+  }
+ },
+ {
+  "pair": "G|F",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    459,
+    150
+   ],
+   "shg": [
+    13,
+    4,
+    320
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 644,
+   "pre": 13,
+   "acc": 4,
+   "post": 622,
+   "npure": 63,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 644,
+    "pre": 13,
+    "acc": 4,
+    "post": 622
+   },
+   "-/proj": {
+    "fused": 866,
+    "pre": 13,
+    "acc": 4,
+    "post": 825
+   }
+  },
+  "totals": {
+   "1": [
+    459,
+    644
+   ],
+   "2": [
+    350,
+    652
+   ],
+   "10": [
+    486,
+    788
+   ]
+  }
+ },
+ {
+  "pair": "K|S",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    699,
+    45
+   ],
+   "shg": [
+    20,
+    5,
+    465
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 286,
+   "pre": 20,
+   "acc": 5,
+   "post": 286,
+   "npure": 17,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 286,
+    "pre": 20,
+    "acc": 5,
+    "post": 286
+   },
+   "-/proj": {
+    "fused": 716,
+    "pre": 20,
+    "acc": 5,
+    "post": 666
+   }
+  },
+  "totals": {
+   "1": [
+    699,
+    286
+   ],
+   "2": [
+    510,
+    331
+   ],
+   "10": [
+    710,
+    531
+   ]
+  }
+ },
+ {
+  "pair": "J|P",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    805,
+    108
+   ],
+   "shg": [
+    20,
+    5,
+    465
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 452,
+   "pre": 20,
+   "acc": 5,
+   "post": 451,
+   "npure": 45,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 452,
+    "pre": 20,
+    "acc": 5,
+    "post": 451
+   },
+   "-/proj": {
+    "fused": 954,
+    "pre": 20,
+    "acc": 5,
+    "post": 903
+   }
+  },
+  "totals": {
+   "1": [
+    805,
+    452
+   ],
+   "2": [
+    510,
+    496
+   ],
+   "10": [
+    710,
+    696
+   ]
+  }
+ },
+ {
+  "pair": "I|D",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    805,
+    168
+   ],
+   "shg": [
+    20,
+    5,
+    465
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 673,
+   "pre": 20,
+   "acc": 5,
+   "post": 665,
+   "npure": 65,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 673,
+    "pre": 20,
+    "acc": 5,
+    "post": 665
+   },
+   "-/proj": {
+    "fused": 1185,
+    "pre": 20,
+    "acc": 5,
+    "post": 1135
+   }
+  },
+  "totals": {
+   "1": [
+    805,
+    673
+   ],
+   "2": [
+    510,
+    710
+   ],
+   "10": [
+    710,
+    910
+   ]
+  }
+ },
+ {
+  "pair": "H|F",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    805,
+    210
+   ],
+   "shg": [
+    20,
+    5,
+    465
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 812,
+   "pre": 20,
+   "acc": 5,
+   "post": 802,
+   "npure": 77,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 812,
+    "pre": 20,
+    "acc": 5,
+    "post": 802
+   },
+   "-/proj": {
+    "fused": 1340,
+    "pre": 20,
+    "acc": 5,
+    "post": 1290
+   }
+  },
+  "totals": {
+   "1": [
+    805,
+    812
+   ],
+   "2": [
+    510,
+    847
+   ],
+   "10": [
+    710,
+    1047
+   ]
+  }
+ },
+ {
+  "pair": "G|G",
+  "same_center": true,
+  "cart": {
+   "vrr": [
+    805,
+    225
+   ],
+   "shg": [
+    20,
+    5,
+    465
+   ],
+   "hrr": null
+  },
+  "pure": {
+   "fused": 674,
+   "pre": 20,
+   "acc": 5,
+   "post": 656,
+   "npure": 81,
+   "choice": [
+    [
+     "-",
+     "gaunt"
+    ],
+    [
+     "-",
+     "gaunt"
+    ]
+   ]
+  },
+  "candidates": {
+   "-/gaunt": {
+    "fused": 674,
+    "pre": 20,
+    "acc": 5,
+    "post": 656
+   },
+   "-/proj": {
+    "fused": 1327,
+    "pre": 20,
+    "acc": 5,
+    "post": 1277
+   }
+  },
+  "totals": {
+   "1": [
+    805,
+    674
+   ],
+   "2": [
+    510,
+    701
+   ],
+   "10": [
+    710,
+    901
+   ]
+  }
+ }
+]

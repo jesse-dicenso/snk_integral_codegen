@@ -1,0 +1,21 @@
+== SNK_TILE_BYTES=16384
+PURE F|D               gb 128 nprim  2  cycles/pt     67.2  IPC  2.24  L1D miss/pt   11.91  L1D acc/pt     84.0
+PURE F|D               gb 128 nprim 10  cycles/pt    199.0  IPC  1.43  L1D miss/pt   22.78  L1D acc/pt    157.2
+PURE G|G               gb 128 nprim  2  cycles/pt    320.2  IPC  1.94  L1D miss/pt   26.39  L1D acc/pt    336.5
+PURE G|G               gb 128 nprim 10  cycles/pt    718.4  IPC  1.49  L1D miss/pt   43.61  L1D acc/pt    595.1
+PURE K|S               gb 128 nprim  2  cycles/pt     78.8  IPC  2.33  L1D miss/pt   11.59  L1D acc/pt     92.3
+PURE K|S               gb 128 nprim 10  cycles/pt    260.6  IPC  1.73  L1D miss/pt   25.79  L1D acc/pt    193.4
+== SNK_TILE_BYTES=32768
+PURE F|D               gb 128 nprim  2  cycles/pt     62.7  IPC  2.41  L1D miss/pt   11.91  L1D acc/pt     84.5
+PURE F|D               gb 128 nprim 10  cycles/pt    184.5  IPC  1.55  L1D miss/pt   22.46  L1D acc/pt    157.2
+PURE G|G               gb 128 nprim  2  cycles/pt    338.6  IPC  1.77  L1D miss/pt   32.62  L1D acc/pt    320.4
+PURE G|G               gb 128 nprim 10  cycles/pt    633.6  IPC  1.63  L1D miss/pt   53.91  L1D acc/pt    568.6
+PURE K|S               gb 128 nprim  2  cycles/pt     81.0  IPC  2.26  L1D miss/pt   11.22  L1D acc/pt     92.4
+PURE K|S               gb 128 nprim 10  cycles/pt    275.7  IPC  1.63  L1D miss/pt   27.43  L1D acc/pt    193.5
+== SNK_TILE_BYTES=65536
+PURE F|D               gb 128 nprim  2  cycles/pt     66.6  IPC  2.27  L1D miss/pt   12.04  L1D acc/pt     84.7
+PURE F|D               gb 128 nprim 10  cycles/pt    187.6  IPC  1.52  L1D miss/pt   22.47  L1D acc/pt    157.0
+PURE G|G               gb 128 nprim  2  cycles/pt    348.4  IPC  1.69  L1D miss/pt   55.48  L1D acc/pt    315.3
+PURE G|G               gb 128 nprim 10  cycles/pt    888.1  IPC  1.13  L1D miss/pt  105.14  L1D acc/pt    559.1
+PURE K|S               gb 128 nprim  2  cycles/pt     77.9  IPC  2.35  L1D miss/pt   11.56  L1D acc/pt     92.5
+PURE K|S               gb 128 nprim 10  cycles/pt    266.8  IPC  1.69  L1D miss/pt   27.52  L1D acc/pt    193.4

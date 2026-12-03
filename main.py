@@ -21,9 +21,13 @@
 #                           primitive pairs, then the horizontal recurrence once per contracted pair.
 #       HRR_A_B_SAMECENTER  the same for A = B. Only generated if both shells have L > 0 (for an
 #                           s shell there is no HRR to do; use the VRR kernel).
+#       PURE_A_B[_SAMECENTER]  (generate_pure, round 5) the same integrals over real solid harmonics
+#                           (pure functions; Racah normalization, m = -l..l, p shells x, y, z):
+#                           (2LA+1)(2LB+1) per block instead of the Cartesian set. VRR arguments; one
+#                           kernel for every nprim (pure.py, README.md).
 #
 #   The options below change how a kernel computes, never its interface: for a given kernel type all
-#   variants take the same arguments and write the same (Cartesian) integrals in the same order.
+#   variants take the same arguments and write the same integrals in the same order.
 #
 #       VRR kernels:  integrals, v_scaled_boys, v_p, v_PGx, v_PGy, v_PGz,
 #                     [different center: v_PAx, v_PAy, v_PAz, ABx, ABy, ABz,]
@@ -45,6 +49,12 @@
 #                         search missing plans, False the round 3 paths
 #       hrr_store_order   (generate_hrr only) order of the HRR step (default: store_order's rule
 #                         with path search, the original order without)
+#
+#   Options of generate_pure (and store_order, greedy_min_live, tile_bytes (required), path_search):
+#
+#       method            (different center) 'auto' | 'hgp' | 'sep' | 'path', or a comma list: the
+#                         per-primitive structure in the pair frame
+#       frame             (different center) 'auto' | 'ops' | 'orig' | 'z' | 'zy': the pair frame
 #
 #   Compile-time macros of the generated code (override with -D..., no regeneration needed):
 #
@@ -250,12 +260,42 @@ def multishells(d):
     codegen.generate_hrr("SPD", "SP", same_center=False, dname=d, verbose=True)
     codegen.generate_hrr("SPD", "SPD", same_center=True, dname=d, verbose=True)   # 'shg'
 
+########################################
+#   Pure kernels (round 5)             #
+########################################
+
+def pure_diff(d):
+    # Integrals over real solid harmonics directly (generate_pure): (2LA+1)(2LB+1) outputs (G|G: 81
+    # instead of 225), same arguments as the VRR kernel, one kernel for every nprim. Per pair the
+    # generator tries every frame and per-primitive structure (pure.py) and keeps the one with the
+    # fewest operations: for one primitive (fused body) and for the contracted case (tiled body,
+    # chosen at nprim = 2, 4, 10, 30). The kernels assume P - A parallel to AB (true for any
+    # physical pair).
+    codegen.generate_pure("G", "G", same_center=False, dname=d, verbose=True)
+    codegen.generate_pure("D", "P", same_center=False, dname=d, verbose=True)
+
+def pure_diff_options(d):
+    # method / frame fix the structure: 'sep' (transverse separation, frame 'zy': per primitive only
+    # a 1-D recurrence along AB), 'hgp' (Obara-Saika on A + HRR in the frame, the round 5
+    # prototype), 'path' (the stored round 4 VRR plan in the frame); frames 'orig' (no rotation),
+    # 'z' (AB in the xz plane), 'zy' (AB along z).
+    codegen.generate_pure("F", "D", same_center=False, dname=d + "/sep", verbose=True, method="sep")
+    codegen.generate_pure("F", "D", same_center=False, dname=d + "/hgp_zy", verbose=True, method="hgp", frame="zy")
+    codegen.generate_pure("F", "D", same_center=False, dname=d + "/orig", verbose=True, frame="orig")
+
+def pure_same(d):
+    # Same center: round 3's 'shg' accumulators per primitive, and per grid point the Gaunt form
+    # (la ma|lb mb) = sum_LM G S_LM(P - G) rho_L.
+    codegen.generate_pure("G", "G", same_center=True, dname=d, verbose=True)
+    codegen.MULTISHELLS["SPD"] = (0, 1, 2)
+    codegen.generate_pure("SPD", "SPD", same_center=True, dname=d, verbose=True)
+
 EXAMPLES = {f.__name__: f for f in (
     vrr_diff_auto, vrr_diff_methods, vrr_diff_store_order, vrr_diff_greedy_min_live, vrr_diff_tiling, vrr_diff_path_search,
     vrr_same_auto, vrr_same_shg_min_nprim, vrr_same_recurrence, vrr_same_explicit_shg,
     hrr_diff_auto, hrr_diff_methods, hrr_diff_store_order_and_tiling, hrr_diff_skipped, hrr_diff_path_search,
     hrr_same_auto, hrr_same_recurrence,
-    multishells)}
+    multishells, pure_diff, pure_diff_options, pure_same)}
 
 if __name__ == "__main__":
     args = sys.argv[1:]

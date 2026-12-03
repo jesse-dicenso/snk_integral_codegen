@@ -439,9 +439,9 @@ def hrr_base_ratio_indices(vLA, vLB, same_center):
 NOINLINE_MACRO = ("#ifndef SNK_NOINLINE\n#if defined(__GNUC__)\n#define SNK_NOINLINE __attribute__((noinline))\n"
                   "#else\n#define SNK_NOINLINE\n#endif\n#endif\n")
 
-def prototypes(func_name, hrr, need_coeff_ratios, same_center):
+def prototypes(func_name, hrr, need_coeff_ratios, same_center, pure=False):
     """(declaration for the header, template definition, float and double instantiations)"""
-    args_T, args_f, args_d, header = get_codestrings(hrr, need_coeff_ratios, same_center)
+    args_T, args_f, args_d, header = get_codestrings(hrr, need_coeff_ratios, same_center, pure)
     return (f"void {func_name}(\n{header}", f"void {func_name}(\n{args_T}",
             f"void {func_name}<float>(\n{args_f}", f"void {func_name}<double>(\n{args_d}")
 
@@ -916,4 +916,310 @@ def generate_hrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
         f.write(f"template {func_proto_d};\n\n")
 
     if verbose:
+        print("Finished!")
+
+#####################################
+#                                   #
+#   Pure (solid harmonic) kernels   #
+#                                   #
+#####################################
+
+#   generate_pure: one kernel PURE_<A>_<B>[_SAMECENTER] per (multi)shell pair with the VRR kernels'
+#   arguments, returning the integrals over real solid harmonics (Racah normalization, m = -l..l, p
+#   shells as x, y, z; see pure.py) instead of Cartesian functions, for any nprim:
+#       nprim == 1 : one fused grid loop straight into the integrals (_one)
+#       nprim >= 2 : per tile of TB grid points (as the HRR kernels' tiles), the coords of the tile
+#                    (G' - P'_0 in the pair frame, frames 'z' / 'zy'), every primitive's accumulated
+#                    values in the tile (_prim), then the finish (_fin): HRR / transverse expansion,
+#                    projection and back-rotation once per grid point
+#   method  ('auto', 'hgp', 'sep', 'path'; different centers): per-primitive structure (pure.py);
+#   frame   ('auto', 'ops', 'orig', 'z', 'zy'): the pair frame. The fused body is the candidate with the
+#           fewest operations, the tiled bodies the one with the smallest worst ratio to the best over
+#           nprim = 2, 4, 10, 30 (as round 4's HRR kernels); 'auto' takes the tiled bodies from frame
+#           'zy' (measured on Zen 5, pure.AUTO_FRAMES), 'ops' lets the operation count choose every
+#           frame. Same center: the Gaunt form of round 3's 'shg', or its Cartesian finish + projection.
+#   tile_bytes is required (the accumulators live in the tile), as for method 'shg'.
+
+PURE_PER_PRIM = ('tpi', 'htpi')
+
+def _pure_inputs(repls, exprs):
+    """input symbol names of a body (free symbols that are not assigned in it)"""
+    assigned = {s for s, _ in repls}
+    names = set()
+    for e in [e for _, e in repls] + list(exprs):
+        names |= {s.name for s in e.free_symbols if s not in assigned}
+    return names
+
+def _pure_decls(names, pure_mod, Nmax, nratios, coords_idx, consts, prim="prim"):
+    """C++ declarations of the input symbols of a body (pointers already offset to the grid tile)"""
+    import re as _re
+    scal = pure_mod.PRIM_SCALARS
+    lines, done = [], set()
+    def need_scalar(n):
+        if n in done:
+            return
+        done.add(n)
+        for d in scal[n][1]:
+            if d in scal:
+                need_scalar(d)
+        lines.append(f"const T {n} = {scal[n][0].replace('[prim]', f'[{prim}]')};")
+    frame_members = set()
+    for n in sorted(names):
+        if n in scal:
+            frame_members |= {d for d in scal[n][1] if d not in scal}
+            for d in scal[n][1]:
+                if d in scal:
+                    frame_members |= {x for x in scal[d][1] if x not in scal}
+    tp = sorted(int(m.group(1)) for n in names for m in [_re.fullmatch(r"tpi_(\d+)", n)] if m)
+    if 'tpi' in names or tp:
+        lines.append(f"const T tpi = T(0.5) / v_p[{prim}];")
+        lines += [f"const T tpi_{c} = T({c}) * tpi;" for c in tp]
+    if 'htpi' in names:
+        lines.append(f"const T htpi = T(0.25) / v_p[{prim}];")
+    for n in sorted(names, key=lambda n: (n.endswith('[g]'), n)):
+        g = n[:-3] if n.endswith('[g]') else None
+        if n in scal:
+            need_scalar(n)
+        elif n == 'tpi' or n == 'htpi' or _re.fullmatch(r"tpi_\d+", n):
+            continue
+        elif _re.fullmatch(r"ratio_\d+", n):
+            lines.append(f"const T {n} = v_ratios[{prim}*{nratios} + {n[6:]}];")
+        elif _re.fullmatch(r"kc\d+", n):
+            lines.append(f"const T {n} = T({pure_mod._f(consts.values[n])});")
+        elif g is not None and g.startswith("scaled_boys_"):
+            lines.append(f"const T* __restrict {g} = &sb[{g[12:]}*ldi];")
+        elif g is not None and g in ("PGx", "PGy", "PGz"):
+            lines.append(f"const T* __restrict {g} = pg{g[2]};")
+        elif g is not None and g in ("fx", "fy", "fz"):
+            lines.append(f"const T* __restrict {g} = &coords[{coords_idx['xyz'.index(g[1])]}*TB];")
+        elif g is not None and g.startswith("base_integral_"):
+            lines.append(f"const T* __restrict {g} = &base[{g[14:]}*TB];")
+        elif g is None:
+            frame_members.add(n)
+            lines.append(f"const T {n} = fr.{n};")
+        else:
+            raise ValueError(f"codegen.generate_pure: unexpected input {n}")
+    return lines, frame_members
+
+def _write_pure_body(f, head, params, decls, repls, exprs, store, store_order, greedy_min_live, nexpr, tb=True):
+    """one grid-loop function: head (template line + name), params, declarations, the statements"""
+    order = resolve_store_order(store_order, repls, exprs, greedy_min_live)
+    hoisted, stmts = schedule(repls, exprs, order)
+    f.write(head + "(\n" + ",\n".join(f"        {p}" for p in params) + ")\n{\n")
+    pnames = [p.split()[-1] for p in params]
+    f.write("    " + " ".join(f"(void){n};" for n in pnames) + "\n")
+    if tb:
+        f.write(f"    const int TB = {tb}<T>::value; (void)TB;\n" if isinstance(tb, str) else "")
+    for line in decls:
+        f.write(f"    {line}\n")
+    for s, e in hoisted:
+        f.write(f"    const T {s} = {ccode_nopow(e)};\n")
+    ops = count_ops(repls, exprs)[0]
+    f.write(f"    // {ops} operations per grid point, statement order '{order}'\n")
+    f.write(f"    const int n = {nexpr};\n")
+    f.write("    #pragma omp simd\n")
+    f.write("    for (int g = 0; g < n; ++g) {\n")
+    for st in stmts:
+        if st[0] == 't':
+            f.write(f"        const T {st[1]} = {ccode_nopow(st[2])};\n")
+        else:
+            f.write(f"        {store(st[1], ccode_nopow(st[2]))}\n")
+    f.write("    } // for g\n}\n\n")
+    return ops
+
+def pure_kernel_exprs(vLA, vLB, same_center, method='auto', frame='auto', path_search='auto', verbose=False):
+    """
+    The bodies of a PURE kernel after dag_cse: dict with 'fused', 'prim', 'fin', 'coords' as (repls,
+    exprs) (coords None for frame 'orig' / same center), the consts tables ('fused_consts',
+    'fin_consts'), the selection ('kernel': pure.PureKernel)
+    """
+    import pure as P
+    k = P.select(vLA, vLB, same_center, method, frame, path_search, verbose)
+    out = {'kernel': k}
+    out['fused'] = dag_cse(k.fused[0].assignments, k.fused[0].outputs)
+    out['fused_consts'] = k.fused[1]
+    out['prim'] = dag_cse(k.prim.assignments, k.prim.outputs)
+    out['fin'] = dag_cse(k.fin[0].assignments, k.fin[0].outputs)
+    out['fin_consts'] = k.fin[1]
+    out['coords'] = None if k.coords is None else (list(k.coords.assignments), list(k.coords.outputs))
+    return out
+
+def generate_pure(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, method='auto', frame='auto',
+                  store_order='auto', tile_bytes=16384, greedy_min_live=32, path_search='auto'):
+    """
+    PURE_<MSA>_<MSB>[_SAMECENTER]: the integrals over real solid harmonics (pure.py), with the VRR
+    kernels' arguments. See the comment above.
+    """
+    import pure as P
+    if not tile_bytes:
+        raise ValueError("codegen: pure kernels need tile_bytes (the accumulators live in the tile).")
+    vLA, vLB = MULTISHELLS[MSA], MULTISHELLS[MSB]
+    nLA, nLB = len(vLA), len(vLB)
+    Nmax = max(vLA) + max(vLB)
+    npure = sum((2*a + 1)*(2*b + 1) for a in vLA for b in vLB)
+    need_coeff_ratios = nLA > 1 or nLB > 1
+    nratios = nLA*nLB - 1
+    if verbose:
+        print(f"Pure integral code generation, {MSA}-{MSB} (multi)shellpair{', same center' if same_center else ''}, "
+              f"{npure} pure integrals.")
+    ex = pure_kernel_exprs(vLA, vLB, same_center, method, frame, path_search, verbose)
+    k = ex['kernel']
+    func_name = f"PURE_{MSA}_{MSB}" + ("_SAMECENTER" if same_center else "")
+    func_proto_h, func_proto_T, func_proto_f, func_proto_d = prototypes(func_name, False, need_coeff_ratios, same_center, True)
+    Path(dname).mkdir(parents=True, exist_ok=True)
+    write_header(dname, func_name, func_proto_h)
+
+    has_frame = not same_center
+    coords = ex['coords']
+    coords_idx = {i: j for j, i in enumerate(P.coords_used(k.tiled_choice[0], k.tiled_choice[1]))} if coords else {}
+    ncoords = len(coords[1]) if coords else 0
+    nacc = len(ex['prim'][1])
+    tile, fr_t = f"{func_name}_tile", f"{func_name}_frame<T>"
+    fr_p = [f"const {fr_t}& fr"] if has_frame else []
+    in_p = ["const T* sb", "const T* pgx", "const T* pgy", "const T* pgz", "int ldi", "const T* v_p"]
+    if not same_center:
+        in_p += ["const T* v_PAx", "const T* v_PAy", "const T* v_PAz"]
+    if need_coeff_ratios:
+        in_p += ["const T* v_ratios"]
+    ls = sorted(set(vLA) | set(vLB))
+    members = set()
+    bodies = {}
+    # declarations first (they define the frame struct members)
+    for name, (repls, exprs), consts, prim in (('prim', ex['prim'], None, "prim"), ('fin', ex['fin'], ex['fin_consts'], "0"),
+                                               ('fused', ex['fused'], ex['fused_consts'], "0")):
+        decls, mem = _pure_decls(_pure_inputs(repls, exprs), P, Nmax, nratios, coords_idx, consts, prim)
+        bodies[name] = decls
+        members |= mem
+    if coords:
+        decls, mem = _pure_decls(_pure_inputs(*coords), P, Nmax, nratios, coords_idx, None, "0")
+        bodies['coords'] = decls
+        members |= mem
+
+    with open(f"{dname}/{func_name}.C", 'w') as f:
+        f.write(f'#include "{func_name}.h"\n\n')
+        f.write("#ifndef SNK_SQRT   // per-call setup only; no headers, so that the file can be included in a namespace\n"
+                "#if defined(__GNUC__) || defined(__clang__)\n#define SNK_SQRT(x) __builtin_sqrt(x)\n#else\n"
+                "#include <cmath>\n#define SNK_SQRT(x) std::sqrt(x)\n#endif\n#endif\n\n")
+        f.write("// integrals over real solid harmonics (Racah normalization, m = -l..l, p shells x, y, z), see pure.py\n")
+        if has_frame:
+            f.write(f"// one primitive: frame '{k.fused_choice[0]}', method '{k.fused_choice[1]}'; "
+                    f"tiled: frame '{k.tiled_choice[0]}', method '{k.tiled_choice[1]}'\n")
+        f.write("\n")
+        write_tile_struct(f, tile, nacc + ncoords, tile_bytes)
+        f.write(NOINLINE_MACRO + "\n")
+        if has_frame:
+            f.write(f"template <typename T> struct {func_name}_frame {{   // per-call scalars of the pair frame and the back-rotation\n")
+            for m in sorted(members):
+                f.write(f"    T {m};\n")
+            if not members:
+                f.write("    T unused;\n")
+            f.write("};\n\n")
+            f.write("template <typename T>\n")
+            f.write(f"static inline void {func_name}_setup({fr_t}& fr, T ABx, T ABy, T ABz)\n{{\n")
+            for line in P.setup_lines(members, ls):
+                f.write(f"    {line}\n")
+            if not members:
+                f.write("    fr.unused = T(0);\n")
+            f.write("}\n\n")
+        # coords of a tile
+        if coords:
+            f.write("// G' - P' of primitive 0 in the pair frame (the components perpendicular to AB are the same for\n")
+            f.write("// every primitive; the parallel one is shifted per primitive)\n")
+            _write_pure_body(f, f"template <typename T>\nstatic inline void {func_name}_coords",
+                             ["T* coords"] + fr_p + ["const T* pgx", "const T* pgy", "const T* pgz"], bodies['coords'],
+                             coords[0], coords[1], lambda i, e: f"coords[{i}*TB + g] = {e};", 'end', greedy_min_live, "TB", tile)
+        # per primitive
+        repls, exprs = ex['prim']
+        decls = [f"T* __restrict acc_{i} = &out[{i}*TB];" for i in range(nacc)] + bodies['prim']
+        _write_pure_body(f, f"template <typename T, bool ACCUMULATE>\nstatic inline void {func_name}_prim",
+                         ["T* out", "const T* coords"] + fr_p + in_p + ["int prim"], decls, repls, exprs,
+                         lambda i, e: f"{{ const T r = {e}; if (ACCUMULATE) acc_{i}[g] += r; else acc_{i}[g] = r; }}",
+                         store_order, greedy_min_live, "TB", tile)
+        # finish
+        repls, exprs = ex['fin']
+        decls = bodies['fin'] + [f"T* __restrict integral_{i} = &integrals[{i}*gb_size + g0];" for i in range(npure)]
+        _write_pure_body(f, f"template <typename T, int NB>\nstatic inline void {func_name}_fin",
+                         ["T* integrals", "const T* base", "const T* coords"] + fr_p + ["const T* pgx", "const T* pgy", "const T* pgz",
+                          "int g0", "int nb", "int gb_size"], decls, repls, exprs,
+                         lambda i, e: f"integral_{i}[g] = {e};", store_order, greedy_min_live, "NB > 0 ? NB : nb", tile)
+        # one primitive
+        repls, exprs = ex['fused']
+        decls = bodies['fused'] + [f"T* __restrict integral_{i} = &integrals[{i}*gb_size + g0];" for i in range(npure)]
+        _write_pure_body(f, f"template <typename T, int NB>\nstatic inline void {func_name}_one",
+                         ["T* integrals"] + fr_p + in_p + ["int g0", "int nb", "int gb_size"], decls, repls, exprs,
+                         lambda i, e: f"integral_{i}[g] = {e};", store_order, greedy_min_live, "NB > 0 ? NB : nb", tile)
+        # tiled driver
+        pa = ["v_p"] + (["v_PAx", "v_PAy", "v_PAz"] if not same_center else []) + (["v_ratios"] if need_coeff_ratios else [])
+        fr_a = ["fr"] if has_frame else []
+        f.write("template <typename T>\n")
+        f.write(f"SNK_NOINLINE static void {func_name}_tiled(T* integrals, " + ", ".join(fr_p + [p for p in
+                prim_kernel_args(same_center, need_coeff_ratios)[0] if not p.startswith("T AB")]) + ", int nprim, int gb_size)\n{\n")
+        f.write(f"    const int TB = {tile}<T>::value;\n")
+        f.write(f"    alignas(64) T tile[{nacc + ncoords}*TB];\n")
+        f.write(f"    T* coords = tile + {nacc}*TB; (void)coords;\n")
+        f.write("    if (gb_size >= TB) {\n")
+        f.write("        for (int t0 = 0; t0 < gb_size; t0 += TB) {\n")
+        f.write("            const int g0 = t0 + TB <= gb_size ? t0 : gb_size - TB;   // the last tile overlaps\n")
+        if coords:
+            f.write(f"            {func_name}_coords<T>(coords, " + ", ".join(fr_a + ["v_PGx + g0", "v_PGy + g0", "v_PGz + g0"]) + ");\n")
+        args = lambda p: ", ".join(["tile", "coords"] + fr_a + [f"&v_scaled_boys[{p}*{Nmax + 1}*gb_size + g0]",
+                                   f"&v_PGx[{p}*gb_size + g0]", f"&v_PGy[{p}*gb_size + g0]", f"&v_PGz[{p}*gb_size + g0]", "gb_size"] + pa + [p])
+        f.write(f"            {func_name}_prim<T, false>({args('0')});\n")
+        f.write("            for (int prim = 1; prim < nprim; ++prim)\n")
+        f.write(f"                {func_name}_prim<T, true>({args('prim')});\n")
+        f.write(f"            {func_name}_fin<T, TB>(integrals, tile, " + ", ".join(["coords"] + fr_a + ["v_PGx + g0", "v_PGy + g0", "v_PGz + g0"]) +
+                ", g0, TB, gb_size);\n")
+        f.write("        }\n")
+        f.write("    } else {\n")
+        f.write("        // small batch: each primitive's grid inputs (boys 0..Nmax, PGx, PGy, PGz) padded to one tile\n")
+        f.write(f"        alignas(64) T pin[{Nmax + 4}*TB];\n")
+        f.write("        for (int prim = 0; prim < nprim; ++prim) {\n")
+        f.write("            for (int g = 0; g < TB; ++g) {\n")
+        f.write("                const bool in = g < gb_size;\n")
+        f.write(f"                for (int k = 0; k <= {Nmax}; ++k) pin[k*TB + g] = in ? v_scaled_boys[(prim*{Nmax + 1} + k)*gb_size + g] : T(0);\n")
+        f.write(f"                pin[{Nmax + 1}*TB + g] = in ? v_PGx[prim*gb_size + g] : T(0);\n")
+        f.write(f"                pin[{Nmax + 2}*TB + g] = in ? v_PGy[prim*gb_size + g] : T(0);\n")
+        f.write(f"                pin[{Nmax + 3}*TB + g] = in ? v_PGz[prim*gb_size + g] : T(0);\n")
+        f.write("            }\n")
+        if coords:
+            f.write(f"            if (prim == 0) {func_name}_coords<T>(coords, " + ", ".join(fr_a + [f"pin + {Nmax + 1}*TB", f"pin + {Nmax + 2}*TB",
+                    f"pin + {Nmax + 3}*TB"]) + ");\n")
+        pargs = ", ".join(["tile", "coords"] + fr_a + ["pin", f"pin + {Nmax + 1}*TB", f"pin + {Nmax + 2}*TB", f"pin + {Nmax + 3}*TB", "TB"] + pa + ["prim"])
+        f.write(f"            if (prim == 0) {func_name}_prim<T, false>({pargs});\n")
+        f.write(f"            else           {func_name}_prim<T, true>({pargs});\n")
+        f.write("        }\n")
+        f.write(f"        {func_name}_fin<T, 0>(integrals, tile, " + ", ".join(["coords"] + fr_a + ["v_PGx", "v_PGy", "v_PGz"]) +
+                ", 0, gb_size, gb_size);\n")
+        f.write("    }\n")
+        f.write(f"}} // {func_name}_tiled\n\n")
+        # public function
+        f.write("template <typename T>\n")
+        f.write(f"{func_proto_T} \n{{\n")
+        f.write("    if (nprim < 1) return;\n")
+        if has_frame:
+            f.write(f"    {fr_t} fr;\n")
+            f.write(f"    {func_name}_setup<T>(fr, ABx, ABy, ABz);\n")
+        f.write("    if (nprim == 1) {   // one primitive: straight into the integrals\n")
+        f.write(f"        const int TB = {tile}<T>::value;\n")
+        oargs = lambda g0: ", ".join(["integrals"] + fr_a + [f"v_scaled_boys + {g0}", f"v_PGx + {g0}", f"v_PGy + {g0}", f"v_PGz + {g0}",
+                                     "gb_size"] + pa)
+        f.write("        if (gb_size >= TB) {\n")
+        f.write("            for (int t0 = 0; t0 < gb_size; t0 += TB) {\n")
+        f.write("                const int g0 = t0 + TB <= gb_size ? t0 : gb_size - TB;\n")
+        f.write(f"                {func_name}_one<T, TB>({oargs('g0')}, g0, TB, gb_size);\n")
+        f.write("            }\n")
+        f.write("        } else {\n")
+        f.write(f"            {func_name}_one<T, 0>({oargs('0')}, 0, gb_size, gb_size);\n")
+        f.write("        }\n")
+        f.write("        return;\n")
+        f.write("    }\n")
+        targs = ", ".join(["integrals"] + fr_a + [p.split()[-1] for p in prim_kernel_args(same_center, need_coeff_ratios)[0]
+                                                  if not p.startswith("T AB")] + ["nprim", "gb_size"])
+        f.write(f"    {func_name}_tiled<T>({targs});\n")
+        f.write(f"}} // {func_name}\n\n")
+        f.write(f"template {func_proto_f};\n\n")
+        f.write(f"template {func_proto_d};\n\n")
+    if verbose:
+        c = k.counts if hasattr(k, 'counts') else None
+        print(f"  {func_name}: written" + (f" ({c})" if c else ""))
         print("Finished!")

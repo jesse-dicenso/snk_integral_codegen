@@ -1,0 +1,5 @@
+P_P setup: 8.4 ns per call (24 per-call scalars)  1.40067e+06
+D_P setup: 13.4 ns per call (40 per-call scalars)  1.40067e+06
+F_D setup: 33.2 ns per call (91 per-call scalars)  1.73705e+06
+G_G setup: 29.3 ns per call (78 per-call scalars)  1.73705e+06
+K_S setup: 66.5 ns per call (172 per-call scalars)  1.73705e+06

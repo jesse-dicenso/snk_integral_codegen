@@ -1,0 +1,132 @@
+PURE D|P               gb 128 nprim  1  cycles/pt      7.9  IPC  3.21  L1D miss/pt    0.89  L1D acc/pt      8.3
+PURE D|P               gb 128 nprim  2  cycles/pt     15.5  IPC  2.67  L1D miss/pt    1.78  L1D acc/pt     19.2
+PURE D|P               gb 128 nprim 10  cycles/pt     81.1  IPC  1.16  L1D miss/pt    8.90  L1D acc/pt     46.2
+PURE D|P               gb 120 nprim  1  cycles/pt      8.3  IPC  3.24  L1D miss/pt    0.94  L1D acc/pt      8.7
+PURE D|P               gb 120 nprim  2  cycles/pt     16.4  IPC  2.69  L1D miss/pt    2.15  L1D acc/pt     20.5
+PURE D|P               gb 120 nprim 10  cycles/pt     78.0  IPC  1.28  L1D miss/pt    9.51  L1D acc/pt     49.4
+VRR D|P                gb 128 nprim  1  cycles/pt      6.2  IPC  3.13  L1D miss/pt    0.90  L1D acc/pt      6.2
+VRR D|P                gb 128 nprim  2  cycles/pt     12.6  IPC  3.31  L1D miss/pt    1.98  L1D acc/pt     15.0
+VRR D|P                gb 128 nprim 10  cycles/pt    104.4  IPC  1.96  L1D miss/pt   13.45  L1D acc/pt     71.6
+VRR D|P                gb 120 nprim  1  cycles/pt      6.0  IPC  3.22  L1D miss/pt    0.94  L1D acc/pt      6.2
+VRR D|P                gb 120 nprim  2  cycles/pt     12.9  IPC  3.26  L1D miss/pt    1.99  L1D acc/pt     15.2
+VRR D|P                gb 120 nprim 10  cycles/pt    110.8  IPC  1.97  L1D miss/pt   14.29  L1D acc/pt     76.6
+HRR D|P                gb 128 nprim  1  cycles/pt      8.4  IPC  2.93  L1D miss/pt    1.06  L1D acc/pt      9.3
+HRR D|P                gb 128 nprim  2  cycles/pt     13.7  IPC  2.98  L1D miss/pt    2.55  L1D acc/pt     15.4
+HRR D|P                gb 128 nprim 10  cycles/pt     98.2  IPC  1.72  L1D miss/pt   14.07  L1D acc/pt     60.5
+HRR D|P                gb 120 nprim  1  cycles/pt      8.8  IPC  2.98  L1D miss/pt    1.14  L1D acc/pt      9.9
+HRR D|P                gb 120 nprim  2  cycles/pt     14.5  IPC  3.00  L1D miss/pt    3.05  L1D acc/pt     16.4
+HRR D|P                gb 120 nprim 10  cycles/pt     99.2  IPC  1.81  L1D miss/pt   15.24  L1D acc/pt     64.5
+PURE F|D               gb 128 nprim  1  cycles/pt     51.9  IPC  2.31  L1D miss/pt    3.96  L1D acc/pt     67.5
+PURE F|D               gb 128 nprim  2  cycles/pt     62.5  IPC  2.42  L1D miss/pt   11.95  L1D acc/pt     84.6
+PURE F|D               gb 128 nprim 10  cycles/pt    178.1  IPC  1.60  L1D miss/pt   22.27  L1D acc/pt    153.9
+PURE F|D               gb 120 nprim  1  cycles/pt     55.0  IPC  2.32  L1D miss/pt    4.27  L1D acc/pt     72.5
+PURE F|D               gb 120 nprim  2  cycles/pt     64.4  IPC  2.50  L1D miss/pt   10.96  L1D acc/pt     90.6
+PURE F|D               gb 120 nprim 10  cycles/pt    181.8  IPC  1.67  L1D miss/pt   22.27  L1D acc/pt    164.7
+VRR F|D                gb 128 nprim  1  cycles/pt     32.7  IPC  2.69  L1D miss/pt   10.67  L1D acc/pt     39.9
+VRR F|D                gb 128 nprim  2  cycles/pt     75.2  IPC  2.45  L1D miss/pt   19.94  L1D acc/pt     94.2
+VRR F|D                gb 128 nprim 10  cycles/pt    383.9  IPC  2.34  L1D miss/pt   30.05  L1D acc/pt    362.0
+VRR F|D                gb 120 nprim  1  cycles/pt     33.0  IPC  2.66  L1D miss/pt    9.23  L1D acc/pt     41.9
+VRR F|D                gb 120 nprim  2  cycles/pt     69.6  IPC  2.65  L1D miss/pt   17.49  L1D acc/pt     89.9
+VRR F|D                gb 120 nprim 10  cycles/pt    375.8  IPC  2.55  L1D miss/pt   27.30  L1D acc/pt    387.7
+HRR F|D                gb 128 nprim  1  cycles/pt     48.4  IPC  2.04  L1D miss/pt   15.73  L1D acc/pt     43.6
+HRR F|D                gb 128 nprim  2  cycles/pt     67.8  IPC  2.28  L1D miss/pt   16.55  L1D acc/pt     68.4
+HRR F|D                gb 128 nprim 10  cycles/pt    279.3  IPC  2.14  L1D miss/pt   31.50  L1D acc/pt    264.2
+HRR F|D                gb 120 nprim  1  cycles/pt     36.9  IPC  2.86  L1D miss/pt    9.93  L1D acc/pt     47.1
+HRR F|D                gb 120 nprim  2  cycles/pt     58.3  IPC  2.83  L1D miss/pt   11.88  L1D acc/pt     74.3
+HRR F|D                gb 120 nprim 10  cycles/pt    285.0  IPC  2.23  L1D miss/pt   29.10  L1D acc/pt    284.1
+PURE G|G               gb 128 nprim  1  cycles/pt    341.8  IPC  1.64  L1D miss/pt   17.43  L1D acc/pt    313.1
+PURE G|G               gb 128 nprim  2  cycles/pt    323.4  IPC  1.92  L1D miss/pt   26.21  L1D acc/pt    336.5
+PURE G|G               gb 128 nprim 10  cycles/pt    715.7  IPC  1.50  L1D miss/pt   44.12  L1D acc/pt    594.1
+PURE G|G               gb 120 nprim  1  cycles/pt    356.3  IPC  1.68  L1D miss/pt   13.01  L1D acc/pt    333.4
+PURE G|G               gb 120 nprim  2  cycles/pt    324.6  IPC  2.04  L1D miss/pt   16.55  L1D acc/pt    360.0
+PURE G|G               gb 120 nprim 10  cycles/pt    791.4  IPC  1.45  L1D miss/pt   40.16  L1D acc/pt    636.0
+VRR G|G                gb 128 nprim  1  cycles/pt    230.1  IPC  2.22  L1D miss/pt   37.21  L1D acc/pt    245.7
+VRR G|G                gb 128 nprim  2  cycles/pt    478.9  IPC  2.15  L1D miss/pt   76.71  L1D acc/pt    521.7
+VRR G|G                gb 128 nprim 10  cycles/pt   2156.6  IPC  2.37  L1D miss/pt  124.80  L1D acc/pt   2339.2
+VRR G|G                gb 120 nprim  1  cycles/pt    226.0  IPC  2.26  L1D miss/pt   30.03  L1D acc/pt    247.4
+VRR G|G                gb 120 nprim  2  cycles/pt    464.1  IPC  2.22  L1D miss/pt   59.94  L1D acc/pt    518.1
+VRR G|G                gb 120 nprim 10  cycles/pt   2018.1  IPC  2.54  L1D miss/pt   61.60  L1D acc/pt   2340.6
+HRR G|G                gb 128 nprim  1  cycles/pt    222.7  IPC  2.27  L1D miss/pt   36.94  L1D acc/pt    261.8
+HRR G|G                gb 128 nprim  2  cycles/pt    329.4  IPC  2.24  L1D miss/pt   36.43  L1D acc/pt    360.2
+HRR G|G                gb 128 nprim 10  cycles/pt    902.5  IPC  2.89  L1D miss/pt   61.44  L1D acc/pt   1199.3
+HRR G|G                gb 120 nprim  1  cycles/pt    213.5  IPC  2.37  L1D miss/pt   29.13  L1D acc/pt    262.7
+HRR G|G                gb 120 nprim  2  cycles/pt    327.3  IPC  2.26  L1D miss/pt   30.86  L1D acc/pt    360.2
+HRR G|G                gb 120 nprim 10  cycles/pt    913.0  IPC  2.86  L1D miss/pt   52.10  L1D acc/pt   1195.5
+PURE K|S               gb 128 nprim  1  cycles/pt     68.1  IPC  2.34  L1D miss/pt    4.18  L1D acc/pt    102.9
+PURE K|S               gb 128 nprim  2  cycles/pt     76.6  IPC  2.39  L1D miss/pt   11.46  L1D acc/pt     92.4
+PURE K|S               gb 128 nprim 10  cycles/pt    273.2  IPC  1.65  L1D miss/pt   27.64  L1D acc/pt    193.8
+PURE K|S               gb 120 nprim  1  cycles/pt     72.1  IPC  2.36  L1D miss/pt    4.60  L1D acc/pt    109.8
+PURE K|S               gb 120 nprim  2  cycles/pt     81.8  IPC  2.39  L1D miss/pt   11.68  L1D acc/pt     98.7
+PURE K|S               gb 120 nprim 10  cycles/pt    265.0  IPC  1.81  L1D miss/pt   27.95  L1D acc/pt    206.6
+VRR K|S                gb 128 nprim  1  cycles/pt     56.9  IPC  2.59  L1D miss/pt    7.56  L1D acc/pt     44.7
+VRR K|S                gb 128 nprim  2  cycles/pt    122.5  IPC  2.43  L1D miss/pt   16.20  L1D acc/pt     90.7
+VRR K|S                gb 128 nprim 10  cycles/pt    691.1  IPC  2.13  L1D miss/pt   32.77  L1D acc/pt    403.9
+VRR K|S                gb 120 nprim  1  cycles/pt     56.6  IPC  2.60  L1D miss/pt    7.42  L1D acc/pt     44.8
+VRR K|S                gb 120 nprim  2  cycles/pt    119.8  IPC  2.49  L1D miss/pt   14.95  L1D acc/pt     90.2
+VRR K|S                gb 120 nprim 10  cycles/pt    691.3  IPC  2.28  L1D miss/pt   30.46  L1D acc/pt    431.8
+PURE D|P same          gb 128 nprim  1  cycles/pt      3.6  IPC  3.60  L1D miss/pt    0.77  L1D acc/pt      4.4
+PURE D|P same          gb 128 nprim  2  cycles/pt      5.7  IPC  2.50  L1D miss/pt    1.59  L1D acc/pt      6.1
+PURE D|P same          gb 128 nprim 10  cycles/pt     25.8  IPC  0.79  L1D miss/pt    6.37  L1D acc/pt     15.9
+PURE D|P same          gb 120 nprim  1  cycles/pt      4.0  IPC  3.45  L1D miss/pt    0.81  L1D acc/pt      4.9
+PURE D|P same          gb 120 nprim  2  cycles/pt      6.3  IPC  2.40  L1D miss/pt    1.60  L1D acc/pt      7.0
+PURE D|P same          gb 120 nprim 10  cycles/pt     26.4  IPC  0.82  L1D miss/pt    5.72  L1D acc/pt     11.9
+VRR D|P same           gb 128 nprim  1  cycles/pt      3.0  IPC  3.29  L1D miss/pt    0.79  L1D acc/pt      4.3
+VRR D|P same           gb 128 nprim  2  cycles/pt      5.7  IPC  2.22  L1D miss/pt    1.61  L1D acc/pt      6.2
+VRR D|P same           gb 128 nprim 10  cycles/pt     27.0  IPC  0.69  L1D miss/pt    6.22  L1D acc/pt     11.3
+VRR D|P same           gb 120 nprim  1  cycles/pt      3.0  IPC  3.25  L1D miss/pt    0.80  L1D acc/pt      4.4
+VRR D|P same           gb 120 nprim  2  cycles/pt      5.8  IPC  2.32  L1D miss/pt    1.60  L1D acc/pt      6.6
+VRR D|P same           gb 120 nprim 10  cycles/pt     28.8  IPC  0.69  L1D miss/pt    6.25  L1D acc/pt     16.2
+HRR D|P same           gb 128 nprim  1  cycles/pt      4.4  IPC  2.51  L1D miss/pt    0.85  L1D acc/pt      5.0
+HRR D|P same           gb 128 nprim  2  cycles/pt      6.0  IPC  2.08  L1D miss/pt    1.58  L1D acc/pt      6.4
+HRR D|P same           gb 128 nprim 10  cycles/pt     22.3  IPC  0.83  L1D miss/pt    6.10  L1D acc/pt     11.0
+HRR D|P same           gb 120 nprim  1  cycles/pt      4.3  IPC  2.75  L1D miss/pt    0.94  L1D acc/pt      5.2
+HRR D|P same           gb 120 nprim  2  cycles/pt      5.8  IPC  2.29  L1D miss/pt    1.56  L1D acc/pt      6.4
+HRR D|P same           gb 120 nprim 10  cycles/pt     23.2  IPC  0.85  L1D miss/pt    6.05  L1D acc/pt     11.7
+PURE F|D same          gb 128 nprim  1  cycles/pt     21.0  IPC  2.19  L1D miss/pt    2.85  L1D acc/pt     33.4
+PURE F|D same          gb 128 nprim  2  cycles/pt     26.1  IPC  1.86  L1D miss/pt    5.54  L1D acc/pt     35.9
+PURE F|D same          gb 128 nprim 10  cycles/pt     66.3  IPC  0.95  L1D miss/pt   14.42  L1D acc/pt     43.6
+PURE F|D same          gb 120 nprim  1  cycles/pt     23.3  IPC  2.10  L1D miss/pt    2.70  L1D acc/pt     36.4
+PURE F|D same          gb 120 nprim  2  cycles/pt     29.6  IPC  1.75  L1D miss/pt    5.81  L1D acc/pt     40.2
+PURE F|D same          gb 120 nprim 10  cycles/pt     70.4  IPC  0.95  L1D miss/pt   14.39  L1D acc/pt     48.5
+VRR F|D same           gb 128 nprim  1  cycles/pt     31.4  IPC  0.98  L1D miss/pt   13.83  L1D acc/pt     19.0
+VRR F|D same           gb 128 nprim  2  cycles/pt     36.9  IPC  1.04  L1D miss/pt   16.14  L1D acc/pt     22.3
+VRR F|D same           gb 128 nprim 10  cycles/pt     80.6  IPC  0.66  L1D miss/pt   23.43  L1D acc/pt     38.1
+VRR F|D same           gb 120 nprim  1  cycles/pt     17.6  IPC  1.76  L1D miss/pt    8.38  L1D acc/pt     19.6
+VRR F|D same           gb 120 nprim  2  cycles/pt     21.0  IPC  1.96  L1D miss/pt    9.09  L1D acc/pt     24.0
+VRR F|D same           gb 120 nprim 10  cycles/pt     69.5  IPC  0.81  L1D miss/pt   16.27  L1D acc/pt     40.3
+HRR F|D same           gb 128 nprim  1  cycles/pt     33.7  IPC  1.06  L1D miss/pt   14.69  L1D acc/pt     19.9
+HRR F|D same           gb 128 nprim  2  cycles/pt     35.9  IPC  1.06  L1D miss/pt   15.81  L1D acc/pt     22.0
+HRR F|D same           gb 128 nprim 10  cycles/pt     73.7  IPC  0.71  L1D miss/pt   22.83  L1D acc/pt     37.9
+HRR F|D same           gb 120 nprim  1  cycles/pt     18.1  IPC  2.10  L1D miss/pt    8.31  L1D acc/pt     21.6
+HRR F|D same           gb 120 nprim  2  cycles/pt     20.6  IPC  1.98  L1D miss/pt    9.29  L1D acc/pt     23.7
+HRR F|D same           gb 120 nprim 10  cycles/pt     61.3  IPC  0.91  L1D miss/pt   16.56  L1D acc/pt     37.9
+PURE G|G same          gb 128 nprim  1  cycles/pt     95.5  IPC  1.24  L1D miss/pt   29.52  L1D acc/pt     76.4
+PURE G|G same          gb 128 nprim  2  cycles/pt     96.2  IPC  1.27  L1D miss/pt   28.42  L1D acc/pt     80.4
+PURE G|G same          gb 128 nprim 10  cycles/pt    181.2  IPC  0.87  L1D miss/pt   40.68  L1D acc/pt    110.5
+PURE G|G same          gb 120 nprim  1  cycles/pt     58.6  IPC  2.16  L1D miss/pt   13.46  L1D acc/pt     81.5
+PURE G|G same          gb 120 nprim  2  cycles/pt     71.1  IPC  1.83  L1D miss/pt   15.25  L1D acc/pt     85.7
+PURE G|G same          gb 120 nprim 10  cycles/pt    154.8  IPC  1.09  L1D miss/pt   29.56  L1D acc/pt    106.7
+VRR G|G same           gb 128 nprim  1  cycles/pt    271.7  IPC  0.57  L1D miss/pt  111.06  L1D acc/pt     94.8
+VRR G|G same           gb 128 nprim  2  cycles/pt    256.0  IPC  0.53  L1D miss/pt  106.25  L1D acc/pt     94.1
+VRR G|G same           gb 128 nprim 10  cycles/pt    305.4  IPC  0.59  L1D miss/pt  107.49  L1D acc/pt    115.8
+VRR G|G same           gb 120 nprim  1  cycles/pt     83.9  IPC  1.86  L1D miss/pt   29.31  L1D acc/pt    100.4
+VRR G|G same           gb 120 nprim  2  cycles/pt     79.3  IPC  1.83  L1D miss/pt   32.12  L1D acc/pt    110.7
+VRR G|G same           gb 120 nprim 10  cycles/pt    164.8  IPC  1.17  L1D miss/pt   45.80  L1D acc/pt    134.1
+HRR G|G same           gb 128 nprim  1  cycles/pt    228.3  IPC  0.57  L1D miss/pt   97.24  L1D acc/pt     91.2
+HRR G|G same           gb 128 nprim  2  cycles/pt    232.1  IPC  0.59  L1D miss/pt   97.30  L1D acc/pt     94.5
+HRR G|G same           gb 128 nprim 10  cycles/pt    303.1  IPC  0.59  L1D miss/pt  108.24  L1D acc/pt    115.8
+HRR G|G same           gb 120 nprim  1  cycles/pt     74.0  IPC  1.88  L1D miss/pt   30.81  L1D acc/pt    108.5
+HRR G|G same           gb 120 nprim  2  cycles/pt     81.0  IPC  1.79  L1D miss/pt   32.38  L1D acc/pt    110.7
+HRR G|G same           gb 120 nprim 10  cycles/pt    157.5  IPC  1.22  L1D miss/pt   45.93  L1D acc/pt    132.7
+PURE K|S same          gb 128 nprim  1  cycles/pt     13.3  IPC  2.43  L1D miss/pt    0.53  L1D acc/pt     11.3
+PURE K|S same          gb 128 nprim  2  cycles/pt     22.3  IPC  1.96  L1D miss/pt    3.74  L1D acc/pt     17.4
+PURE K|S same          gb 128 nprim 10  cycles/pt     92.2  IPC  0.86  L1D miss/pt   16.81  L1D acc/pt     37.5
+PURE K|S same          gb 120 nprim  1  cycles/pt     14.2  IPC  2.44  L1D miss/pt    0.54  L1D acc/pt     12.0
+PURE K|S same          gb 120 nprim  2  cycles/pt     23.4  IPC  1.99  L1D miss/pt    3.75  L1D acc/pt     18.5
+PURE K|S same          gb 120 nprim 10  cycles/pt     93.9  IPC  0.90  L1D miss/pt   18.53  L1D acc/pt     40.5
+VRR K|S same           gb 128 nprim  1  cycles/pt     29.7  IPC  3.01  L1D miss/pt    6.56  L1D acc/pt     31.9
+VRR K|S same           gb 128 nprim  2  cycles/pt     45.7  IPC  1.86  L1D miss/pt   11.30  L1D acc/pt     56.2
+VRR K|S same           gb 128 nprim 10  cycles/pt    109.8  IPC  1.17  L1D miss/pt   23.55  L1D acc/pt     75.1
+VRR K|S same           gb 120 nprim  1  cycles/pt     30.2  IPC  2.97  L1D miss/pt    6.65  L1D acc/pt     32.4
+VRR K|S same           gb 120 nprim  2  cycles/pt     48.7  IPC  1.86  L1D miss/pt   10.98  L1D acc/pt     59.9
+VRR K|S same           gb 120 nprim 10  cycles/pt    114.7  IPC  1.20  L1D miss/pt   24.92  L1D acc/pt     80.7
