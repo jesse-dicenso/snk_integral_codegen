@@ -19,7 +19,9 @@
   which are checked exactly and in `regress.py` but not timed (the host uses LA >= LB).
 * **Batch size:** a scan of grid batch sizes (section 6.7) made 192 points the new default of
   `bench/sweep.py` (rounds 1–4: 128). The main results are timed with 192-point batches; the
-  128-point timings of this round are kept (section 6.3, section 8).
+  128-point timings of this round are kept (section 6.3, section 8). All rounds' Cartesian kernels
+  were timed again with both batch sizes (section 6.10), and the original kernels compared with the
+  round 5 kernels at both (section 6.11).
 * **Decisions of the user:** one kernel `PURE_<A>_<B>[_SAMECENTER]` per pair, with the VRR kernels'
   arguments, serving every nprim and coexisting with the Cartesian kernels (so the host can choose per
   pair and nprim); outputs are Racah-normalized real solid harmonics with m = -l..l, except p shells,
@@ -28,7 +30,9 @@
 Contents: [1. Summary](#1-summary) · [2. Review of the prototype](#2-review-of-the-prototype) ·
 [3. The scheme as implemented](#3-the-scheme-as-implemented) · [4. Implementation and verification](#4-implementation-and-verification) ·
 [5. Operation counts](#5-operation-counts) · [6. Benchmarks](#6-benchmarks)
-([6.6 Why the gains are modest](#66-why-the-pure-kernels-gain-little-or-lose), [6.7 Batch size](#67-grid-batch-size)) ·
+([6.6 Why the gains are modest](#66-why-the-pure-kernels-gain-little-or-lose), [6.7 Batch size](#67-grid-batch-size),
+[6.10 All rounds at 192 points](#610-all-rounds-with-192-point-batches),
+[6.11 Original vs round 5, 128 and 192 points](#611-the-original-kernels-and-round-5-at-128-and-192-points)) ·
 [7. Discussion and next steps](#7-discussion-and-next-steps) · [8. Results for every pair](#8-results-for-every-pair) ·
 [Appendix A](#appendix-a-prompts-and-console-output)
 
@@ -108,7 +112,10 @@ Contents: [1. Summary](#1-summary) · [2. Review of the prototype](#2-review-of-
   L1 sets (powers of two: 128 → 4 sets in double, 256 → 2), and use a multiple of 64 points (whole
   vectors in both precisions, whole tiles). 192 = 3 x 64 satisfies both. Over all kernels it is the
   best size or within 1.2% of it in both precisions with both compilers: 0.86x (double) and 0.98x
-  (float) the time of 128 with GCC, 0.87x and 0.99x with clang.
+  (float) the time of 128 with GCC, 0.87x and 0.99x with clang. It is not the best size for every
+  kernel: small same-center kernels whose call fits in the 48 KB L1 at 128 points but not at 192 are
+  1.15–1.8x slower with 192 (their outputs no longer stay in L1 between calls). 64-point batches, or
+  128-point batches with a padded stride of 192, would serve both kinds (section 6.7).
 * **Choosing per case:** with the faster of the PURE and the Cartesian kernel per (pair, nprim), as
   the host already chooses between VRR and HRR kernels (speedup over round 4, 192-point batches):
 
@@ -123,18 +130,26 @@ Contents: [1. Summary](#1-summary) · [2. Review of the prototype](#2-review-of-
 | same center | clang 22.1 | double | 1.51 | 1.26 | 1.09 |
 | same center | clang 22.1 | float | 1.36 | 1.22 | 1.10 |
 
-* **Progress since the original generator** (192-point batches; geometric means over the 24 pairs):
+* **All rounds with 192-point batches** (section 6.10; 80 Cartesian kernels, LA >= LB): the round 4
+  (= round 5 Cartesian) kernels are 1.75 / 2.10 / 3.08x faster than the original ones (GCC, double,
+  nprim = 1 / 2 / 10; clang 1.79 / 2.20 / 3.34x), about as with 128-point batches (1.65 / 1.99 /
+  3.12x). The tiles of round 2 still pay (without them 1.10 / 1.34 / 2.13x the time).
+* **The original kernels vs round 5** (section 6.11; per pair: the faster original kernel against the
+  fastest round 5 kernel, PURE, VRR or HRR; geometric means over the 24 pairs): with the original
+  kernels at 128 points (the starting point of the work) and at 192 points (the kernels alone), both
+  against round 5 at 192 points. The original kernels themselves are 1.11–1.22x faster with 192 points
+  in double and unchanged in float (geometric means).
 
-| kernels | compiler | precision | round 4 over the original: nprim = 1 / 2 / 10 | round 5 (faster of PURE and round 4) over the original: nprim = 1 / 2 / 10 |
+| kernels | compiler | precision | over the original at 128 points: nprim = 1 / 2 / 10 | over the original at 192 points: nprim = 1 / 2 / 10 |
 | --- | --- | --- | --- | --- |
-| different centers | GCC 15.2 | double | 1.95 / 1.78 / 1.74 | 1.95 / 1.94 / 2.99 |
-| different centers | GCC 15.2 | float | 1.92 / 1.80 / 1.73 | 1.94 / 1.93 / 2.95 |
-| different centers | clang 22.1 | double | 2.07 / 1.95 / 1.97 | 2.07 / 2.41 / 3.52 |
-| different centers | clang 22.1 | float | 2.12 / 2.03 / 2.03 | 2.12 / 2.36 / 3.69 |
-| same center | GCC 15.2 | double | 1.16 / 1.70 / 3.26 | 1.48 / 1.92 / 3.40 |
-| same center | GCC 15.2 | float | 1.14 / 1.70 / 3.29 | 1.34 / 1.94 / 3.65 |
-| same center | clang 22.1 | double | 1.20 / 1.84 / 3.71 | 1.81 / 2.31 / 4.03 |
-| same center | clang 22.1 | float | 1.17 / 1.88 / 3.93 | 1.59 / 2.29 / 4.32 |
+| different centers | GCC 15.2 | double | 2.16 / 2.14 / 3.24 | 1.95 / 1.94 / 2.99 |
+| different centers | GCC 15.2 | float | 1.95 / 1.97 / 2.95 | 1.94 / 1.93 / 2.95 |
+| different centers | clang 22.1 | double | 2.26 / 2.57 / 3.75 | 2.07 / 2.41 / 3.52 |
+| different centers | clang 22.1 | float | 2.11 / 2.36 / 3.62 | 2.12 / 2.36 / 3.69 |
+| same center | GCC 15.2 | double | 1.99 / 2.38 / 3.78 | 1.48 / 1.92 / 3.40 |
+| same center | GCC 15.2 | float | 1.39 / 1.99 / 3.48 | 1.34 / 1.94 / 3.65 |
+| same center | clang 22.1 | double | 2.51 / 2.89 / 4.39 | 1.81 / 2.31 / 4.03 |
+| same center | clang 22.1 | float | 1.65 / 2.37 / 4.15 | 1.59 / 2.29 / 4.32 |
 
 * **Operations** (section 5): different centers, PURE / Cartesian: 0.96–1.28 / 0.57–1.76 / 0.29–0.73 (nprim = 1 /
   2 / 10); same center: 0.41–2.06 / 0.65–1.95 / 0.75–1.62. Outputs per grid point 1.2–2.8x fewer; accumulated values
@@ -147,9 +162,10 @@ Contents: [1. Summary](#1-summary) · [2. Review of the prototype](#2-review-of-
 * **Cost** (section 6.9): generation 0.2–4.8 s per PURE kernel (G|G), 63 s for all 48 (the round 4 VRR and HRR kernels of the same pairs: 85 s); compile GCC 0.2–35 s per kernel (G|G; its VRR kernel 18 s), 180 s for all 48 (VRR + HRR: 172 s); clang 0.1–2.7 s, 29 s for all 48 (VRR + HRR: 42 s).
 * **Recommendations** (section 7): add the PURE kernels as a third candidate of the host's per-case
   choice (on this machine: PURE for every pair at nprim >= 10 and for most from D|D up at nprim = 2;
-  same center for most pairs at every nprim; Cartesian different-center kernels at nprim = 1); use a
-  grid batch size (or an output leading dimension) that is a multiple of 64 but not a power of two,
-  such as 192; next, move the back-rotation into the host's contraction (local-frame outputs), which
+  same center for most pairs at every nprim; Cartesian different-center kernels at nprim = 1); avoid
+  power-of-two strides and keep a call's arrays within L1 where possible: 192-point batches are best on
+  average, 64-point batches or 128-point batches with a padded stride of 192 may be better for a host
+  (to be measured there); next, move the back-rotation into the host's contraction (local-frame outputs), which
   removes the extra work that makes the PURE kernels slower at nprim = 1.
 
 ## 2. Review of the prototype
@@ -324,11 +340,11 @@ lets the operation count choose every frame for both bodies.
 | `codestrings.py` | `pure` flag for the `integrals` comment |
 | `main.py`, `README.md` | examples and documentation of `generate_pure` |
 | `bench/common.py` | PURE kind, `pure_transform_cpp` (exact transform), `make_consistent_inputs`; `GENERATOR_FILES` now includes `pathsearch.py` and `pure.py` (cache keys of `sweep.py`) |
-| `bench/sweep.py` | PURE kind: its binaries also time the Cartesian VRR / HRR kernels of `--cart-variants` on the same pair, interleaved; accuracy against the exact transform of the long double reference; variants `pure`, `pure_ops`, `pure_r5`, `pure_hgp`, `pure_sep`, `pure_orig`, `pure_z`, `pure_zy`; options `--cart-variants`, `--suffix`; default batch size 192 points (`--gb 192 --points 128064`; was 128 and 128,000) |
+| `bench/sweep.py` | PURE kind: its binaries also time the Cartesian VRR / HRR kernels of `--cart-variants` on the same pair, interleaved; accuracy against the exact transform of the long double reference; variants `pure`, `pure_ops`, `pure_r5`, `pure_hgp`, `pure_sep`, `pure_orig`, `pure_z`, `pure_zy`; variant `ng3` (round 3 as committed); options `--cart-variants`, `--suffix`; default batch size 192 points (`--gb 192 --points 128064`; was 128 and 128,000) |
 | `bench/pure_summarize.py` | new: speedups over the faster Cartesian kernel, per-pair tables, % of FMA peak, accuracy |
 | `bench/opcount.py` | `--pure` (with `--json`, `--frame`, `--method`) |
 | `bench/regress.py` | 23 PURE kernels x 11 settings x float / double x nprim 1, 3 against the long double VRR kernel + exact transform; one translation unit per variant, compiled in parallel (5 minutes instead of over 20) |
-| `bench/results/zen5/round5/` | raw timings (`sweep_gb192_*`: 192-point batches; `sweep_diff_*`, `sweep_same_*`, `sweep_variants_*`, `sweep_diff_run2_*`: 128-point batches; `sweep_gb120_gcc`), the batch-size scan (`gbscan/`, with `analyze.py`), the diagnosis of section 6.6 (`why/`: counter program and output, static loop profile, setup cost, tile budget test), op counts, exact-check output, generation / compile cost |
+| `bench/results/zen5/round5/` | raw timings (`sweep_gb192_*`: 192-point batches, `sweep_gb128_*`: the same binaries at 128 points; `all_rounds/`: every round's Cartesian kernels at both sizes, with the full `summarize.py --detail` output; `sweep_diff_*`, `sweep_same_*`, `sweep_variants_*`, `sweep_diff_run2_*`: 128-point batches; `sweep_gb120_gcc`), the batch-size scan (`gbscan/`, with `analyze.py`), the diagnosis of section 6.6 (`why/`: counter program and output, static loop profile, setup cost, tile budget test), op counts, exact-check output, generation / compile cost |
 
 ### 4.2 Generated kernels
 
@@ -866,6 +882,20 @@ have remainders: 104, 120 and 136 points are 1.13–1.29x slower than 128 in flo
 overlap of the last tile when gb_size is not a multiple of T_B: 136 = 2 x 64 + 8 computes 192 points,
 so 136 and 144 are the worst sizes for the PURE kernels.
 
+**Capacity** (found with the all-rounds sweep of section 6.10). The timing harness, like the host,
+reuses the output buffer from call to call. If the arrays of a call (outputs and inputs, (n_out +
+n_in) x gb_size x sizeof(T)) fit in the 48 KB L1, the outputs are still in L1 at the next call and
+their stores hit; above that size they go to L2 every call. This matters for the kernels that do
+little arithmetic per output, i.e. the same-center kernels at nprim = 1 in double and at nprim = 10 in
+float. In the scan (GCC, double, nprim = 1) the round 4 same-center VRR kernel of D|D (36 outputs, 8
+inputs) takes 1.5–1.8 ns per point up to 128 points (45 KB) and 2.5–3.0 from 160 points (56 KB) on;
+F|P (30 outputs, 8 inputs) jumps between 160 and 176 points (49 and 54 KB); D|P (18 + 7 arrays) at
+240 points (48 KB). So larger batches cost the small same-center kernels what they gain the large
+ones, and no single batch size is best for every kernel (section 6.11, comparison 1). Two layouts
+serve both: 64-point batches (8 sets per grid point in double, the smallest working set; the best
+size of the scan in double) or 128-point batches stored with a padded stride of 192 (the working set
+of 128 points with the set spread of 192; needs a leading-dimension argument, not tried).
+
 **Scan** (time per grid point relative to 128-point batches, geometric means over 10 pairs per
 center and nprim = 1, 2, 10; bold: the best size of each row). GCC:
 
@@ -918,8 +948,10 @@ Cartesian same-center kernels in double (0.66–0.80x); 384 = 3 x 128 has 4 sets
 slower. The float rows and the PURE rows favor multiples of 64. Over all kernels 64, 192, 320 and 448
 are within 4% of each other; 192 is the best size
 in float with both compilers and within 1.2% of the best (64) in double. A 64-point batch triples
-the relative weight of the per-call setup and is small for a host, so the new default is 192. Per
-kernel and nprim (GCC):
+the relative weight of the per-call setup and is small for a host, so the new default of the
+benchmarks is 192; for a host, 64 points or a padded stride may be better (capacity, above). Per
+kernel and nprim (GCC; the small same-center pairs at nprim = 1 in double, e.g. "same d n1 ng:VRR",
+prefer the small sizes):
 
 | kernels | 64 | 96 | 104 | 112 | 120 | 128 | 136 | 144 | 160 | 176 | 192 | 208 | 240 | 256 | 320 | 384 | 448 | best |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -995,6 +1027,11 @@ kernel and nprim (GCC):
   the outputs and the spilled temporaries; all of them are arrays with the same stride. In the
   same-center kernels the 60–225 output arrays dominate (G|G at nprim = 1 reads 12 input arrays); in the untiled
   different-center VRR kernels at nprim = 10 the inputs (about 130 arrays) matter as well.
+* *Is 192 a good number for most cases?* For most kernels and on average, yes (both compilers, both
+  precisions). Kernels whose call fits in L1 at 128 points but not at 192 (small same-center pairs:
+  D|D, F|P, G|P in double at nprim = 1, F|D, H|P in float at nprim = 10) are 1.15–1.8x slower with
+  192 points (the original kernels, section 8.21; the round 4 kernels alike); 64-point batches or a
+  padded stride avoid that (capacity, above).
 * *Is this hardware-specific?* The rules are general: avoid power-of-two strides, and use multiples
   of the vector width and the tile size. The best numbers depend on the L1 geometry, the vector width
   and the generator's tile sizes. Recent x86 cores (Zen 2–5, Intel since Skylake) have L1D caches of
@@ -1129,6 +1166,248 @@ Per kernel, one process each, on an otherwise idle core (`taskset`); compile wit
 | H\|F same | 2.7 / 7.1 / 0.3 | 4.0 / 6.6 / 2.8 | 0.9 / 1.3 / 0.7 | 182 / 158 / 88 |
 | G\|G same | 2.5 / 8.0 / 0.3 | 3.2 / 7.3 / 3.1 | 0.8 / 1.4 / 0.8 | 150 / 165 / 92 |
 
+### 6.10 All rounds with 192-point batches
+
+**What was run.** All Cartesian kernels used in production were timed again in one sweep: the 80
+kernels with LA >= LB and 1 <= LA + LB <= 8 (VRR and HRR, different and same center; S|S left out,
+LA < LB not run), float and double, nprim = 1, 2, 10, both compilers, 5 repeats with layouts. The
+variants are each round's generator as committed and the ablations of round 2's sweep:
+
+| variant | generator |
+| --- | --- |
+| `orig` | the original generator (`f15df00`) |
+| `ng1` | round 1 (`6443db9`) |
+| `ng2` | round 2 (`06e78a7`) |
+| `ng3` | round 3 (`5333338`; new variant of `sweep.py`) |
+| `ng` | round 4 (`9c730a9`); the working tree, whose Cartesian kernels are byte-identical to round 4's and are the Cartesian kernels of round 5 |
+| `ng_untiled`, `ng_alg`, `ng_greedy` | the current generator without tiles; without tiles and statement order; with the greedy order for every body |
+
+The same binaries were timed with 192-point batches (128,064 points per timing) and with 128-point
+batches (128,000 points), so the two batch sizes compare identical code. Raw data and the full
+`summarize.py --detail` output (every kernel, every variant, speedups ± sd) per compiler and batch
+size: `bench/results/zen5/round5/all_rounds/`.
+
+**Speedup of each round over the original kernels, 192-point batches** (time of the original kernel /
+time of the round's kernel, geometric mean over the kernels of each group; "all": with [min .. max]).
+GCC 15.2:
+
+| round | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| round 1 | VRR | 1.78 | 1.73 | 1.56 | 1.81 | 1.75 | 1.57 |
+| round 1 | HRR | 1.11 | 1.11 | 1.03 | 1.13 | 1.12 | 1.02 |
+| round 1 | VRR same-center | 1.00 | 1.01 | 0.98 | 1.04 | 1.01 | 0.96 |
+| round 1 | HRR same-center | 1.02 | 1.01 | 0.98 | 1.01 | 1.00 | 0.94 |
+| round 1 | **all** | 1.22 [0.91 .. 4.83] | 1.21 [0.95 .. 4.73] | 1.14 [0.85 .. 4.34] | 1.24 [0.86 .. 4.78] | 1.21 [0.93 .. 4.96] | 1.12 [0.83 .. 4.51] |
+| round 2 | VRR | 2.82 | 2.76 | 2.64 | 2.88 | 2.81 | 2.68 |
+| round 2 | HRR | 1.69 | 1.63 | 1.75 | 1.72 | 1.68 | 1.71 |
+| round 2 | VRR same-center | 1.06 | 1.04 | 1.36 | 1.10 | 1.05 | 1.29 |
+| round 2 | HRR same-center | 1.20 | 1.19 | 1.25 | 1.17 | 1.18 | 1.19 |
+| round 2 | **all** | 1.60 [0.86 .. 7.82] | 1.56 [0.91 .. 7.95] | 1.72 [0.88 .. 9.43] | 1.62 [0.91 .. 8.60] | 1.59 [0.78 .. 9.38] | 1.67 [0.70 .. 10.14] |
+| round 3 | VRR | 2.80 | 2.75 | 2.65 | 2.93 | 2.83 | 2.70 |
+| round 3 | HRR | 1.68 | 1.61 | 1.75 | 1.72 | 1.67 | 1.69 |
+| round 3 | VRR same-center | 1.05 | 1.76 | 4.69 | 1.12 | 1.74 | 4.45 |
+| round 3 | HRR same-center | 1.54 | 1.86 | 3.05 | 1.53 | 1.90 | 3.08 |
+| round 3 | **all** | 1.67 [0.92 .. 7.88] | 2.00 [0.96 .. 8.45] | 2.98 [0.97 .. 8.95] | 1.73 [0.92 .. 8.63] | 2.03 [1.03 .. 9.22] | 2.93 [0.85 .. 10.91] |
+| round 4 (= round 5 Cartesian) | VRR | 2.94 | 2.88 | 2.70 | 3.05 | 2.95 | 2.79 |
+| round 4 (= round 5 Cartesian) | HRR | 1.93 | 1.89 | 1.91 | 1.97 | 1.96 | 1.85 |
+| round 4 (= round 5 Cartesian) | VRR same-center | 1.06 | 1.77 | 4.79 | 1.12 | 1.73 | 4.74 |
+| round 4 (= round 5 Cartesian) | HRR same-center | 1.53 | 1.87 | 3.11 | 1.53 | 1.91 | 3.27 |
+| round 4 (= round 5 Cartesian) | **all** | 1.75 [0.75 .. 7.94] | 2.10 [1.00 .. 8.01] | 3.08 [1.00 .. 9.28] | 1.80 [0.92 .. 9.38] | 2.12 [1.05 .. 9.57] | 3.11 [0.84 .. 11.08] |
+
+clang 22.1:
+
+| round | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| round 1 | VRR | 1.78 | 1.71 | 1.50 | 1.75 | 1.67 | 1.51 |
+| round 1 | HRR | 1.24 | 1.29 | 1.24 | 1.26 | 1.29 | 1.24 |
+| round 1 | VRR same-center | 1.00 | 0.99 | 0.98 | 1.02 | 1.00 | 0.98 |
+| round 1 | HRR same-center | 1.01 | 1.02 | 1.03 | 1.01 | 0.99 | 0.95 |
+| round 1 | **all** | 1.24 [0.90 .. 3.55] | 1.24 [0.96 .. 3.32] | 1.18 [0.86 .. 3.10] | 1.25 [0.87 .. 3.15] | 1.23 [0.91 .. 3.54] | 1.16 [0.80 .. 3.40] |
+| round 2 | VRR | 2.70 | 2.54 | 2.44 | 2.65 | 2.59 | 2.62 |
+| round 2 | HRR | 1.79 | 1.95 | 2.07 | 1.84 | 1.96 | 2.03 |
+| round 2 | VRR same-center | 1.05 | 1.06 | 1.34 | 1.10 | 1.10 | 1.28 |
+| round 2 | HRR same-center | 1.23 | 1.27 | 1.33 | 1.31 | 1.37 | 1.31 |
+| round 2 | **all** | 1.60 [0.86 .. 6.33] | 1.61 [0.94 .. 6.07] | 1.75 [0.85 .. 6.27] | 1.64 [0.81 .. 6.15] | 1.67 [0.91 .. 6.19] | 1.75 [0.66 .. 6.52] |
+| round 3 | VRR | 2.65 | 2.52 | 2.46 | 2.64 | 2.59 | 2.62 |
+| round 3 | HRR | 1.79 | 1.93 | 2.09 | 1.83 | 1.95 | 2.02 |
+| round 3 | VRR same-center | 1.09 | 1.94 | 5.11 | 1.10 | 1.99 | 5.06 |
+| round 3 | HRR same-center | 1.60 | 1.92 | 3.53 | 1.69 | 2.09 | 3.73 |
+| round 3 | **all** | 1.70 [0.95 .. 5.65] | 2.09 [1.00 .. 5.55] | 3.19 [0.96 .. 9.52] | 1.73 [0.87 .. 6.15] | 2.17 [1.02 .. 5.94] | 3.25 [0.81 .. 10.87] |
+| round 4 (= round 5 Cartesian) | VRR | 2.85 | 2.66 | 2.59 | 2.86 | 2.70 | 2.78 |
+| round 4 (= round 5 Cartesian) | HRR | 2.10 | 2.25 | 2.35 | 2.16 | 2.25 | 2.33 |
+| round 4 (= round 5 Cartesian) | VRR same-center | 1.10 | 1.95 | 5.23 | 1.10 | 2.00 | 5.37 |
+| round 4 (= round 5 Cartesian) | HRR same-center | 1.60 | 1.93 | 3.55 | 1.69 | 2.09 | 3.91 |
+| round 4 (= round 5 Cartesian) | **all** | 1.79 [0.90 .. 6.76] | 2.20 [1.02 .. 5.88] | 3.34 [0.97 .. 9.40] | 1.83 [0.87 .. 7.06] | 2.26 [1.02 .. 7.15] | 3.50 [0.89 .. 10.99] |
+
+Every kernel of every round and both precisions: sections 8.18 and 8.19; the same table with
+128-point batches: section 8.20. Over all 80 kernels the round 4 (= round 5 Cartesian) kernels are
+1.75 / 2.10 / 3.08x (GCC, double, nprim = 1 / 2 / 10) and 1.79 / 2.20 / 3.34x (clang) faster than the
+original ones with 192-point batches, against 1.65 / 1.99 / 3.12x and 1.72 / 2.06 / 3.34x with
+128-point batches. The batch size changes the overall gains by a few percent because the original
+kernels also become faster with 192 points (section 6.11). Two changes stand out:
+
+* Round 2's tiles meant more for the same-center VRR kernels with 128 points (1.62x over the original
+  at nprim = 10, GCC double) than with 192 points (1.36x): part of their gain was avoiding the
+  power-of-two stride of the output, which the batch size now avoids for every kernel.
+* Round 3's same-center HRR kernels gain more with 192 points (3.05–3.53x at nprim = 10, double,
+  against 2.69–3.07x).
+
+**Kernels slower than the original** with 192-point batches (round 4 kernels, both compilers, 960
+cases): the slowest are HRR P|P same center (double, nprim = 1, GCC: 0.75x, one slow layout of five,
+2.22 instead of 0.67–0.73 ns per point) and four small kernels in float at nprim = 10 (GCC: VRR F|S
+0.84x, HRR P|P 0.86x, HRR D|P 0.87x, VRR D|S 0.94x; 0.90–1.00x with 128-point batches). The HRR
+kernels are always tiled, and for these small ones the tile does not pay: their untiled variants are
+faster (HRR P|P 5.96 instead of 7.70 ns per point, about as fast as the original). The two VRR
+kernels already skip the tile at this size (output below `SNK_TILE_MIN_BYTES`); their differences
+(about ± 10%) are within the spread of their timings. An untiled path for small HRR kernels, like the
+VRR kernels' threshold, would remove the HRR cases; not done in this round.
+
+**Ablations of the current generator** (time of the variant / time of the default `ng`, geometric
+mean [min .. max] over the 80 kernels; > 1: the default is faster):
+
+| compiler | batch | variant | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| GCC 15.2 | 128 | `ng_untiled` (no tiles) | 1.05 [0.73 .. 1.69] | 1.29 [0.93 .. 2.77] | 2.18 [0.91 .. 10.01] | 1.11 [0.94 .. 1.77] | 1.35 [0.83 .. 2.62] | 2.00 [0.83 .. 10.85] |
+| GCC 15.2 | 128 | `ng_alg` (no tiles, order 'end') | 1.22 [0.72 .. 2.58] | 1.48 [0.98 .. 3.05] | 2.41 [0.89 .. 9.47] | 1.18 [0.83 .. 1.96] | 1.45 [0.89 .. 2.56] | 2.14 [0.81 .. 9.69] |
+| GCC 15.2 | 128 | `ng_greedy` (greedy order everywhere) | 1.00 [0.84 .. 1.42] | 1.00 [0.94 .. 1.11] | 0.98 [0.77 .. 1.11] | 1.02 [0.93 .. 1.49] | 1.01 [0.82 .. 1.19] | 0.99 [0.82 .. 1.41] |
+| GCC 15.2 | 192 | `ng_untiled` (no tiles) | 1.10 [0.73 .. 1.67] | 1.34 [0.92 .. 2.60] | 2.13 [0.87 .. 8.88] | 1.13 [0.93 .. 1.70] | 1.35 [0.92 .. 2.39] | 2.14 [0.77 .. 9.66] |
+| GCC 15.2 | 192 | `ng_alg` (no tiles, order 'end') | 1.18 [0.73 .. 1.92] | 1.44 [0.97 .. 2.58] | 2.29 [0.88 .. 8.84] | 1.20 [0.91 .. 1.92] | 1.44 [0.91 .. 2.58] | 2.27 [0.73 .. 9.66] |
+| GCC 15.2 | 192 | `ng_greedy` (greedy order everywhere) | 1.00 [0.72 .. 1.57] | 1.00 [0.92 .. 1.20] | 0.98 [0.78 .. 1.08] | 1.02 [0.92 .. 1.49] | 1.00 [0.90 .. 1.19] | 0.99 [0.76 .. 1.15] |
+| clang 22.1 | 128 | `ng_untiled` (no tiles) | 1.08 [0.87 .. 1.65] | 1.30 [0.94 .. 2.70] | 2.22 [0.87 .. 9.01] | 1.08 [0.82 .. 1.69] | 1.36 [0.91 .. 2.96] | 2.13 [0.83 .. 9.99] |
+| clang 22.1 | 128 | `ng_alg` (no tiles, order 'end') | 1.29 [0.84 .. 3.00] | 1.52 [0.93 .. 3.56] | 2.53 [0.87 .. 10.58] | 1.25 [0.84 .. 2.39] | 1.56 [0.92 .. 3.49] | 2.39 [0.81 .. 10.60] |
+| clang 22.1 | 128 | `ng_greedy` (greedy order everywhere) | 1.01 [0.94 .. 1.56] | 1.01 [0.95 .. 1.36] | 0.98 [0.79 .. 1.10] | 1.03 [0.94 .. 1.51] | 1.01 [0.94 .. 1.39] | 0.99 [0.83 .. 1.26] |
+| clang 22.1 | 192 | `ng_untiled` (no tiles) | 1.09 [0.87 .. 1.99] | 1.35 [0.95 .. 2.95] | 2.17 [0.79 .. 9.08] | 1.11 [0.91 .. 1.92] | 1.36 [0.95 .. 2.85] | 2.27 [0.81 .. 10.38] |
+| clang 22.1 | 192 | `ng_alg` (no tiles, order 'end') | 1.26 [0.89 .. 2.25] | 1.53 [0.94 .. 3.07] | 2.45 [0.82 .. 9.33] | 1.29 [0.85 .. 2.47] | 1.57 [0.94 .. 3.17] | 2.52 [0.80 .. 11.05] |
+| clang 22.1 | 192 | `ng_greedy` (greedy order everywhere) | 1.01 [0.88 .. 1.61] | 1.01 [0.95 .. 1.39] | 0.99 [0.87 .. 1.09] | 1.03 [0.94 .. 1.55] | 1.01 [0.80 .. 1.36] | 1.00 [0.83 .. 1.17] |
+
+The tiles still pay with 192-point batches: without them the kernels take 1.10 / 1.34 / 2.13x the time
+(GCC, double, nprim = 1 / 2 / 10), about as with 128-point batches (1.05 / 1.29 / 2.18x). The greedy
+order of every body is neutral on average (0.98–1.03x), as in round 2. Cases in which the untiled
+variant is more than 10% faster than the default (both compilers, 960 cases per batch size):
+
+* 128-point batches: untiled more than 10% faster in 19 of 960 cases; largest: VRR F\|S same double n=1 (gcc) 1.37x, HRR G\|G same float n=1 (clang) 1.22x, VRR D\|P float n=10 (gcc) 1.21x, HRR D\|P float n=10 (clang) 1.21x
+* 192-point batches: untiled more than 10% faster in 22 of 960 cases; largest: VRR F\|S same double n=1 (gcc) 1.38x, HRR P\|P float n=10 (gcc) 1.29x, VRR G\|S double n=10 (clang) 1.27x, VRR I\|D double n=1 (gcc) 1.23x
+
+**Accuracy** of every variant (worst relative error over all kernels and nprim, consistent random
+and physical inputs, 192-point runs): unchanged by the batch size, and the same for every round.
+
+| compiler | precision | orig | ng1 | ng2 | ng3 | ng | ng_untiled | ng_alg | ng_greedy |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| GCC 15.2 | double | 8.8e-15 | 8.0e-15 | 1.0e-14 | 1.0e-14 | 1.0e-14 | 8.2e-15 | 8.2e-15 | 1.0e-14 |
+| GCC 15.2 | float | 3.9e-06 | 5.0e-06 | 4.8e-06 | 4.8e-06 | 4.9e-06 | 4.9e-06 | 4.4e-06 | 4.9e-06 |
+| clang 22.1 | double | 7.0e-15 | 6.6e-15 | 1.1e-14 | 1.1e-14 | 6.1e-15 | 7.4e-15 | 6.1e-15 | 6.1e-15 |
+| clang 22.1 | float | 3.9e-06 | 4.9e-06 | 5.1e-06 | 5.1e-06 | 4.8e-06 | 4.8e-06 | 4.8e-06 | 4.8e-06 |
+
+### 6.11 The original kernels and round 5 at 128 and 192 points
+
+Three comparisons, as requested:
+
+1. the original kernels with 128-point batches against the same kernels with 192-point batches;
+2. the original kernels with 128-point batches against the fastest round 5 kernel with 192-point
+   batches: what a host gains by moving from the original setup to round 5 and the new batch size;
+3. the original kernels with 192-point batches against the fastest round 5 kernel with 192-point
+   batches: the gain of the kernels alone.
+
+**(1) The original kernels, 128 vs 192 points** (time per grid point with 128-point batches / with
+192-point batches, geometric mean [min .. max]; > 1: faster with 192 points; from the Cartesian sweep
+of section 6.10, the same binaries at both sizes):
+
+| compiler | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| GCC 15.2 | VRR | 1.01 [0.84 .. 1.09] | 1.02 [0.93 .. 1.19] | 1.04 [0.86 .. 1.32] | 0.99 [0.81 .. 1.20] | 1.00 [0.83 .. 1.05] | 0.98 [0.86 .. 1.09] |
+| GCC 15.2 | HRR | 1.17 [0.88 .. 1.49] | 1.14 [0.89 .. 1.36] | 1.12 [0.96 .. 1.37] | 1.00 [0.91 .. 1.08] | 1.01 [0.91 .. 1.05] | 1.00 [0.84 .. 1.05] |
+| GCC 15.2 | VRR same-center | 1.32 [0.55 .. 2.66] | 1.35 [0.93 .. 2.38] | 1.24 [0.89 .. 1.93] | 1.05 [0.86 .. 1.31] | 1.06 [0.97 .. 1.20] | 0.95 [0.69 .. 1.12] |
+| GCC 15.2 | HRR same-center | 1.40 [0.63 .. 2.40] | 1.34 [0.84 .. 2.03] | 1.13 [0.93 .. 1.39] | 0.98 [0.78 .. 1.09] | 0.99 [0.84 .. 1.06] | 0.93 [0.85 .. 1.08] |
+| GCC 15.2 | **all** | 1.20 [0.55 .. 2.66] | 1.20 [0.84 .. 2.38] | 1.13 [0.86 .. 1.93] | 1.01 [0.78 .. 1.31] | 1.02 [0.83 .. 1.20] | 0.96 [0.69 .. 1.12] |
+| clang 22.1 | VRR | 1.00 [0.92 .. 1.11] | 1.02 [0.91 .. 1.12] | 1.04 [0.92 .. 1.18] | 1.03 [0.93 .. 1.20] | 1.02 [0.86 .. 1.14] | 0.99 [0.79 .. 1.11] |
+| clang 22.1 | HRR | 1.14 [0.95 .. 1.33] | 1.09 [0.95 .. 1.22] | 1.06 [0.98 .. 1.23] | 0.99 [0.90 .. 1.08] | 1.00 [0.89 .. 1.08] | 1.00 [0.90 .. 1.07] |
+| clang 22.1 | VRR same-center | 1.35 [0.57 .. 2.76] | 1.34 [0.83 .. 2.40] | 1.22 [0.76 .. 1.94] | 1.03 [0.84 .. 1.28] | 1.05 [0.92 .. 1.17] | 0.98 [0.64 .. 1.14] |
+| clang 22.1 | HRR same-center | 1.52 [0.83 .. 2.35] | 1.38 [0.91 .. 1.94] | 1.13 [0.98 .. 1.34] | 0.97 [0.86 .. 1.11] | 0.96 [0.86 .. 1.08] | 0.93 [0.85 .. 1.03] |
+| clang 22.1 | **all** | 1.22 [0.57 .. 2.76] | 1.19 [0.83 .. 2.40] | 1.11 [0.76 .. 1.94] | 1.01 [0.84 .. 1.28] | 1.01 [0.86 .. 1.17] | 0.98 [0.64 .. 1.14] |
+
+Every kernel: section 8.21. In double the original kernels are 1.11–1.22x faster with 192-point
+batches overall, the same-center ones 1.13–1.52x (up to 2.8x for the large pairs at nprim = 1); the
+different-center VRR kernels hardly change (1.00–1.04x). In float the batch size makes no difference
+on average (0.93–1.06x per group). Not every kernel gains: the small same-center kernels whose call
+(outputs and inputs) fits in the 48 KB L1 with 128 points but not with 192 lose 1.15–1.8x (VRR D|D:
+0.55x, F|P 0.64x, G|P 0.86x in double at nprim = 1; F|D 0.64–0.69x, H|P 0.69–0.73x in float at
+nprim = 10), because their outputs no longer stay in L1 from one call to the next (section 6.7,
+capacity). The kernels of every round gain about as much (time with 128 points / time with 192
+points, all 80 kernels):
+
+| compiler | kernels of | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| GCC 15.2 | the original generator | 1.20 [0.55 .. 2.66] | 1.20 [0.84 .. 2.38] | 1.13 [0.86 .. 1.93] | 1.01 [0.78 .. 1.31] | 1.02 [0.83 .. 1.20] | 0.96 [0.69 .. 1.12] |
+| GCC 15.2 | round 1 | 1.26 [0.57 .. 2.74] | 1.24 [0.82 .. 2.53] | 1.14 [0.83 .. 1.98] | 1.01 [0.78 .. 1.36] | 1.03 [0.82 .. 1.20] | 0.95 [0.64 .. 1.19] |
+| GCC 15.2 | round 2 | 1.28 [0.55 .. 2.78] | 1.24 [0.89 .. 2.66] | 1.05 [0.92 .. 1.42] | 1.03 [0.70 .. 1.31] | 1.03 [0.83 .. 1.21] | 1.02 [0.82 .. 1.34] |
+| GCC 15.2 | round 3 | 1.28 [0.60 .. 2.89] | 1.26 [0.83 .. 2.78] | 1.12 [0.91 .. 1.81] | 1.03 [0.88 .. 1.33] | 1.01 [0.85 .. 1.18] | 1.01 [0.82 .. 1.37] |
+| GCC 15.2 | round 4 (= round 5 Cartesian) | 1.28 [0.62 .. 2.97] | 1.26 [0.85 .. 2.77] | 1.12 [0.78 .. 1.85] | 1.03 [0.89 .. 1.34] | 1.02 [0.90 .. 1.26] | 1.01 [0.83 .. 1.14] |
+| clang 22.1 | the original generator | 1.22 [0.57 .. 2.76] | 1.19 [0.83 .. 2.40] | 1.11 [0.76 .. 1.94] | 1.01 [0.84 .. 1.28] | 1.01 [0.86 .. 1.17] | 0.98 [0.64 .. 1.14] |
+| clang 22.1 | round 1 | 1.25 [0.62 .. 2.75] | 1.22 [0.80 .. 2.49] | 1.12 [0.80 .. 2.02] | 1.01 [0.87 .. 1.25] | 1.02 [0.70 .. 1.20] | 0.96 [0.60 .. 1.12] |
+| clang 22.1 | round 2 | 1.24 [0.63 .. 2.93] | 1.20 [0.78 .. 2.62] | 1.04 [0.70 .. 1.36] | 1.02 [0.86 .. 1.25] | 1.03 [0.82 .. 1.20] | 1.00 [0.80 .. 1.31] |
+| clang 22.1 | round 3 | 1.26 [0.60 .. 2.92] | 1.26 [0.86 .. 2.81] | 1.12 [0.70 .. 1.87] | 1.02 [0.83 .. 1.25] | 1.02 [0.87 .. 1.26] | 1.01 [0.83 .. 1.16] |
+| clang 22.1 | round 4 (= round 5 Cartesian) | 1.28 [0.60 .. 2.96] | 1.27 [0.86 .. 2.83] | 1.11 [0.77 .. 1.84] | 1.02 [0.84 .. 1.23] | 1.02 [0.82 .. 1.26] | 1.01 [0.84 .. 1.15] |
+
+**(2), (3) The original kernels vs the fastest round 5 kernel.** Per pair (LA >= LB, 24 pairs per
+center): "original" is the faster of the original VRR and HRR kernels, "round 5" the fastest of the
+PURE kernel and the round 4 (= round 5 Cartesian) VRR and HRR kernels, as a host choosing per (pair,
+nprim) by timing would pick. All five kernels of a pair are in the same binary (the PURE binaries of
+section 6.2, which also hold the original and round 4 kernels), timed with 192-point batches and again
+with 128-point batches. The PURE kernels deliver integrals over pure functions, which the host
+otherwise gets by transforming its contracted Cartesian matrices; that transform is not counted.
+
+(2) The original kernels at 128 points / the fastest round 5 kernel at 192 points (time per grid
+point; geometric mean [min .. max] over the 24 pairs):
+
+| kernels | compiler | precision | nprim = 1 | nprim = 2 | nprim = 10 |
+| --- | --- | --- | --- | --- | --- |
+| different centers | GCC 15.2 | double | 2.16 [1.05 .. 4.26] | 2.14 [1.08 .. 3.80] | 3.24 [1.36 .. 6.34] |
+| different centers | GCC 15.2 | float | 1.95 [1.05 .. 3.68] | 1.97 [1.07 .. 3.70] | 2.95 [1.19 .. 5.77] |
+| different centers | clang 22.1 | double | 2.26 [1.03 .. 3.47] | 2.57 [1.06 .. 4.00] | 3.75 [1.20 .. 7.39] |
+| different centers | clang 22.1 | float | 2.11 [1.13 .. 2.94] | 2.36 [1.09 .. 3.68] | 3.62 [1.51 .. 7.77] |
+| same center | GCC 15.2 | double | 1.99 [0.81 .. 4.45] | 2.38 [1.07 .. 4.77] | 3.78 [2.34 .. 7.04] |
+| same center | GCC 15.2 | float | 1.39 [0.92 .. 3.54] | 1.99 [1.09 .. 4.48] | 3.48 [2.26 .. 10.07] |
+| same center | clang 22.1 | double | 2.51 [0.86 .. 6.88] | 2.89 [1.11 .. 7.11] | 4.39 [2.75 .. 8.41] |
+| same center | clang 22.1 | float | 1.65 [1.01 .. 4.83] | 2.37 [1.29 .. 6.47] | 4.15 [2.48 .. 9.55] |
+
+(3) The original kernels at 192 points / the fastest round 5 kernel at 192 points:
+
+| kernels | compiler | precision | nprim = 1 | nprim = 2 | nprim = 10 |
+| --- | --- | --- | --- | --- | --- |
+| different centers | GCC 15.2 | double | 1.95 [1.07 .. 3.21] | 1.94 [1.03 .. 3.97] | 2.99 [1.41 .. 6.09] |
+| different centers | GCC 15.2 | float | 1.94 [1.01 .. 3.46] | 1.93 [1.02 .. 3.59] | 2.95 [1.21 .. 5.54] |
+| different centers | clang 22.1 | double | 2.07 [0.94 .. 3.13] | 2.41 [0.99 .. 3.55] | 3.52 [1.05 .. 6.75] |
+| different centers | clang 22.1 | float | 2.12 [1.03 .. 3.31] | 2.36 [1.02 .. 3.60] | 3.69 [1.58 .. 7.12] |
+| same center | GCC 15.2 | double | 1.48 [1.02 .. 3.54] | 1.92 [1.12 .. 4.02] | 3.40 [2.36 .. 5.61] |
+| same center | GCC 15.2 | float | 1.34 [0.96 .. 3.59] | 1.94 [1.14 .. 4.40] | 3.65 [2.37 .. 9.47] |
+| same center | clang 22.1 | double | 1.81 [0.95 .. 5.33] | 2.31 [1.09 .. 5.62] | 4.03 [2.67 .. 7.35] |
+| same center | clang 22.1 | float | 1.59 [0.94 .. 4.86] | 2.29 [1.19 .. 6.40] | 4.32 [2.64 .. 10.09] |
+
+Every pair: sections 8.22 and 8.23. Moving from the original kernels with 128-point batches to the
+round 5 kernels with 192-point batches makes the integrals 1.4–2.5x faster at nprim = 1, 2.0–2.9x at
+nprim = 2 and 2.9–4.4x at nprim = 10 (geometric means); the kernels alone (both at 192 points) account
+for 1.3–2.1x, 1.9–2.4x and 2.9–4.3x. The difference is the batch size's gain for the original kernels,
+mostly the same-center ones in double (comparison 1). With both at 192 points, no pair is more than
+6% slower than the original kernels (D|S, D|P, G|P at nprim = 1, D|S also at nprim = 2 with 0.99x;
+within the spread of the timings; minimum 0.94x). Against the original kernels at 128 points, the
+small same-center pairs P|P, D|P, F|P and D|D at nprim = 1 are slower (0.81–0.97x, mostly in double):
+the capacity effect of comparison 1, which no round 5 kernel escapes at 192 points.
+
+Which round 5 kernel is the fastest (cases over 24 pairs x 2 precisions x 3 nprim x 2 compilers per
+center; `pure` = PURE kernel, `ng:VRR` / `ng:HRR` = round 4 Cartesian kernels):
+
+* different centers: `pure` 155, `ng:VRR` 99, `ng:HRR` 34 of 288
+* same center: `pure` 223, `ng:VRR` 30, `ng:HRR` 35 of 288
+
+Consistency check: the original kernels were timed both in the Cartesian sweep and in the PURE
+binaries; their times agree to 1–2% in the geometric mean (individual kernels within the layout
+spread):
+
+* GCC 15.2, 128-point batches: PURE binaries / Cartesian sweep, original kernels: geometric mean 1.021 [0.77 .. 1.43] (480 cases)
+* GCC 15.2, 192-point batches: PURE binaries / Cartesian sweep, original kernels: geometric mean 1.014 [0.77 .. 1.44] (480 cases)
+* clang 22.1, 128-point batches: PURE binaries / Cartesian sweep, original kernels: geometric mean 1.012 [0.70 .. 1.78] (480 cases)
+* clang 22.1, 192-point batches: PURE binaries / Cartesian sweep, original kernels: geometric mean 1.010 [0.83 .. 1.26] (480 cases)
+
 ## 7. Discussion and next steps
 
 * **Answer to the question of the round.** A scheme that computes the integrals directly over pure
@@ -1147,11 +1426,15 @@ Per kernel, one process each, on an otherwise idle core (`taskset`); compile wit
   of them with GCC; Cartesian at nprim = 1 (VRR, or HRR for G|D, F|F, G|F, H|F, G|G). Same center:
   PURE for most pairs at every nprim with clang; with GCC for most pairs except F|D, G|D, G|F (and
   H|D, I|D at nprim >= 2), where the PURE kernels are 0.5–1.0x as fast.
-* **Batch size and output leading dimension.** A host batch size (or output leading dimension) that
-  is a multiple of 64 points but not a power of two (192, 320, 448) avoids both the L1 set conflicts
-  of power-of-two strides and the misalignment and tile overlap of other sizes (section 6.7). For a
-  host that keeps 128-point batches, a leading-dimension argument (e.g. gb_size + 64) would give the
-  same effect without changing the batches.
+* **Batch size and output leading dimension.** Three effects (section 6.7): power-of-two strides
+  crowd the arrays of a call into few L1 sets; sizes that are not multiples of 64 cost alignment and
+  tile overlap; and a call whose arrays exceed the L1 loses its outputs between calls, which costs the
+  small same-center kernels up to 1.8x. 192-point batches are the best compromise for the benchmarks
+  (best or within 1.2% of the best on average). For a host, two options keep the small working set of
+  128 points or less and avoid the set conflicts: 64-point batches (the best size of the scan in
+  double, within 2% in float), or 128-point batches stored with a padded stride of 192 (a
+  leading-dimension argument in the kernels; not tried). Either should be measured in the host, which
+  also reads the outputs after each call.
 * **Register pressure in the fused PURE bodies.** An alternative for nprim = 1 is to run the tiled
   path (per primitive into the tile, then the finish), whose bodies are smaller, or to schedule the
   back-rotation one m-block at a time. Not tried; it addresses cause 3 of section 6.6 but not the
@@ -2723,13 +3006,756 @@ Same center, float:
 | G\|G | 2 | 11.24 / 11.31 | 7.72 / 8.01 | 1.46 / 1.41 |
 | G\|G | 10 | 18.89 / 19.61 | 18.52 / 19.76 | 1.02 / 0.99 |
 
+### 8.18 All rounds, every Cartesian kernel, GCC 15.2, 192-point batches
+
+ns per grid point of the original kernel (mean ± standard deviation of 5 timings) and the speedup of
+each round's kernel over it (r1–r4: rounds 1–4; r4 = the Cartesian kernels of round 5); section 6.10.
+
+| kernel | nprim | double: original (ns per point) | r1 | r2 | r3 | r4 | float: original (ns per point) | r1 | r2 | r3 | r4 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| VRR P\|S | 1 | 0.38 ± 0.04 | 1.01 | 1.01 | 1.01 | 1.01 | 0.20 ± 0.01 | 1.03 | 1.04 | 1.06 | 1.07 |
+| VRR P\|S | 2 | 0.81 ± 0.05 | 1.06 | 1.02 | 1.03 | 1.05 | 0.42 ± 0.03 | 1.06 | 1.06 | 1.06 | 1.06 |
+| VRR P\|S | 10 | 7.81 ± 0.07 | 0.97 | 1.00 | 0.97 | 1.00 | 2.92 ± 0.55 | 1.08 | 1.08 | 1.06 | 1.06 |
+| VRR D\|S | 1 | 0.50 ± 0.05 | 1.04 | 1.04 | 0.92 | 1.01 | 0.26 ± 0.02 | 1.05 | 1.06 | 1.05 | 1.04 |
+| VRR D\|S | 2 | 1.10 ± 0.10 | 1.04 | 1.04 | 0.96 | 1.02 | 0.55 ± 0.06 | 1.03 | 1.03 | 1.05 | 1.05 |
+| VRR D\|S | 10 | 13.01 ± 1.54 | 1.13 | 1.00 | 1.01 | 1.02 | 5.05 ± 1.00 | 0.95 | 0.95 | 0.96 | 0.94 |
+| VRR P\|P | 1 | 0.77 ± 0.03 | 1.23 | 1.25 | 1.26 | 1.28 | 0.38 ± 0.04 | 1.28 | 1.27 | 1.31 | 1.30 |
+| VRR P\|P | 2 | 1.65 ± 0.12 | 1.33 | 1.29 | 1.27 | 1.30 | 0.82 ± 0.07 | 1.24 | 1.24 | 1.24 | 1.24 |
+| VRR P\|P | 10 | 16.89 ± 0.96 | 1.22 | 0.91 | 0.99 | 1.00 | 6.95 ± 0.97 | 1.10 | 1.14 | 1.11 | 1.11 |
+| VRR F\|S | 1 | 1.19 ± 0.05 | 1.00 | 1.13 | 1.12 | 1.13 | 0.60 ± 0.01 | 0.97 | 1.14 | 1.14 | 1.13 |
+| VRR F\|S | 2 | 2.50 ± 0.13 | 1.01 | 1.13 | 1.14 | 1.14 | 1.24 ± 0.02 | 0.96 | 1.13 | 1.13 | 1.13 |
+| VRR F\|S | 10 | 23.01 ± 2.29 | 1.11 | 1.11 | 1.09 | 1.11 | 8.28 ± 0.56 | 0.88 | 0.86 | 0.85 | 0.84 |
+| VRR D\|P | 1 | 2.27 ± 0.01 | 1.45 | 1.52 | 1.51 | 1.55 | 1.15 ± 0.01 | 1.48 | 1.62 | 1.61 | 1.60 |
+| VRR D\|P | 2 | 4.64 ± 0.07 | 1.47 | 1.54 | 1.54 | 1.51 | 2.33 ± 0.02 | 1.46 | 1.54 | 1.55 | 1.53 |
+| VRR D\|P | 10 | 33.62 ± 1.12 | 1.14 | 1.39 | 1.34 | 1.30 | 12.71 ± 0.40 | 1.23 | 1.20 | 1.19 | 1.09 |
+| VRR G\|S | 1 | 2.69 ± 0.02 | 0.95 | 1.25 | 1.25 | 1.29 | 1.33 ± 0.01 | 0.94 | 1.21 | 1.24 | 1.28 |
+| VRR G\|S | 2 | 5.53 ± 0.05 | 0.96 | 1.26 | 1.26 | 1.32 | 2.74 ± 0.02 | 0.96 | 1.26 | 1.26 | 1.33 |
+| VRR G\|S | 10 | 36.84 ± 1.80 | 1.06 | 1.19 | 1.19 | 1.33 | 16.01 ± 0.69 | 0.95 | 1.07 | 1.12 | 1.18 |
+| VRR F\|P | 1 | 7.55 ± 0.41 | 2.03 | 2.61 | 2.62 | 2.62 | 3.81 ± 0.05 | 2.08 | 2.58 | 2.58 | 2.65 |
+| VRR F\|P | 2 | 15.37 ± 0.53 | 1.97 | 2.51 | 2.50 | 2.49 | 7.73 ± 0.29 | 1.97 | 2.49 | 2.49 | 2.50 |
+| VRR F\|P | 10 | 93.97 ± 6.98 | 1.57 | 2.42 | 2.48 | 2.43 | 43.23 ± 1.49 | 1.77 | 2.31 | 2.34 | 2.27 |
+| VRR D\|D | 1 | 9.14 ± 0.17 | 1.40 | 2.37 | 2.37 | 2.52 | 4.76 ± 0.17 | 1.44 | 2.43 | 2.45 | 2.60 |
+| VRR D\|D | 2 | 18.86 ± 0.42 | 1.38 | 2.12 | 2.12 | 2.39 | 9.20 ± 0.21 | 1.36 | 2.11 | 2.11 | 2.36 |
+| VRR D\|D | 10 | 112.39 ± 4.96 | 1.25 | 2.25 | 2.27 | 2.39 | 51.24 ± 1.40 | 1.35 | 2.17 | 2.19 | 2.30 |
+| VRR H\|S | 1 | 5.73 ± 0.04 | 0.98 | 1.41 | 1.42 | 1.49 | 2.95 ± 0.04 | 1.01 | 1.45 | 1.45 | 1.54 |
+| VRR H\|S | 2 | 11.65 ± 0.23 | 0.98 | 1.41 | 1.41 | 1.48 | 5.96 ± 0.12 | 1.00 | 1.43 | 1.43 | 1.52 |
+| VRR H\|S | 10 | 71.54 ± 4.29 | 1.00 | 1.46 | 1.43 | 1.53 | 35.99 ± 3.22 | 1.11 | 1.33 | 1.29 | 1.60 |
+| VRR G\|P | 1 | 18.72 ± 0.23 | 2.15 | 3.53 | 3.52 | 3.61 | 9.40 ± 0.16 | 2.06 | 3.44 | 3.46 | 3.56 |
+| VRR G\|P | 2 | 37.92 ± 1.15 | 2.12 | 3.30 | 3.32 | 3.44 | 18.71 ± 0.25 | 2.08 | 3.25 | 3.25 | 3.34 |
+| VRR G\|P | 10 | 215.31 ± 8.66 | 1.95 | 3.14 | 3.13 | 3.20 | 106.26 ± 2.40 | 2.01 | 3.04 | 3.13 | 3.22 |
+| VRR F\|D | 1 | 24.93 ± 0.23 | 1.71 | 2.97 | 3.06 | 3.21 | 12.62 ± 0.06 | 1.76 | 3.08 | 3.11 | 3.15 |
+| VRR F\|D | 2 | 48.40 ± 0.47 | 1.67 | 2.77 | 2.77 | 2.97 | 25.05 ± 0.26 | 1.71 | 2.81 | 2.87 | 3.07 |
+| VRR F\|D | 10 | 274.51 ± 3.47 | 1.44 | 2.93 | 2.99 | 3.32 | 133.95 ± 2.00 | 1.43 | 3.00 | 2.90 | 3.27 |
+| VRR I\|S | 1 | 11.67 ± 0.21 | 1.04 | 1.81 | 1.81 | 1.90 | 5.82 ± 0.09 | 1.04 | 1.82 | 1.81 | 1.90 |
+| VRR I\|S | 2 | 23.71 ± 0.39 | 1.03 | 1.79 | 1.79 | 1.87 | 11.78 ± 0.21 | 1.02 | 1.77 | 1.78 | 1.86 |
+| VRR I\|S | 10 | 131.19 ± 2.10 | 0.99 | 1.76 | 1.78 | 1.77 | 66.90 ± 3.42 | 1.04 | 1.75 | 1.80 | 1.83 |
+| VRR H\|P | 1 | 40.84 ± 0.98 | 2.46 | 4.49 | 4.46 | 4.61 | 20.23 ± 0.34 | 2.43 | 4.27 | 4.40 | 4.52 |
+| VRR H\|P | 2 | 75.29 ± 2.45 | 2.25 | 3.98 | 3.92 | 3.91 | 38.25 ± 1.06 | 2.31 | 3.94 | 4.02 | 4.03 |
+| VRR H\|P | 10 | 382.94 ± 7.60 | 1.70 | 3.41 | 3.41 | 3.38 | 193.18 ± 3.35 | 1.82 | 3.53 | 3.60 | 3.53 |
+| VRR G\|D | 1 | 54.84 ± 0.73 | 2.34 | 3.36 | 3.34 | 3.43 | 38.11 ± 19.02 | 3.37 | 3.29 | 4.62 | 4.72 |
+| VRR G\|D | 2 | 114.29 ± 8.98 | 2.31 | 3.58 | 3.54 | 3.66 | 75.45 ± 19.72 | 3.06 | 3.89 | 4.75 | 4.88 |
+| VRR G\|D | 10 | 611.05 ± 92.91 | 1.84 | 3.24 | 2.90 | 3.24 | 391.02 ± 137.12 | 2.34 | 4.29 | 4.40 | 4.66 |
+| VRR F\|F | 1 | 77.26 ± 30.91 | 2.24 | 3.62 | 3.58 | 3.82 | 32.44 ± 0.51 | 1.87 | 3.15 | 3.18 | 3.20 |
+| VRR F\|F | 2 | 145.20 ± 32.05 | 1.97 | 3.54 | 3.55 | 3.67 | 60.70 ± 0.87 | 1.75 | 2.95 | 2.95 | 3.01 |
+| VRR F\|F | 10 | 760.34 ± 86.03 | 1.59 | 3.04 | 3.22 | 2.61 | 306.11 ± 3.75 | 1.44 | 2.82 | 2.86 | 3.11 |
+| VRR J\|S | 1 | 21.63 ± 0.49 | 1.05 | 2.11 | 2.10 | 2.30 | 10.97 ± 0.21 | 1.06 | 2.14 | 2.16 | 2.34 |
+| VRR J\|S | 2 | 42.42 ± 1.24 | 1.02 | 2.03 | 2.03 | 2.20 | 21.26 ± 0.40 | 1.01 | 2.05 | 2.05 | 2.24 |
+| VRR J\|S | 10 | 226.43 ± 4.82 | 0.89 | 1.88 | 1.88 | 2.10 | 114.53 ± 4.60 | 0.93 | 1.97 | 1.96 | 2.11 |
+| VRR I\|P | 1 | 96.77 ± 0.23 | 3.56 | 6.34 | 6.11 | 6.28 | 55.35 ± 16.07 | 4.20 | 7.19 | 7.22 | 7.10 |
+| VRR I\|P | 2 | 191.08 ± 3.40 | 3.42 | 6.01 | 6.03 | 6.06 | 101.67 ± 14.98 | 3.60 | 6.65 | 6.66 | 6.60 |
+| VRR I\|P | 10 | 971.42 ± 3.96 | 2.72 | 4.39 | 4.95 | 4.47 | 498.34 ± 12.51 | 2.78 | 5.71 | 5.22 | 5.06 |
+| VRR H\|D | 1 | 151.03 ± 3.28 | 4.12 | 5.98 | 5.90 | 6.12 | 75.24 ± 0.22 | 4.03 | 5.99 | 5.90 | 6.34 |
+| VRR H\|D | 2 | 313.69 ± 3.65 | 4.10 | 6.41 | 5.63 | 6.61 | 156.23 ± 0.26 | 4.03 | 6.35 | 5.97 | 6.69 |
+| VRR H\|D | 10 | 1678.70 ± 6.37 | 3.42 | 5.74 | 6.10 | 5.58 | 845.47 ± 3.25 | 3.39 | 6.18 | 6.04 | 6.21 |
+| VRR G\|F | 1 | 183.45 ± 0.46 | 2.50 | 5.47 | 5.41 | 5.91 | 91.66 ± 0.17 | 2.23 | 5.61 | 5.60 | 5.87 |
+| VRR G\|F | 2 | 368.30 ± 0.94 | 2.37 | 5.97 | 5.99 | 6.24 | 183.59 ± 0.31 | 2.23 | 5.95 | 5.91 | 6.05 |
+| VRR G\|F | 10 | 1905.38 ± 6.60 | 2.13 | 6.56 | 6.22 | 6.74 | 961.59 ± 3.66 | 2.12 | 7.20 | 6.93 | 7.13 |
+| VRR K\|S | 1 | 37.44 ± 0.59 | 1.08 | 2.49 | 2.51 | 2.81 | 19.21 ± 0.14 | 1.09 | 2.59 | 2.59 | 2.88 |
+| VRR K\|S | 2 | 67.32 ± 1.70 | 1.00 | 1.96 | 2.17 | 2.44 | 34.13 ± 0.66 | 1.01 | 2.23 | 2.22 | 2.53 |
+| VRR K\|S | 10 | 374.80 ± 4.41 | 0.91 | 2.15 | 2.18 | 2.40 | 186.72 ± 9.49 | 0.92 | 2.20 | 2.22 | 2.47 |
+| VRR J\|P | 1 | 163.25 ± 0.39 | 3.74 | 6.99 | 6.91 | 7.63 | 82.19 ± 0.31 | 3.83 | 7.10 | 7.13 | 7.93 |
+| VRR J\|P | 2 | 320.05 ± 1.04 | 3.57 | 6.72 | 6.80 | 7.29 | 161.11 ± 1.44 | 3.71 | 7.11 | 7.06 | 7.64 |
+| VRR J\|P | 10 | 1619.40 ± 5.15 | 3.02 | 5.51 | 5.61 | 5.72 | 822.91 ± 2.72 | 2.96 | 5.64 | 6.09 | 6.35 |
+| VRR I\|D | 1 | 290.00 ± 0.74 | 4.83 | 7.82 | 7.88 | 7.01 | 146.84 ± 0.48 | 4.78 | 8.60 | 8.63 | 8.63 |
+| VRR I\|D | 2 | 588.79 ± 2.79 | 4.73 | 7.95 | 8.45 | 8.01 | 318.87 ± 53.72 | 4.96 | 9.38 | 9.22 | 9.57 |
+| VRR I\|D | 10 | 3027.89 ± 2.90 | 4.34 | 9.43 | 8.95 | 9.28 | 1733.06 ± 473.73 | 4.51 | 10.14 | 10.91 | 11.08 |
+| VRR H\|F | 1 | 346.57 ± 3.51 | 2.69 | 7.26 | 7.07 | 7.94 | 195.13 ± 46.48 | 3.13 | 8.16 | 8.15 | 9.38 |
+| VRR H\|F | 2 | 689.49 ± 4.01 | 2.56 | 7.42 | 7.11 | 7.36 | 364.33 ± 46.61 | 2.88 | 7.80 | 7.79 | 8.21 |
+| VRR H\|F | 10 | 3467.45 ± 18.64 | 2.38 | 7.98 | 8.38 | 7.51 | 1769.79 ± 43.29 | 2.57 | 9.02 | 8.53 | 8.24 |
+| VRR G\|G | 1 | 391.99 ± 40.60 | 1.95 | 5.89 | 6.00 | 7.25 | 189.31 ± 2.98 | 1.91 | 6.43 | 6.42 | 7.26 |
+| VRR G\|G | 2 | 733.21 ± 42.62 | 1.80 | 5.57 | 5.62 | 6.55 | 354.94 ± 2.91 | 1.76 | 6.04 | 6.07 | 6.57 |
+| VRR G\|G | 10 | 3459.55 ± 43.74 | 1.63 | 6.45 | 6.18 | 6.95 | 1726.47 ± 3.87 | 1.62 | 5.65 | 6.63 | 7.38 |
+| HRR P\|P | 1 | 1.00 ± 0.02 | 1.11 | 1.10 | 1.12 | 1.17 | 0.52 ± 0.01 | 1.17 | 1.01 | 1.00 | 1.05 |
+| HRR P\|P | 2 | 1.80 ± 0.05 | 1.13 | 1.12 | 1.12 | 1.14 | 0.93 ± 0.04 | 1.17 | 1.03 | 1.03 | 1.06 |
+| HRR P\|P | 10 | 16.39 ± 0.59 | 1.04 | 1.05 | 1.04 | 1.08 | 6.60 ± 1.01 | 1.11 | 0.84 | 0.85 | 0.86 |
+| HRR D\|P | 1 | 2.46 ± 0.03 | 1.01 | 1.23 | 1.25 | 1.22 | 1.12 ± 0.02 | 0.98 | 1.14 | 1.12 | 1.14 |
+| HRR D\|P | 2 | 4.01 ± 0.07 | 1.03 | 1.24 | 1.24 | 1.21 | 1.90 ± 0.06 | 1.00 | 1.17 | 1.15 | 1.16 |
+| HRR D\|P | 10 | 27.90 ± 0.44 | 0.99 | 1.15 | 1.16 | 1.13 | 9.80 ± 0.38 | 0.95 | 0.90 | 0.85 | 0.87 |
+| HRR F\|P | 1 | 6.10 ± 0.19 | 1.02 | 1.48 | 1.48 | 1.44 | 2.70 ± 0.11 | 1.00 | 1.39 | 1.41 | 1.35 |
+| HRR F\|P | 2 | 9.88 ± 0.25 | 1.08 | 1.49 | 1.48 | 1.51 | 4.69 ± 0.30 | 1.09 | 1.47 | 1.49 | 1.41 |
+| HRR F\|P | 10 | 53.49 ± 2.41 | 1.00 | 1.43 | 1.43 | 1.38 | 24.00 ± 2.36 | 1.09 | 1.37 | 1.35 | 1.21 |
+| HRR D\|D | 1 | 9.63 ± 0.14 | 1.33 | 1.98 | 1.98 | 2.14 | 4.69 ± 0.12 | 1.34 | 1.86 | 1.85 | 2.09 |
+| HRR D\|D | 2 | 14.62 ± 0.20 | 1.24 | 1.88 | 1.90 | 1.95 | 7.28 ± 0.20 | 1.30 | 1.90 | 1.89 | 2.04 |
+| HRR D\|D | 10 | 72.38 ± 2.10 | 1.22 | 1.71 | 1.71 | 1.69 | 29.86 ± 1.07 | 1.12 | 1.62 | 1.59 | 1.53 |
+| HRR G\|P | 1 | 11.54 ± 0.16 | 0.99 | 1.60 | 1.60 | 1.65 | 5.93 ± 0.16 | 1.02 | 1.79 | 1.78 | 1.79 |
+| HRR G\|P | 2 | 19.23 ± 0.36 | 0.99 | 1.62 | 1.54 | 1.64 | 9.59 ± 0.33 | 0.98 | 1.68 | 1.69 | 1.71 |
+| HRR G\|P | 10 | 98.52 ± 1.58 | 1.04 | 1.66 | 1.65 | 1.59 | 45.80 ± 2.29 | 0.93 | 1.61 | 1.60 | 1.56 |
+| HRR F\|D | 1 | 15.79 ± 0.24 | 0.98 | 1.58 | 1.55 | 1.82 | 7.80 ± 0.22 | 0.95 | 1.52 | 1.54 | 1.88 |
+| HRR F\|D | 2 | 24.71 ± 0.35 | 1.01 | 1.66 | 1.65 | 1.86 | 12.15 ± 0.33 | 0.94 | 1.58 | 1.59 | 1.88 |
+| HRR F\|D | 10 | 117.98 ± 3.06 | 0.97 | 1.83 | 1.81 | 1.82 | 53.58 ± 1.81 | 0.88 | 1.68 | 1.71 | 1.72 |
+| HRR H\|P | 1 | 20.07 ± 0.51 | 1.00 | 1.61 | 1.61 | 1.69 | 10.15 ± 0.21 | 0.99 | 1.72 | 1.73 | 1.80 |
+| HRR H\|P | 2 | 34.72 ± 0.67 | 1.03 | 1.71 | 1.70 | 1.81 | 17.53 ± 0.34 | 1.01 | 1.78 | 1.79 | 1.89 |
+| HRR H\|P | 10 | 191.81 ± 8.63 | 1.00 | 1.99 | 2.02 | 2.09 | 87.45 ± 4.16 | 0.92 | 1.89 | 1.90 | 1.98 |
+| HRR G\|D | 1 | 25.46 ± 0.39 | 0.98 | 1.44 | 1.42 | 1.72 | 13.20 ± 0.20 | 1.05 | 1.48 | 1.49 | 1.86 |
+| HRR G\|D | 2 | 42.05 ± 0.61 | 1.03 | 1.58 | 1.57 | 1.88 | 21.83 ± 0.45 | 1.06 | 1.67 | 1.67 | 2.01 |
+| HRR G\|D | 10 | 209.51 ± 9.65 | 0.88 | 1.93 | 1.93 | 2.07 | 112.66 ± 7.95 | 0.99 | 2.13 | 2.15 | 2.34 |
+| HRR F\|F | 1 | 30.47 ± 0.23 | 1.01 | 1.45 | 1.46 | 1.74 | 15.50 ± 0.41 | 0.86 | 1.48 | 1.48 | 1.75 |
+| HRR F\|F | 2 | 48.47 ± 0.62 | 1.03 | 1.54 | 1.53 | 1.82 | 25.07 ± 0.62 | 0.93 | 1.67 | 1.64 | 1.94 |
+| HRR F\|F | 10 | 259.73 ± 10.58 | 1.01 | 1.76 | 1.79 | 1.88 | 120.35 ± 4.44 | 0.96 | 1.81 | 1.81 | 1.92 |
+| HRR I\|P | 1 | 33.00 ± 0.42 | 0.97 | 1.77 | 1.78 | 1.88 | 16.72 ± 0.32 | 1.00 | 1.90 | 1.80 | 2.01 |
+| HRR I\|P | 2 | 58.14 ± 0.85 | 1.01 | 1.88 | 1.89 | 1.99 | 28.81 ± 0.53 | 1.01 | 1.95 | 1.94 | 2.07 |
+| HRR I\|P | 10 | 328.08 ± 5.83 | 0.97 | 2.13 | 2.13 | 2.34 | 143.03 ± 2.32 | 0.91 | 1.91 | 1.92 | 2.09 |
+| HRR H\|D | 1 | 42.98 ± 0.37 | 1.04 | 1.52 | 1.52 | 1.82 | 21.99 ± 1.30 | 1.08 | 1.53 | 1.56 | 1.89 |
+| HRR H\|D | 2 | 69.54 ± 1.72 | 1.06 | 1.49 | 1.37 | 1.86 | 35.60 ± 0.90 | 1.08 | 1.54 | 1.54 | 2.00 |
+| HRR H\|D | 10 | 371.51 ± 11.03 | 1.01 | 1.57 | 1.65 | 2.16 | 181.07 ± 5.31 | 1.00 | 1.59 | 1.69 | 2.14 |
+| HRR G\|F | 1 | 87.58 ± 1.23 | 1.61 | 2.44 | 2.45 | 3.14 | 43.93 ± 0.55 | 1.60 | 2.56 | 2.56 | 3.18 |
+| HRR G\|F | 2 | 118.58 ± 1.63 | 1.43 | 2.05 | 1.92 | 2.80 | 60.64 ± 0.78 | 1.46 | 2.20 | 2.21 | 2.97 |
+| HRR G\|F | 10 | 448.53 ± 9.25 | 1.15 | 2.05 | 2.03 | 2.34 | 217.17 ± 4.86 | 1.15 | 2.04 | 2.16 | 2.50 |
+| HRR J\|P | 1 | 51.18 ± 0.99 | 0.96 | 1.87 | 1.80 | 2.08 | 25.45 ± 0.48 | 0.98 | 1.94 | 1.95 | 2.23 |
+| HRR J\|P | 2 | 91.86 ± 1.46 | 0.99 | 1.65 | 1.67 | 2.00 | 46.18 ± 0.92 | 1.00 | 1.84 | 1.85 | 2.19 |
+| HRR J\|P | 10 | 499.69 ± 4.78 | 1.00 | 1.86 | 1.86 | 2.07 | 256.92 ± 7.27 | 1.02 | 2.13 | 2.00 | 2.37 |
+| HRR I\|D | 1 | 109.95 ± 4.62 | 1.49 | 2.62 | 2.61 | 3.09 | 59.58 ± 1.69 | 1.63 | 2.90 | 2.90 | 3.29 |
+| HRR I\|D | 2 | 156.37 ± 2.64 | 1.35 | 2.19 | 2.19 | 2.58 | 83.45 ± 1.31 | 1.46 | 2.38 | 2.00 | 2.80 |
+| HRR I\|D | 10 | 597.16 ± 8.42 | 1.08 | 2.14 | 2.09 | 2.31 | 309.45 ± 6.10 | 1.09 | 2.17 | 1.77 | 2.51 |
+| HRR H\|F | 1 | 132.79 ± 1.55 | 1.36 | 2.32 | 2.29 | 3.13 | 66.59 ± 3.08 | 1.44 | 2.42 | 2.40 | 3.19 |
+| HRR H\|F | 2 | 182.87 ± 2.21 | 1.27 | 1.84 | 1.77 | 2.75 | 91.70 ± 2.18 | 1.34 | 1.90 | 2.03 | 2.86 |
+| HRR H\|F | 10 | 657.78 ± 10.47 | 1.09 | 2.11 | 1.91 | 2.78 | 328.56 ± 10.14 | 1.08 | 2.37 | 2.36 | 2.76 |
+| HRR G\|G | 1 | 135.23 ± 3.17 | 1.20 | 1.72 | 1.69 | 2.60 | 70.65 ± 2.21 | 1.35 | 1.90 | 1.90 | 2.76 |
+| HRR G\|G | 2 | 188.05 ± 3.21 | 1.14 | 1.54 | 1.61 | 2.42 | 96.56 ± 2.25 | 1.30 | 1.73 | 1.73 | 2.57 |
+| HRR G\|G | 10 | 674.50 ± 7.44 | 1.05 | 2.24 | 2.32 | 2.96 | 340.89 ± 3.36 | 1.09 | 2.39 | 2.39 | 3.08 |
+| VRR P\|S same | 1 | 0.32 ± 0.02 | 0.98 | 0.98 | 0.99 | 1.00 | 0.17 ± 0.01 | 1.01 | 1.01 | 1.02 | 1.05 |
+| VRR P\|S same | 2 | 0.66 ± 0.05 | 1.01 | 0.99 | 1.16 | 1.15 | 0.37 ± 0.01 | 0.99 | 1.02 | 1.29 | 1.30 |
+| VRR P\|S same | 10 | 6.66 ± 0.98 | 0.91 | 0.88 | 3.27 | 3.55 | 2.29 ± 0.32 | 0.99 | 1.03 | 3.20 | 3.41 |
+| VRR D\|S same | 1 | 0.46 ± 0.05 | 1.02 | 1.01 | 1.01 | 0.99 | 0.24 ± 0.02 | 1.02 | 0.98 | 1.02 | 1.01 |
+| VRR D\|S same | 2 | 0.96 ± 0.09 | 1.00 | 0.98 | 1.00 | 1.00 | 0.49 ± 0.05 | 1.01 | 1.02 | 1.09 | 1.08 |
+| VRR D\|S same | 10 | 12.87 ± 0.53 | 1.00 | 0.99 | 2.25 | 2.38 | 4.56 ± 0.70 | 0.99 | 0.92 | 2.09 | 2.63 |
+| VRR P\|P same | 1 | 0.50 ± 0.02 | 0.99 | 1.07 | 1.02 | 1.01 | 0.28 ± 0.00 | 1.11 | 1.12 | 1.12 | 1.12 |
+| VRR P\|P same | 2 | 1.14 ± 0.07 | 1.02 | 1.02 | 1.11 | 1.14 | 0.59 ± 0.02 | 1.10 | 1.10 | 1.20 | 1.21 |
+| VRR P\|P same | 10 | 15.64 ± 0.64 | 0.92 | 0.95 | 2.65 | 2.78 | 5.31 ± 0.78 | 1.01 | 0.93 | 2.27 | 2.69 |
+| VRR F\|S same | 1 | 0.78 ± 0.04 | 1.23 | 1.35 | 1.01 | 1.00 | 0.38 ± 0.02 | 1.17 | 1.14 | 1.18 | 1.16 |
+| VRR F\|S same | 2 | 1.65 ± 0.07 | 1.09 | 1.13 | 1.46 | 1.45 | 0.83 ± 0.02 | 1.05 | 1.02 | 1.26 | 1.27 |
+| VRR F\|S same | 10 | 18.08 ± 0.72 | 1.00 | 0.96 | 2.78 | 3.03 | 7.09 ± 0.82 | 0.92 | 0.89 | 2.37 | 2.70 |
+| VRR D\|P same | 1 | 0.94 ± 0.09 | 1.10 | 1.07 | 1.09 | 1.07 | 0.43 ± 0.05 | 1.09 | 1.11 | 1.11 | 1.11 |
+| VRR D\|P same | 2 | 2.02 ± 0.05 | 0.98 | 0.99 | 1.43 | 1.38 | 0.93 ± 0.04 | 0.99 | 0.92 | 1.32 | 1.35 |
+| VRR D\|P same | 10 | 24.20 ± 1.03 | 0.93 | 1.07 | 3.49 | 3.54 | 7.61 ± 1.41 | 0.87 | 0.70 | 2.47 | 3.08 |
+| VRR G\|S same | 1 | 0.88 ± 0.03 | 1.00 | 0.99 | 0.99 | 1.00 | 0.43 ± 0.02 | 1.01 | 1.03 | 1.04 | 1.04 |
+| VRR G\|S same | 2 | 2.11 ± 0.02 | 1.01 | 1.01 | 1.13 | 1.13 | 1.05 ± 0.06 | 1.06 | 1.08 | 1.15 | 1.14 |
+| VRR G\|S same | 10 | 27.33 ± 0.74 | 1.04 | 1.21 | 2.46 | 2.43 | 10.45 ± 0.70 | 1.06 | 0.95 | 2.33 | 2.38 |
+| VRR F\|P same | 1 | 2.06 ± 0.29 | 0.94 | 0.86 | 1.02 | 1.00 | 0.72 ± 0.04 | 1.08 | 1.09 | 1.11 | 1.10 |
+| VRR F\|P same | 2 | 4.59 ± 0.16 | 1.05 | 0.99 | 1.61 | 1.62 | 1.62 ± 0.05 | 1.00 | 0.97 | 1.37 | 1.37 |
+| VRR F\|P same | 10 | 47.22 ± 5.04 | 1.15 | 1.50 | 3.75 | 3.67 | 13.75 ± 1.39 | 0.88 | 0.89 | 2.60 | 2.70 |
+| VRR D\|D same | 1 | 2.92 ± 0.59 | 1.05 | 1.07 | 1.06 | 1.11 | 0.84 ± 0.04 | 1.08 | 1.04 | 1.06 | 1.07 |
+| VRR D\|D same | 2 | 5.51 ± 0.28 | 1.02 | 0.97 | 1.67 | 1.70 | 2.00 ± 0.10 | 1.03 | 1.02 | 1.51 | 1.52 |
+| VRR D\|D same | 10 | 50.01 ± 1.94 | 0.95 | 1.31 | 3.92 | 3.98 | 15.58 ± 0.98 | 0.94 | 0.97 | 2.89 | 3.03 |
+| VRR H\|S same | 1 | 1.71 ± 0.11 | 0.92 | 0.92 | 0.95 | 1.02 | 0.81 ± 0.07 | 1.10 | 1.08 | 1.07 | 1.05 |
+| VRR H\|S same | 2 | 3.68 ± 0.15 | 1.02 | 1.02 | 1.39 | 1.39 | 1.77 ± 0.11 | 1.07 | 1.02 | 1.59 | 1.58 |
+| VRR H\|S same | 10 | 37.57 ± 1.42 | 0.96 | 1.23 | 3.15 | 3.19 | 13.32 ± 1.92 | 0.95 | 0.84 | 2.66 | 2.82 |
+| VRR G\|P same | 1 | 3.41 ± 0.04 | 0.95 | 0.89 | 1.01 | 1.03 | 1.11 ± 0.02 | 1.01 | 0.91 | 0.92 | 0.92 |
+| VRR G\|P same | 2 | 7.14 ± 0.24 | 0.99 | 0.92 | 1.76 | 1.75 | 2.66 ± 0.06 | 1.01 | 0.91 | 1.60 | 1.57 |
+| VRR G\|P same | 10 | 57.79 ± 3.47 | 0.95 | 1.48 | 4.22 | 4.39 | 20.50 ± 1.82 | 0.83 | 1.21 | 3.48 | 3.62 |
+| VRR F\|D same | 1 | 4.80 ± 0.55 | 1.01 | 1.08 | 1.05 | 1.09 | 1.84 ± 0.07 | 0.95 | 1.07 | 1.13 | 1.15 |
+| VRR F\|D same | 2 | 9.53 ± 0.34 | 0.99 | 0.96 | 1.78 | 1.83 | 4.18 ± 0.20 | 0.99 | 0.95 | 1.93 | 1.92 |
+| VRR F\|D same | 10 | 83.85 ± 5.23 | 0.96 | 1.62 | 5.55 | 5.73 | 46.70 ± 6.65 | 1.03 | 2.08 | 6.80 | 7.29 |
+| VRR I\|S same | 1 | 2.84 ± 0.07 | 1.01 | 1.03 | 1.06 | 1.03 | 1.39 ± 0.04 | 1.04 | 1.04 | 1.06 | 1.07 |
+| VRR I\|S same | 2 | 6.28 ± 0.18 | 0.95 | 1.05 | 1.57 | 1.57 | 2.95 ± 0.06 | 0.98 | 1.04 | 1.53 | 1.51 |
+| VRR I\|S same | 10 | 59.25 ± 8.70 | 0.91 | 1.46 | 3.31 | 3.33 | 23.42 ± 2.47 | 0.97 | 1.22 | 2.64 | 2.72 |
+| VRR H\|P same | 1 | 5.56 ± 0.16 | 1.01 | 1.07 | 1.09 | 1.12 | 2.78 ± 0.10 | 1.07 | 1.19 | 1.22 | 1.22 |
+| VRR H\|P same | 2 | 12.33 ± 0.23 | 1.01 | 1.05 | 2.11 | 2.09 | 5.69 ± 0.09 | 0.99 | 1.08 | 2.06 | 2.05 |
+| VRR H\|P same | 10 | 124.75 ± 14.37 | 0.99 | 1.99 | 5.54 | 5.59 | 54.60 ± 7.23 | 0.96 | 1.83 | 5.24 | 5.43 |
+| VRR G\|D same | 1 | 7.56 ± 0.13 | 0.97 | 1.07 | 1.08 | 1.08 | 3.75 ± 0.04 | 1.08 | 1.14 | 1.19 | 1.15 |
+| VRR G\|D same | 2 | 16.12 ± 0.31 | 1.00 | 1.02 | 1.99 | 2.01 | 7.72 ± 0.12 | 1.01 | 1.08 | 2.06 | 2.08 |
+| VRR G\|D same | 10 | 147.12 ± 4.71 | 0.91 | 1.56 | 5.95 | 6.03 | 67.11 ± 3.56 | 0.87 | 1.49 | 5.74 | 6.04 |
+| VRR F\|F same | 1 | 8.73 ± 1.13 | 0.99 | 1.05 | 1.11 | 1.10 | 4.35 ± 0.04 | 1.07 | 1.25 | 1.32 | 1.31 |
+| VRR F\|F same | 2 | 17.36 ± 0.11 | 1.00 | 1.02 | 1.92 | 1.92 | 8.41 ± 0.14 | 1.00 | 1.10 | 2.10 | 2.13 |
+| VRR F\|F same | 10 | 157.84 ± 7.17 | 1.04 | 1.52 | 6.20 | 6.24 | 77.74 ± 7.80 | 1.02 | 1.78 | 6.37 | 6.68 |
+| VRR J\|S same | 1 | 6.66 ± 0.53 | 0.96 | 1.26 | 1.30 | 1.26 | 3.25 ± 0.02 | 0.96 | 1.30 | 1.39 | 1.38 |
+| VRR J\|S same | 2 | 12.67 ± 0.53 | 0.97 | 1.17 | 1.81 | 1.84 | 6.21 ± 0.21 | 0.97 | 1.20 | 1.81 | 1.82 |
+| VRR J\|S same | 10 | 78.89 ± 8.76 | 1.04 | 1.28 | 3.71 | 3.73 | 42.84 ± 2.87 | 0.99 | 1.45 | 4.07 | 4.20 |
+| VRR I\|P same | 1 | 9.12 ± 0.14 | 0.97 | 1.13 | 1.05 | 1.13 | 4.38 ± 0.18 | 0.99 | 1.16 | 1.16 | 1.15 |
+| VRR I\|P same | 2 | 19.63 ± 0.60 | 0.99 | 1.03 | 2.33 | 2.34 | 9.24 ± 0.07 | 0.99 | 1.06 | 2.34 | 2.33 |
+| VRR I\|P same | 10 | 170.46 ± 22.66 | 0.98 | 1.42 | 6.90 | 6.96 | 88.35 ± 7.10 | 1.07 | 1.67 | 7.06 | 7.37 |
+| VRR H\|D same | 1 | 12.57 ± 0.17 | 1.00 | 1.04 | 0.96 | 1.03 | 6.13 ± 0.17 | 1.05 | 1.16 | 1.16 | 1.17 |
+| VRR H\|D same | 2 | 26.56 ± 0.62 | 1.01 | 1.01 | 2.30 | 2.30 | 12.27 ± 0.16 | 1.01 | 1.04 | 2.37 | 2.37 |
+| VRR H\|D same | 10 | 220.41 ± 5.29 | 0.96 | 1.55 | 7.26 | 7.61 | 110.56 ± 7.44 | 0.99 | 1.72 | 8.01 | 8.37 |
+| VRR G\|F same | 1 | 14.42 ± 0.37 | 0.91 | 1.05 | 1.04 | 1.07 | 6.38 ± 0.05 | 1.00 | 1.04 | 1.05 | 1.07 |
+| VRR G\|F same | 2 | 30.19 ± 0.44 | 1.00 | 1.03 | 2.24 | 2.20 | 13.30 ± 0.21 | 1.01 | 1.01 | 2.09 | 1.91 |
+| VRR G\|F same | 10 | 249.65 ± 4.52 | 1.02 | 1.79 | 8.03 | 8.10 | 118.77 ± 6.20 | 1.01 | 1.86 | 8.09 | 8.16 |
+| VRR K\|S same | 1 | 10.88 ± 0.11 | 0.99 | 1.50 | 1.50 | 1.52 | 5.62 ± 0.11 | 1.01 | 1.56 | 1.56 | 1.58 |
+| VRR K\|S same | 2 | 22.48 ± 0.33 | 1.00 | 1.44 | 2.03 | 2.03 | 10.93 ± 0.21 | 0.98 | 1.46 | 2.25 | 2.21 |
+| VRR K\|S same | 10 | 135.60 ± 5.66 | 0.96 | 1.41 | 5.05 | 5.08 | 67.30 ± 3.09 | 0.88 | 1.42 | 5.32 | 5.35 |
+| VRR J\|P same | 1 | 14.95 ± 0.18 | 0.99 | 1.01 | 1.02 | 0.97 | 7.20 ± 0.10 | 1.02 | 1.02 | 1.00 | 1.01 |
+| VRR J\|P same | 2 | 34.00 ± 2.04 | 1.02 | 1.03 | 2.48 | 2.48 | 15.00 ± 0.23 | 0.99 | 1.03 | 2.20 | 2.23 |
+| VRR J\|P same | 10 | 255.85 ± 8.50 | 0.95 | 1.29 | 7.63 | 7.51 | 130.87 ± 4.54 | 0.98 | 1.50 | 8.65 | 8.79 |
+| VRR I\|D same | 1 | 21.93 ± 3.21 | 1.04 | 1.09 | 1.09 | 1.07 | 8.66 ± 0.12 | 1.01 | 1.03 | 1.01 | 1.01 |
+| VRR I\|D same | 2 | 47.11 ± 6.72 | 1.02 | 1.04 | 2.70 | 2.78 | 18.69 ± 0.38 | 0.99 | 1.05 | 2.33 | 2.33 |
+| VRR I\|D same | 10 | 326.40 ± 3.94 | 1.01 | 1.64 | 8.79 | 8.91 | 155.06 ± 3.80 | 0.99 | 1.73 | 9.31 | 9.60 |
+| VRR H\|F same | 1 | 24.11 ± 0.59 | 1.04 | 1.02 | 0.98 | 0.98 | 9.76 ± 0.11 | 1.03 | 1.05 | 1.06 | 1.05 |
+| VRR H\|F same | 2 | 50.19 ± 0.72 | 1.00 | 1.03 | 2.38 | 2.40 | 21.29 ± 0.27 | 1.00 | 1.05 | 2.34 | 2.34 |
+| VRR H\|F same | 10 | 361.66 ± 7.66 | 1.00 | 1.61 | 8.57 | 8.64 | 169.86 ± 4.32 | 1.00 | 1.64 | 9.55 | 9.79 |
+| VRR G\|G same | 1 | 25.17 ± 0.27 | 1.05 | 1.00 | 0.98 | 0.99 | 10.15 ± 0.06 | 1.04 | 1.05 | 1.06 | 1.06 |
+| VRR G\|G same | 2 | 53.80 ± 1.36 | 1.03 | 1.04 | 2.37 | 2.44 | 22.08 ± 0.16 | 0.95 | 1.04 | 2.31 | 2.33 |
+| VRR G\|G same | 10 | 377.70 ± 3.08 | 1.01 | 1.60 | 8.74 | 8.81 | 175.66 ± 4.93 | 0.98 | 1.68 | 9.81 | 10.01 |
+| HRR P\|P same | 1 | 0.75 ± 0.01 | 0.99 | 0.92 | 1.07 | 0.75 | 0.40 ± 0.02 | 0.91 | 0.93 | 1.14 | 1.14 |
+| HRR P\|P same | 2 | 1.30 ± 0.06 | 0.98 | 0.91 | 1.22 | 1.29 | 0.66 ± 0.04 | 1.02 | 0.78 | 1.29 | 1.30 |
+| HRR P\|P same | 10 | 13.15 ± 0.73 | 0.97 | 0.98 | 2.11 | 2.31 | 5.04 ± 0.46 | 0.95 | 0.86 | 1.95 | 2.41 |
+| HRR D\|P same | 1 | 1.65 ± 0.02 | 1.18 | 1.31 | 1.56 | 1.58 | 0.71 ± 0.03 | 1.05 | 1.09 | 1.42 | 1.39 |
+| HRR D\|P same | 2 | 2.78 ± 0.07 | 1.08 | 1.32 | 1.93 | 1.91 | 1.19 ± 0.04 | 1.03 | 1.06 | 1.65 | 1.65 |
+| HRR D\|P same | 10 | 19.92 ± 0.82 | 1.02 | 1.09 | 2.87 | 3.09 | 8.59 ± 0.74 | 1.00 | 1.06 | 2.82 | 3.37 |
+| HRR F\|P same | 1 | 3.77 ± 0.50 | 1.02 | 1.47 | 1.68 | 1.71 | 1.09 ± 0.02 | 1.03 | 1.03 | 1.29 | 1.31 |
+| HRR F\|P same | 2 | 4.65 ± 0.11 | 0.98 | 1.27 | 1.64 | 1.65 | 1.72 ± 0.06 | 1.04 | 1.03 | 1.52 | 1.52 |
+| HRR F\|P same | 10 | 27.73 ± 0.68 | 0.98 | 1.17 | 2.15 | 2.19 | 11.35 ± 0.89 | 1.02 | 0.94 | 2.19 | 2.34 |
+| HRR D\|D same | 1 | 4.15 ± 0.36 | 1.03 | 1.31 | 1.48 | 1.55 | 1.25 ± 0.01 | 1.02 | 1.02 | 1.20 | 1.21 |
+| HRR D\|D same | 2 | 5.16 ± 0.08 | 0.99 | 1.26 | 1.59 | 1.58 | 1.89 ± 0.03 | 1.01 | 1.04 | 1.49 | 1.45 |
+| HRR D\|D same | 10 | 28.84 ± 0.95 | 0.97 | 1.10 | 2.19 | 2.22 | 12.11 ± 1.17 | 1.05 | 1.08 | 2.25 | 2.36 |
+| HRR G\|P same | 1 | 5.78 ± 0.30 | 0.99 | 1.27 | 1.67 | 1.71 | 2.13 ± 0.10 | 0.95 | 1.20 | 1.54 | 1.50 |
+| HRR G\|P same | 2 | 7.62 ± 0.29 | 1.01 | 1.25 | 1.88 | 1.90 | 3.19 ± 0.28 | 0.97 | 1.19 | 1.90 | 1.92 |
+| HRR G\|P same | 10 | 41.00 ± 1.07 | 1.00 | 1.20 | 2.98 | 2.99 | 16.84 ± 1.06 | 0.96 | 1.05 | 2.80 | 3.00 |
+| HRR F\|D same | 1 | 6.76 ± 0.40 | 1.01 | 1.17 | 1.49 | 1.54 | 2.95 ± 0.04 | 1.01 | 1.22 | 1.71 | 1.72 |
+| HRR F\|D same | 2 | 8.52 ± 0.12 | 1.02 | 1.18 | 1.66 | 1.67 | 4.01 ± 0.24 | 1.01 | 1.16 | 1.88 | 1.87 |
+| HRR F\|D same | 10 | 42.26 ± 1.08 | 1.00 | 1.21 | 2.79 | 2.80 | 17.53 ± 1.74 | 0.95 | 1.03 | 2.52 | 2.81 |
+| HRR H\|P same | 1 | 8.26 ± 0.17 | 0.98 | 1.10 | 1.61 | 1.65 | 3.96 ± 0.03 | 1.02 | 1.15 | 1.77 | 1.77 |
+| HRR H\|P same | 2 | 11.74 ± 0.14 | 1.00 | 1.11 | 1.97 | 2.00 | 5.66 ± 0.29 | 1.03 | 1.15 | 2.06 | 2.05 |
+| HRR H\|P same | 10 | 71.40 ± 2.10 | 1.10 | 1.49 | 3.17 | 3.21 | 25.12 ± 2.24 | 0.83 | 1.03 | 2.41 | 2.49 |
+| HRR G\|D same | 1 | 9.85 ± 0.15 | 0.99 | 1.04 | 1.33 | 1.33 | 4.93 ± 0.12 | 1.07 | 1.08 | 1.45 | 1.46 |
+| HRR G\|D same | 2 | 13.56 ± 0.31 | 1.03 | 1.08 | 1.66 | 1.67 | 6.65 ± 0.25 | 1.03 | 1.13 | 1.78 | 1.80 |
+| HRR G\|D same | 10 | 74.42 ± 1.82 | 1.03 | 1.51 | 3.08 | 3.13 | 27.98 ± 3.25 | 0.93 | 1.16 | 2.42 | 2.44 |
+| HRR F\|F same | 1 | 10.67 ± 0.53 | 1.00 | 1.02 | 1.31 | 1.28 | 5.06 ± 0.08 | 1.04 | 1.03 | 1.42 | 1.40 |
+| HRR F\|F same | 2 | 14.21 ± 0.38 | 1.02 | 1.07 | 1.55 | 1.56 | 6.81 ± 0.30 | 1.03 | 1.10 | 1.73 | 1.74 |
+| HRR F\|F same | 10 | 74.98 ± 0.67 | 1.20 | 1.51 | 2.99 | 3.01 | 28.87 ± 1.76 | 0.96 | 1.18 | 2.48 | 2.53 |
+| HRR I\|P same | 1 | 13.52 ± 0.73 | 1.00 | 1.19 | 1.78 | 1.78 | 6.46 ± 0.20 | 0.96 | 1.25 | 1.83 | 1.83 |
+| HRR I\|P same | 2 | 19.53 ± 0.56 | 1.00 | 1.18 | 2.35 | 2.35 | 9.50 ± 0.31 | 0.96 | 1.27 | 2.43 | 2.43 |
+| HRR I\|P same | 10 | 81.10 ± 3.34 | 1.01 | 1.12 | 3.41 | 3.33 | 42.67 ± 2.68 | 0.88 | 1.20 | 3.51 | 3.60 |
+| HRR H\|D same | 1 | 15.95 ± 0.17 | 0.98 | 1.09 | 1.51 | 1.49 | 7.78 ± 0.09 | 0.95 | 1.26 | 1.54 | 1.58 |
+| HRR H\|D same | 2 | 22.39 ± 0.32 | 1.00 | 1.11 | 1.93 | 1.95 | 11.33 ± 0.59 | 0.99 | 1.34 | 2.05 | 2.11 |
+| HRR H\|D same | 10 | 87.18 ± 3.27 | 0.99 | 1.11 | 2.96 | 3.02 | 49.27 ± 2.63 | 1.00 | 1.36 | 3.36 | 3.56 |
+| HRR G\|F same | 1 | 17.40 ± 0.40 | 0.96 | 1.05 | 1.37 | 1.41 | 8.37 ± 0.10 | 0.95 | 1.10 | 1.38 | 1.38 |
+| HRR G\|F same | 2 | 23.83 ± 0.49 | 0.98 | 1.08 | 1.77 | 1.78 | 11.73 ± 0.53 | 0.96 | 1.15 | 1.81 | 1.82 |
+| HRR G\|F same | 10 | 94.86 ± 3.96 | 1.07 | 1.17 | 3.04 | 3.11 | 50.64 ± 3.01 | 0.95 | 1.36 | 3.46 | 3.55 |
+| HRR J\|P same | 1 | 19.30 ± 1.00 | 1.07 | 1.18 | 1.59 | 1.63 | 9.08 ± 0.12 | 1.00 | 1.26 | 1.41 | 1.42 |
+| HRR J\|P same | 2 | 30.67 ± 0.36 | 1.00 | 1.23 | 2.28 | 2.31 | 14.58 ± 0.32 | 0.96 | 1.34 | 2.15 | 2.16 |
+| HRR J\|P same | 10 | 143.71 ± 1.63 | 0.85 | 1.37 | 4.38 | 4.50 | 81.63 ± 6.23 | 0.92 | 1.58 | 5.45 | 5.55 |
+| HRR I\|D same | 1 | 23.54 ± 0.25 | 1.03 | 1.10 | 1.55 | 1.56 | 11.54 ± 0.21 | 1.02 | 1.31 | 1.55 | 1.55 |
+| HRR I\|D same | 2 | 34.97 ± 0.43 | 0.99 | 1.17 | 2.06 | 2.07 | 17.32 ± 1.03 | 0.98 | 1.39 | 2.21 | 2.19 |
+| HRR I\|D same | 10 | 149.01 ± 2.44 | 0.86 | 1.32 | 3.95 | 3.97 | 77.38 ± 3.60 | 0.87 | 1.39 | 4.68 | 4.79 |
+| HRR H\|F same | 1 | 36.96 ± 1.28 | 1.01 | 1.54 | 1.93 | 1.93 | 17.50 ± 0.41 | 1.09 | 1.32 | 1.96 | 1.97 |
+| HRR H\|F same | 2 | 48.26 ± 1.08 | 0.98 | 1.44 | 2.32 | 2.32 | 22.88 ± 0.53 | 1.03 | 1.35 | 2.44 | 2.44 |
+| HRR H\|F same | 10 | 170.53 ± 5.71 | 0.88 | 1.41 | 4.06 | 4.09 | 83.60 ± 1.06 | 0.88 | 1.48 | 4.68 | 4.83 |
+| HRR G\|G same | 1 | 41.17 ± 2.01 | 1.11 | 1.62 | 2.02 | 2.01 | 19.69 ± 0.73 | 1.08 | 1.63 | 2.15 | 2.15 |
+| HRR G\|G same | 2 | 52.48 ± 2.48 | 1.05 | 1.51 | 2.36 | 2.39 | 25.11 ± 0.65 | 1.04 | 1.57 | 2.62 | 2.65 |
+| HRR G\|G same | 10 | 167.50 ± 4.78 | 0.85 | 1.46 | 3.84 | 3.87 | 90.15 ± 5.53 | 0.94 | 1.58 | 4.92 | 5.08 |
+
+### 8.19 All rounds, every Cartesian kernel, clang 22.1, 192-point batches
+
+| kernel | nprim | double: original (ns per point) | r1 | r2 | r3 | r4 | float: original (ns per point) | r1 | r2 | r3 | r4 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| VRR P\|S | 1 | 0.38 ± 0.03 | 1.03 | 1.03 | 1.03 | 1.03 | 0.20 ± 0.01 | 1.09 | 1.08 | 1.07 | 1.09 |
+| VRR P\|S | 2 | 0.79 ± 0.06 | 1.04 | 1.05 | 1.05 | 1.05 | 0.42 ± 0.04 | 1.11 | 1.10 | 1.10 | 1.08 |
+| VRR P\|S | 10 | 7.74 ± 0.09 | 0.96 | 0.94 | 0.96 | 0.97 | 2.92 ± 0.28 | 1.04 | 1.09 | 1.02 | 1.05 |
+| VRR D\|S | 1 | 0.49 ± 0.05 | 0.97 | 1.02 | 0.98 | 1.04 | 0.26 ± 0.02 | 1.04 | 1.09 | 1.08 | 1.08 |
+| VRR D\|S | 2 | 0.97 ± 0.07 | 1.01 | 1.01 | 1.00 | 1.02 | 0.51 ± 0.04 | 1.00 | 1.02 | 1.02 | 1.02 |
+| VRR D\|S | 10 | 11.88 ± 0.56 | 1.03 | 1.10 | 1.10 | 1.08 | 5.25 ± 0.93 | 1.08 | 1.06 | 1.06 | 1.08 |
+| VRR P\|P | 1 | 0.78 ± 0.02 | 1.28 | 1.21 | 1.22 | 1.25 | 0.39 ± 0.01 | 1.18 | 1.19 | 1.20 | 1.21 |
+| VRR P\|P | 2 | 1.59 ± 0.03 | 1.22 | 1.22 | 1.21 | 1.20 | 0.82 ± 0.04 | 1.17 | 1.17 | 1.18 | 1.18 |
+| VRR P\|P | 10 | 16.62 ± 0.56 | 1.04 | 1.03 | 1.01 | 1.02 | 6.63 ± 0.90 | 1.04 | 1.01 | 0.95 | 1.02 |
+| VRR F\|S | 1 | 1.11 ± 0.03 | 0.98 | 1.15 | 1.14 | 1.15 | 0.57 ± 0.00 | 1.00 | 1.16 | 1.15 | 1.16 |
+| VRR F\|S | 2 | 2.37 ± 0.10 | 1.02 | 1.15 | 1.18 | 1.19 | 1.17 ± 0.01 | 1.00 | 1.15 | 1.15 | 1.15 |
+| VRR F\|S | 10 | 22.97 ± 0.66 | 1.15 | 1.32 | 1.31 | 1.34 | 9.89 ± 1.37 | 1.11 | 1.21 | 1.15 | 1.08 |
+| VRR D\|P | 1 | 3.34 ± 0.78 | 2.27 | 2.49 | 2.43 | 2.49 | 1.20 ± 0.27 | 1.61 | 1.75 | 1.75 | 1.76 |
+| VRR D\|P | 2 | 6.27 ± 1.29 | 2.07 | 2.12 | 2.08 | 2.11 | 2.47 ± 0.51 | 1.63 | 1.72 | 1.73 | 1.70 |
+| VRR D\|P | 10 | 35.86 ± 5.17 | 1.21 | 1.14 | 1.16 | 1.15 | 15.07 ± 1.94 | 1.48 | 1.44 | 1.42 | 1.32 |
+| VRR G\|S | 1 | 2.75 ± 0.30 | 1.15 | 1.39 | 1.39 | 1.46 | 1.30 ± 0.01 | 1.06 | 1.29 | 1.29 | 1.39 |
+| VRR G\|S | 2 | 5.93 ± 0.62 | 1.13 | 1.48 | 1.50 | 1.55 | 2.83 ± 0.18 | 1.06 | 1.39 | 1.39 | 1.49 |
+| VRR G\|S | 10 | 40.38 ± 4.04 | 1.06 | 1.11 | 1.12 | 1.15 | 17.02 ± 1.59 | 0.99 | 1.47 | 1.45 | 1.45 |
+| VRR F\|P | 1 | 10.10 ± 0.44 | 3.09 | 3.77 | 3.72 | 3.79 | 4.56 ± 0.34 | 2.74 | 3.36 | 3.33 | 3.45 |
+| VRR F\|P | 2 | 20.38 ± 0.69 | 2.73 | 3.39 | 3.29 | 3.37 | 8.90 ± 0.76 | 2.48 | 3.14 | 3.20 | 3.25 |
+| VRR F\|P | 10 | 113.39 ± 4.49 | 1.63 | 2.81 | 2.78 | 2.83 | 48.74 ± 4.41 | 2.07 | 2.57 | 2.63 | 2.63 |
+| VRR D\|D | 1 | 10.34 ± 0.27 | 2.15 | 2.77 | 2.74 | 3.03 | 5.87 ± 0.24 | 2.41 | 2.78 | 2.80 | 3.35 |
+| VRR D\|D | 2 | 21.08 ± 1.14 | 1.71 | 2.22 | 2.20 | 2.21 | 12.34 ± 0.60 | 2.05 | 2.64 | 2.64 | 3.08 |
+| VRR D\|D | 10 | 120.66 ± 14.31 | 1.34 | 2.12 | 2.11 | 2.53 | 68.40 ± 4.54 | 1.73 | 2.56 | 2.57 | 2.96 |
+| VRR H\|S | 1 | 5.13 ± 0.17 | 1.10 | 1.38 | 1.38 | 1.48 | 2.64 ± 0.12 | 1.13 | 1.44 | 1.40 | 1.53 |
+| VRR H\|S | 2 | 11.20 ± 0.57 | 1.12 | 1.52 | 1.52 | 1.56 | 5.52 ± 0.14 | 1.14 | 1.53 | 1.52 | 1.52 |
+| VRR H\|S | 10 | 70.64 ± 3.80 | 1.19 | 1.32 | 1.40 | 1.42 | 32.92 ± 1.34 | 1.09 | 1.43 | 1.43 | 1.62 |
+| VRR G\|P | 1 | 19.40 ± 0.86 | 2.34 | 3.96 | 3.98 | 4.15 | 10.51 ± 0.97 | 2.56 | 4.24 | 4.22 | 4.44 |
+| VRR G\|P | 2 | 40.52 ± 2.37 | 2.35 | 3.71 | 3.68 | 3.72 | 21.22 ± 1.76 | 2.27 | 4.08 | 4.07 | 4.08 |
+| VRR G\|P | 10 | 223.32 ± 19.78 | 2.01 | 3.14 | 3.21 | 3.43 | 114.99 ± 9.89 | 1.80 | 3.48 | 3.52 | 3.62 |
+| VRR F\|D | 1 | 28.83 ± 1.86 | 2.13 | 3.03 | 3.03 | 4.22 | 14.51 ± 0.75 | 1.97 | 2.97 | 2.97 | 4.24 |
+| VRR F\|D | 2 | 58.76 ± 4.46 | 1.91 | 2.68 | 2.66 | 3.41 | 30.62 ± 2.48 | 1.88 | 2.87 | 2.86 | 3.32 |
+| VRR F\|D | 10 | 329.90 ± 21.45 | 1.48 | 3.65 | 3.66 | 4.00 | 174.28 ± 10.80 | 1.60 | 3.82 | 3.89 | 4.39 |
+| VRR I\|S | 1 | 9.79 ± 0.66 | 1.18 | 1.71 | 1.70 | 1.74 | 4.96 ± 0.27 | 1.17 | 1.69 | 1.68 | 1.81 |
+| VRR I\|S | 2 | 20.70 ± 1.07 | 1.14 | 1.76 | 1.74 | 1.80 | 10.61 ± 0.67 | 1.11 | 1.79 | 1.78 | 1.90 |
+| VRR I\|S | 10 | 122.58 ± 4.18 | 1.07 | 1.68 | 1.66 | 1.71 | 60.27 ± 1.55 | 1.05 | 1.58 | 1.58 | 1.67 |
+| VRR H\|P | 1 | 36.55 ± 2.10 | 2.32 | 4.07 | 4.09 | 4.26 | 19.35 ± 1.17 | 2.39 | 4.28 | 4.27 | 4.62 |
+| VRR H\|P | 2 | 73.92 ± 6.99 | 2.30 | 3.59 | 3.65 | 3.78 | 38.26 ± 2.34 | 2.25 | 3.97 | 3.97 | 3.99 |
+| VRR H\|P | 10 | 408.12 ± 25.64 | 1.82 | 3.72 | 3.79 | 3.64 | 213.68 ± 15.91 | 1.72 | 4.08 | 4.14 | 4.18 |
+| VRR G\|D | 1 | 57.43 ± 4.10 | 2.29 | 3.55 | 3.49 | 3.58 | 28.49 ± 1.82 | 2.08 | 3.33 | 3.37 | 3.52 |
+| VRR G\|D | 2 | 123.21 ± 10.78 | 2.24 | 3.06 | 3.07 | 3.46 | 58.73 ± 3.55 | 2.01 | 3.11 | 3.13 | 3.32 |
+| VRR G\|D | 10 | 664.87 ± 43.84 | 1.93 | 3.29 | 3.46 | 3.60 | 311.89 ± 29.08 | 1.80 | 3.71 | 3.74 | 3.87 |
+| VRR F\|F | 1 | 56.11 ± 3.33 | 1.60 | 2.60 | 2.58 | 2.70 | 29.77 ± 0.74 | 1.55 | 2.73 | 2.73 | 2.90 |
+| VRR F\|F | 2 | 114.78 ± 7.10 | 1.55 | 2.34 | 2.32 | 2.25 | 61.59 ± 1.09 | 1.55 | 2.41 | 2.42 | 2.75 |
+| VRR F\|F | 10 | 623.00 ± 37.68 | 1.37 | 2.65 | 2.64 | 2.78 | 332.14 ± 4.23 | 1.46 | 3.07 | 3.09 | 3.35 |
+| VRR J\|S | 1 | 17.60 ± 1.07 | 1.16 | 1.89 | 1.92 | 2.11 | 8.66 ± 0.29 | 1.19 | 1.91 | 1.91 | 2.07 |
+| VRR J\|S | 2 | 35.49 ± 1.76 | 1.07 | 1.86 | 1.86 | 2.05 | 17.72 ± 0.39 | 1.12 | 1.91 | 1.91 | 2.09 |
+| VRR J\|S | 10 | 208.65 ± 7.87 | 1.05 | 1.78 | 1.80 | 2.01 | 100.91 ± 5.89 | 0.99 | 1.77 | 1.79 | 1.99 |
+| VRR I\|P | 1 | 76.26 ± 0.25 | 2.88 | 5.06 | 4.98 | 5.34 | 38.39 ± 0.38 | 2.88 | 4.99 | 5.02 | 5.44 |
+| VRR I\|P | 2 | 176.03 ± 43.74 | 3.32 | 5.19 | 5.16 | 5.79 | 77.52 ± 1.05 | 2.94 | 5.03 | 5.03 | 5.27 |
+| VRR I\|P | 10 | 1011.50 ± 401.10 | 3.10 | 4.76 | 4.48 | 4.72 | 416.04 ± 9.81 | 2.56 | 4.06 | 4.16 | 4.80 |
+| VRR H\|D | 1 | 124.45 ± 1.05 | 2.84 | 5.16 | 5.00 | 5.41 | 60.45 ± 0.15 | 2.65 | 4.73 | 4.69 | 5.12 |
+| VRR H\|D | 2 | 253.92 ± 3.73 | 2.72 | 4.36 | 4.41 | 4.89 | 127.13 ± 10.85 | 2.77 | 4.49 | 4.49 | 4.44 |
+| VRR H\|D | 10 | 1320.45 ± 12.50 | 2.44 | 4.53 | 4.58 | 4.96 | 682.44 ± 98.81 | 2.52 | 4.79 | 5.09 | 5.73 |
+| VRR G\|F | 1 | 135.26 ± 0.87 | 1.76 | 4.47 | 4.39 | 4.59 | 68.54 ± 1.44 | 2.12 | 4.34 | 4.33 | 4.33 |
+| VRR G\|F | 2 | 274.88 ± 3.01 | 1.83 | 3.69 | 3.69 | 3.76 | 137.86 ± 1.60 | 1.90 | 4.03 | 3.99 | 3.49 |
+| VRR G\|F | 10 | 1449.83 ± 18.11 | 1.86 | 4.64 | 4.67 | 4.80 | 727.12 ± 7.89 | 1.74 | 5.02 | 5.04 | 5.22 |
+| VRR K\|S | 1 | 28.54 ± 0.71 | 1.14 | 2.13 | 2.12 | 2.44 | 14.70 ± 0.25 | 1.18 | 2.12 | 2.13 | 2.46 |
+| VRR K\|S | 2 | 54.15 ± 1.46 | 1.03 | 1.89 | 1.90 | 2.19 | 27.51 ± 1.39 | 1.03 | 1.96 | 1.97 | 2.23 |
+| VRR K\|S | 10 | 308.14 ± 9.07 | 0.98 | 1.84 | 1.84 | 2.04 | 156.59 ± 11.61 | 0.93 | 1.96 | 1.93 | 2.14 |
+| VRR J\|P | 1 | 121.53 ± 0.84 | 3.02 | 5.31 | 5.04 | 6.05 | 61.32 ± 0.73 | 2.97 | 5.34 | 5.34 | 6.03 |
+| VRR J\|P | 2 | 249.36 ± 3.59 | 3.05 | 4.91 | 4.94 | 5.52 | 144.70 ± 44.36 | 3.54 | 6.19 | 5.94 | 7.15 |
+| VRR J\|P | 10 | 1311.59 ± 15.12 | 2.73 | 4.50 | 4.50 | 5.08 | 845.01 ± 413.77 | 3.40 | 6.12 | 5.93 | 6.71 |
+| VRR I\|D | 1 | 222.03 ± 1.43 | 3.55 | 6.33 | 5.07 | 6.76 | 107.00 ± 0.63 | 3.15 | 6.15 | 6.15 | 7.06 |
+| VRR I\|D | 2 | 447.60 ± 3.70 | 3.28 | 6.07 | 5.47 | 5.75 | 215.53 ± 1.32 | 3.14 | 5.83 | 5.83 | 5.97 |
+| VRR I\|D | 10 | 2292.82 ± 20.56 | 2.83 | 6.27 | 6.28 | 6.52 | 1108.26 ± 5.79 | 2.89 | 6.52 | 6.47 | 7.01 |
+| VRR H\|F | 1 | 265.72 ± 1.43 | 2.52 | 5.67 | 5.65 | 6.00 | 129.34 ± 1.23 | 2.51 | 5.77 | 5.75 | 6.20 |
+| VRR H\|F | 2 | 542.49 ± 2.24 | 2.31 | 5.53 | 5.55 | 5.88 | 275.42 ± 22.93 | 2.48 | 5.60 | 5.53 | 6.16 |
+| VRR H\|F | 10 | 2789.84 ± 12.71 | 2.12 | 5.63 | 5.70 | 6.62 | 1475.76 ± 204.53 | 2.34 | 6.21 | 6.66 | 7.63 |
+| VRR G\|G | 1 | 251.16 ± 1.12 | 1.74 | 4.63 | 4.56 | 4.25 | 126.82 ± 0.99 | 1.63 | 4.45 | 4.45 | 4.81 |
+| VRR G\|G | 2 | 520.12 ± 20.43 | 1.33 | 4.30 | 4.31 | 4.34 | 258.52 ± 2.16 | 1.07 | 4.17 | 4.18 | 4.36 |
+| VRR G\|G | 10 | 2727.50 ± 190.18 | 1.14 | 4.54 | 4.63 | 4.99 | 1356.35 ± 16.16 | 0.85 | 4.94 | 4.74 | 4.92 |
+| HRR P\|P | 1 | 1.48 ± 0.03 | 1.17 | 1.47 | 1.55 | 1.62 | 0.66 ± 0.02 | 1.13 | 1.27 | 1.26 | 1.26 |
+| HRR P\|P | 2 | 2.34 ± 0.10 | 1.19 | 1.44 | 1.44 | 1.44 | 1.11 ± 0.03 | 1.12 | 1.22 | 1.21 | 1.23 |
+| HRR P\|P | 10 | 16.98 ± 0.29 | 1.00 | 1.03 | 1.08 | 0.99 | 6.71 ± 1.16 | 0.99 | 0.82 | 0.81 | 0.90 |
+| HRR D\|P | 1 | 2.79 ± 0.03 | 1.01 | 1.41 | 1.41 | 1.41 | 1.58 ± 0.29 | 1.00 | 1.58 | 1.57 | 1.58 |
+| HRR D\|P | 2 | 4.13 ± 0.08 | 1.01 | 1.31 | 1.30 | 1.30 | 2.16 ± 0.20 | 1.01 | 1.33 | 1.33 | 1.33 |
+| HRR D\|P | 10 | 27.90 ± 1.21 | 1.00 | 1.16 | 1.15 | 1.22 | 10.71 ± 1.28 | 0.90 | 0.91 | 0.91 | 0.89 |
+| HRR F\|P | 1 | 7.71 ± 0.59 | 1.33 | 1.83 | 1.87 | 1.84 | 4.13 ± 0.42 | 1.47 | 2.02 | 2.04 | 2.11 |
+| HRR F\|P | 2 | 12.80 ± 1.44 | 1.39 | 1.94 | 1.95 | 2.03 | 6.68 ± 0.59 | 1.54 | 2.08 | 2.11 | 2.20 |
+| HRR F\|P | 10 | 65.35 ± 5.76 | 1.27 | 1.89 | 1.87 | 1.89 | 30.27 ± 2.11 | 1.34 | 1.76 | 1.72 | 1.80 |
+| HRR D\|D | 1 | 10.07 ± 0.62 | 1.41 | 2.17 | 2.16 | 2.14 | 4.75 ± 0.13 | 1.57 | 2.22 | 2.23 | 2.22 |
+| HRR D\|D | 2 | 17.34 ± 1.15 | 1.59 | 2.39 | 2.38 | 2.28 | 7.89 ± 0.20 | 1.66 | 2.30 | 2.30 | 2.29 |
+| HRR D\|D | 10 | 84.49 ± 3.97 | 1.36 | 2.07 | 2.06 | 2.01 | 35.48 ± 2.20 | 1.58 | 1.92 | 1.92 | 1.90 |
+| HRR G\|P | 1 | 15.01 ± 0.61 | 1.48 | 2.15 | 2.17 | 2.20 | 7.15 ± 0.39 | 1.42 | 2.05 | 2.05 | 2.03 |
+| HRR G\|P | 2 | 26.89 ± 1.07 | 1.41 | 2.39 | 2.38 | 2.46 | 12.47 ± 0.79 | 1.34 | 2.23 | 2.22 | 2.30 |
+| HRR G\|P | 10 | 138.94 ± 10.24 | 1.28 | 2.42 | 2.39 | 2.50 | 61.03 ± 4.16 | 1.23 | 2.16 | 2.16 | 2.28 |
+| HRR F\|D | 1 | 19.32 ± 1.25 | 1.40 | 1.74 | 1.75 | 2.21 | 9.75 ± 0.87 | 1.32 | 1.80 | 1.81 | 2.36 |
+| HRR F\|D | 2 | 32.85 ± 2.47 | 1.40 | 2.05 | 2.03 | 2.44 | 16.40 ± 1.96 | 1.37 | 2.10 | 2.11 | 2.54 |
+| HRR F\|D | 10 | 166.79 ± 11.79 | 1.36 | 2.36 | 2.36 | 2.71 | 84.28 ± 11.46 | 1.39 | 2.45 | 2.41 | 2.86 |
+| HRR H\|P | 1 | 24.28 ± 1.12 | 1.35 | 2.04 | 2.03 | 2.01 | 12.56 ± 0.69 | 1.21 | 2.19 | 2.18 | 2.24 |
+| HRR H\|P | 2 | 44.91 ± 4.20 | 1.39 | 2.14 | 2.29 | 2.31 | 22.13 ± 1.02 | 1.24 | 2.32 | 2.32 | 2.46 |
+| HRR H\|P | 10 | 252.51 ± 28.52 | 1.34 | 2.75 | 2.76 | 2.84 | 117.92 ± 6.84 | 1.24 | 2.64 | 2.65 | 2.84 |
+| HRR G\|D | 1 | 31.31 ± 2.17 | 1.24 | 1.79 | 1.79 | 2.25 | 15.85 ± 1.86 | 1.21 | 1.81 | 1.80 | 2.33 |
+| HRR G\|D | 2 | 54.88 ± 4.22 | 1.31 | 2.09 | 2.03 | 2.51 | 27.18 ± 3.48 | 1.28 | 2.09 | 2.08 | 2.63 |
+| HRR G\|D | 10 | 282.26 ± 25.40 | 1.15 | 2.43 | 2.43 | 2.79 | 138.13 ± 11.42 | 1.20 | 2.38 | 2.38 | 2.87 |
+| HRR F\|F | 1 | 37.61 ± 4.48 | 1.14 | 1.33 | 1.32 | 1.85 | 20.35 ± 2.01 | 1.23 | 1.49 | 1.49 | 1.99 |
+| HRR F\|F | 2 | 62.53 ± 9.00 | 1.23 | 1.62 | 1.62 | 2.17 | 32.97 ± 3.03 | 1.29 | 1.79 | 1.77 | 2.30 |
+| HRR F\|F | 10 | 299.11 ± 36.10 | 1.26 | 1.81 | 1.83 | 2.13 | 150.17 ± 13.74 | 1.21 | 1.83 | 1.83 | 2.22 |
+| HRR I\|P | 1 | 37.30 ± 2.53 | 1.20 | 2.09 | 2.09 | 2.23 | 20.55 ± 1.23 | 1.26 | 2.41 | 2.39 | 2.58 |
+| HRR I\|P | 2 | 67.48 ± 4.58 | 1.21 | 2.19 | 2.18 | 2.42 | 37.14 ± 2.83 | 1.30 | 2.55 | 2.55 | 2.78 |
+| HRR I\|P | 10 | 354.57 ± 17.40 | 1.15 | 2.40 | 2.41 | 2.69 | 188.78 ± 9.70 | 1.22 | 2.64 | 2.60 | 2.88 |
+| HRR H\|D | 1 | 53.42 ± 5.05 | 1.17 | 1.74 | 1.74 | 2.37 | 25.49 ± 0.58 | 1.23 | 1.74 | 1.74 | 2.28 |
+| HRR H\|D | 2 | 93.00 ± 10.26 | 1.22 | 2.00 | 1.81 | 2.61 | 43.94 ± 1.99 | 1.23 | 1.95 | 1.95 | 2.49 |
+| HRR H\|D | 10 | 475.26 ± 50.03 | 1.22 | 2.13 | 2.23 | 2.70 | 222.78 ± 11.64 | 1.21 | 2.16 | 2.18 | 2.75 |
+| HRR G\|F | 1 | 66.36 ± 6.82 | 1.22 | 1.60 | 1.60 | 1.99 | 32.07 ± 2.53 | 1.18 | 1.41 | 1.41 | 1.93 |
+| HRR G\|F | 2 | 112.34 ± 12.39 | 1.33 | 1.91 | 1.92 | 2.45 | 53.18 ± 4.52 | 1.21 | 1.77 | 1.74 | 2.32 |
+| HRR G\|F | 10 | 532.57 ± 53.23 | 1.40 | 2.14 | 2.16 | 2.87 | 265.86 ± 12.93 | 1.24 | 2.27 | 2.36 | 3.06 |
+| HRR J\|P | 1 | 56.36 ± 3.89 | 1.26 | 2.06 | 2.01 | 2.39 | 27.64 ± 1.60 | 1.18 | 2.11 | 2.12 | 2.47 |
+| HRR J\|P | 2 | 105.97 ± 7.00 | 1.32 | 2.03 | 2.04 | 2.47 | 49.40 ± 3.59 | 1.19 | 2.03 | 2.02 | 2.49 |
+| HRR J\|P | 10 | 559.85 ± 19.11 | 1.28 | 2.04 | 2.14 | 2.56 | 260.10 ± 14.31 | 1.18 | 2.06 | 1.94 | 2.44 |
+| HRR I\|D | 1 | 78.33 ± 7.98 | 1.23 | 1.90 | 1.88 | 2.18 | 39.61 ± 2.37 | 1.28 | 1.85 | 1.93 | 2.19 |
+| HRR I\|D | 2 | 137.54 ± 14.89 | 1.25 | 2.04 | 2.03 | 2.28 | 68.91 ± 4.31 | 1.33 | 2.08 | 2.13 | 2.20 |
+| HRR I\|D | 10 | 678.28 ± 72.54 | 1.23 | 2.26 | 2.24 | 2.76 | 344.16 ± 22.47 | 1.29 | 2.44 | 2.48 | 2.90 |
+| HRR H\|F | 1 | 99.55 ± 5.23 | 1.18 | 1.80 | 1.76 | 2.78 | 47.83 ± 3.74 | 1.17 | 1.82 | 1.81 | 2.72 |
+| HRR H\|F | 2 | 166.39 ± 8.23 | 1.25 | 1.99 | 1.92 | 2.93 | 81.04 ± 6.65 | 1.23 | 2.01 | 1.96 | 2.95 |
+| HRR H\|F | 10 | 774.08 ± 41.52 | 1.29 | 2.66 | 2.72 | 3.65 | 390.62 ± 20.62 | 1.30 | 2.82 | 2.90 | 3.76 |
+| HRR G\|G | 1 | 115.85 ± 15.51 | 1.17 | 1.85 | 1.84 | 2.65 | 62.03 ± 2.78 | 1.33 | 2.03 | 1.89 | 2.92 |
+| HRR G\|G | 2 | 184.56 ± 22.60 | 1.22 | 1.95 | 1.93 | 2.68 | 100.31 ± 3.26 | 1.40 | 1.99 | 1.92 | 2.40 |
+| HRR G\|G | 10 | 806.04 ± 86.33 | 1.26 | 2.62 | 2.58 | 2.98 | 445.48 ± 15.60 | 1.42 | 2.89 | 2.87 | 3.49 |
+| VRR P\|S same | 1 | 0.34 ± 0.00 | 1.01 | 1.00 | 1.01 | 0.90 | 0.17 ± 0.01 | 1.01 | 1.01 | 1.03 | 1.03 |
+| VRR P\|S same | 2 | 0.70 ± 0.01 | 1.02 | 1.03 | 1.37 | 1.35 | 0.38 ± 0.02 | 1.04 | 1.06 | 1.32 | 1.34 |
+| VRR P\|S same | 10 | 6.99 ± 1.07 | 0.99 | 0.95 | 4.03 | 4.40 | 2.43 ± 0.30 | 0.98 | 1.06 | 3.25 | 3.33 |
+| VRR D\|S same | 1 | 0.45 ± 0.01 | 0.90 | 0.92 | 0.99 | 0.99 | 0.24 ± 0.00 | 0.89 | 1.04 | 1.04 | 1.04 |
+| VRR D\|S same | 2 | 0.95 ± 0.03 | 0.97 | 1.01 | 1.07 | 1.06 | 0.49 ± 0.01 | 0.93 | 1.06 | 1.15 | 1.16 |
+| VRR D\|S same | 10 | 12.85 ± 0.48 | 0.97 | 0.98 | 2.43 | 2.55 | 4.69 ± 0.79 | 0.95 | 0.96 | 2.49 | 3.03 |
+| VRR P\|P same | 1 | 0.58 ± 0.04 | 0.96 | 0.94 | 0.98 | 0.98 | 0.31 ± 0.01 | 1.05 | 1.07 | 1.08 | 1.06 |
+| VRR P\|P same | 2 | 1.19 ± 0.08 | 0.97 | 0.95 | 1.08 | 1.13 | 0.66 ± 0.04 | 1.04 | 1.06 | 1.31 | 1.32 |
+| VRR P\|P same | 10 | 15.91 ± 0.68 | 1.00 | 1.00 | 2.67 | 3.01 | 5.65 ± 1.09 | 1.02 | 0.96 | 2.50 | 3.07 |
+| VRR F\|S same | 1 | 1.01 ± 0.04 | 0.99 | 0.92 | 1.02 | 1.04 | 0.48 ± 0.01 | 1.07 | 1.05 | 0.99 | 0.99 |
+| VRR F\|S same | 2 | 1.94 ± 0.08 | 1.02 | 1.02 | 1.68 | 1.67 | 0.95 ± 0.04 | 1.00 | 1.00 | 1.68 | 1.67 |
+| VRR F\|S same | 10 | 19.29 ± 1.27 | 1.01 | 0.99 | 3.12 | 3.41 | 7.92 ± 1.18 | 0.95 | 0.94 | 2.93 | 3.43 |
+| VRR D\|P same | 1 | 0.88 ± 0.11 | 1.04 | 1.03 | 0.97 | 0.97 | 0.39 ± 0.02 | 1.00 | 1.00 | 0.95 | 0.95 |
+| VRR D\|P same | 2 | 2.07 ± 0.16 | 0.99 | 1.00 | 1.43 | 1.43 | 0.94 ± 0.04 | 0.97 | 0.97 | 1.29 | 1.29 |
+| VRR D\|P same | 10 | 26.69 ± 0.86 | 1.03 | 1.05 | 3.99 | 4.19 | 8.88 ± 1.66 | 1.01 | 0.91 | 2.84 | 3.50 |
+| VRR G\|S same | 1 | 0.89 ± 0.03 | 0.96 | 0.86 | 0.95 | 0.98 | 0.46 ± 0.01 | 1.11 | 1.00 | 1.05 | 1.06 |
+| VRR G\|S same | 2 | 2.02 ± 0.08 | 0.96 | 0.98 | 1.06 | 1.08 | 1.00 ± 0.05 | 1.00 | 1.00 | 1.16 | 1.16 |
+| VRR G\|S same | 10 | 27.46 ± 0.57 | 0.95 | 1.00 | 2.63 | 2.65 | 11.20 ± 1.37 | 1.14 | 0.99 | 2.49 | 2.59 |
+| VRR F\|P same | 1 | 2.12 ± 0.45 | 1.01 | 1.09 | 1.06 | 1.10 | 0.73 ± 0.00 | 1.05 | 1.07 | 1.02 | 1.02 |
+| VRR F\|P same | 2 | 4.52 ± 0.17 | 0.96 | 0.98 | 1.58 | 1.59 | 1.60 ± 0.02 | 1.02 | 1.02 | 1.26 | 1.26 |
+| VRR F\|P same | 10 | 47.56 ± 1.44 | 0.97 | 1.28 | 4.01 | 4.14 | 11.83 ± 0.76 | 0.99 | 0.66 | 2.27 | 2.42 |
+| VRR D\|D same | 1 | 2.83 ± 0.48 | 1.06 | 1.02 | 1.05 | 1.06 | 0.83 ± 0.01 | 1.08 | 1.05 | 1.03 | 1.03 |
+| VRR D\|D same | 2 | 5.68 ± 0.18 | 0.97 | 0.94 | 1.70 | 1.72 | 1.91 ± 0.04 | 1.04 | 1.01 | 1.32 | 1.34 |
+| VRR D\|D same | 10 | 62.73 ± 3.95 | 1.22 | 1.45 | 5.02 | 4.97 | 16.04 ± 1.42 | 0.86 | 0.84 | 3.08 | 3.20 |
+| VRR H\|S same | 1 | 1.86 ± 0.18 | 1.04 | 0.95 | 1.12 | 1.17 | 0.78 ± 0.05 | 0.87 | 0.95 | 1.02 | 1.02 |
+| VRR H\|S same | 2 | 3.79 ± 0.26 | 1.04 | 1.01 | 1.47 | 1.52 | 1.63 ± 0.07 | 0.91 | 0.95 | 1.40 | 1.41 |
+| VRR H\|S same | 10 | 37.31 ± 0.93 | 0.98 | 1.06 | 3.62 | 3.62 | 13.96 ± 2.46 | 0.89 | 0.86 | 2.89 | 3.06 |
+| VRR G\|P same | 1 | 3.59 ± 0.52 | 1.02 | 1.02 | 1.04 | 1.08 | 1.13 ± 0.02 | 1.05 | 0.93 | 0.87 | 0.87 |
+| VRR G\|P same | 2 | 6.99 ± 0.14 | 0.99 | 0.95 | 1.69 | 1.72 | 2.72 ± 0.12 | 1.01 | 0.91 | 1.56 | 1.61 |
+| VRR G\|P same | 10 | 58.85 ± 4.76 | 0.86 | 1.50 | 4.69 | 4.81 | 25.55 ± 1.66 | 1.02 | 1.42 | 4.63 | 4.85 |
+| VRR F\|D same | 1 | 4.50 ± 0.04 | 0.91 | 0.89 | 1.02 | 1.02 | 2.07 ± 0.03 | 1.25 | 1.13 | 1.16 | 1.15 |
+| VRR F\|D same | 2 | 9.45 ± 0.13 | 0.97 | 0.96 | 1.79 | 1.84 | 4.29 ± 0.08 | 1.05 | 1.01 | 1.89 | 1.89 |
+| VRR F\|D same | 10 | 91.64 ± 2.25 | 1.01 | 1.74 | 6.68 | 6.69 | 45.72 ± 8.18 | 0.94 | 1.81 | 7.10 | 7.48 |
+| VRR I\|S same | 1 | 3.26 ± 0.52 | 0.92 | 1.00 | 1.00 | 1.00 | 1.41 ± 0.17 | 1.02 | 0.81 | 0.96 | 0.96 |
+| VRR I\|S same | 2 | 7.06 ± 0.79 | 1.00 | 1.08 | 1.83 | 1.83 | 3.09 ± 0.27 | 0.97 | 0.99 | 1.69 | 1.71 |
+| VRR I\|S same | 10 | 57.55 ± 3.44 | 0.92 | 1.21 | 3.24 | 3.10 | 22.89 ± 2.19 | 0.89 | 1.01 | 3.24 | 3.21 |
+| VRR H\|P same | 1 | 5.84 ± 0.27 | 1.01 | 1.17 | 1.20 | 1.21 | 3.03 ± 0.14 | 1.03 | 1.39 | 1.34 | 1.36 |
+| VRR H\|P same | 2 | 14.19 ± 0.67 | 0.97 | 1.24 | 2.17 | 2.17 | 6.88 ± 0.37 | 1.00 | 1.36 | 2.43 | 2.45 |
+| VRR H\|P same | 10 | 126.20 ± 5.13 | 0.86 | 2.04 | 5.38 | 5.48 | 68.79 ± 4.47 | 1.00 | 2.37 | 7.77 | 7.91 |
+| VRR G\|D same | 1 | 8.09 ± 0.32 | 1.08 | 1.19 | 1.18 | 1.17 | 4.14 ± 0.21 | 1.08 | 1.30 | 1.30 | 1.30 |
+| VRR G\|D same | 2 | 18.52 ± 1.51 | 1.00 | 1.15 | 2.13 | 2.12 | 9.22 ± 0.15 | 1.03 | 1.28 | 2.45 | 2.46 |
+| VRR G\|D same | 10 | 143.22 ± 25.94 | 0.96 | 1.41 | 5.54 | 5.63 | 67.70 ± 2.78 | 0.96 | 1.59 | 6.32 | 7.01 |
+| VRR F\|F same | 1 | 9.13 ± 1.15 | 0.99 | 1.21 | 1.19 | 1.12 | 4.31 ± 0.16 | 1.02 | 1.23 | 1.26 | 1.25 |
+| VRR F\|F same | 2 | 21.11 ± 1.27 | 0.99 | 1.21 | 2.19 | 2.23 | 10.08 ± 0.42 | 1.00 | 1.29 | 2.49 | 2.49 |
+| VRR F\|F same | 10 | 183.49 ± 4.69 | 1.04 | 1.67 | 6.80 | 6.90 | 82.26 ± 6.61 | 1.02 | 1.72 | 7.70 | 8.10 |
+| VRR J\|S same | 1 | 7.67 ± 0.29 | 1.07 | 1.19 | 1.47 | 1.42 | 3.52 ± 0.32 | 0.97 | 1.43 | 1.40 | 1.39 |
+| VRR J\|S same | 2 | 15.61 ± 0.55 | 1.01 | 1.22 | 2.89 | 2.93 | 7.29 ± 0.57 | 0.97 | 1.40 | 2.90 | 2.88 |
+| VRR J\|S same | 10 | 93.93 ± 3.73 | 0.89 | 1.34 | 4.75 | 4.88 | 47.22 ± 4.89 | 0.94 | 1.38 | 5.88 | 5.85 |
+| VRR I\|P same | 1 | 9.47 ± 0.33 | 0.97 | 0.98 | 0.99 | 1.02 | 4.76 ± 0.21 | 1.05 | 1.08 | 0.98 | 0.97 |
+| VRR I\|P same | 2 | 22.12 ± 1.21 | 0.97 | 0.95 | 2.64 | 2.58 | 10.67 ± 0.40 | 1.03 | 1.03 | 2.70 | 2.69 |
+| VRR I\|P same | 10 | 161.77 ± 8.64 | 0.91 | 1.28 | 6.44 | 6.62 | 81.56 ± 4.25 | 1.01 | 1.43 | 7.86 | 8.02 |
+| VRR H\|D same | 1 | 13.26 ± 0.47 | 1.02 | 1.06 | 1.04 | 1.04 | 6.34 ± 0.31 | 1.00 | 1.14 | 1.12 | 1.12 |
+| VRR H\|D same | 2 | 31.40 ± 1.63 | 1.02 | 1.02 | 2.66 | 2.69 | 13.64 ± 0.46 | 0.99 | 1.01 | 2.59 | 2.60 |
+| VRR H\|D same | 10 | 244.58 ± 8.03 | 1.16 | 1.46 | 8.39 | 8.44 | 104.85 ± 8.41 | 0.98 | 1.26 | 8.14 | 8.40 |
+| VRR G\|F same | 1 | 15.48 ± 0.57 | 1.01 | 1.10 | 1.05 | 1.08 | 6.65 ± 0.21 | 0.95 | 1.08 | 1.10 | 1.10 |
+| VRR G\|F same | 2 | 33.99 ± 2.00 | 1.01 | 0.99 | 2.37 | 2.38 | 15.03 ± 0.25 | 0.98 | 1.01 | 2.55 | 2.54 |
+| VRR G\|F same | 10 | 244.95 ± 8.69 | 0.93 | 1.63 | 7.65 | 7.83 | 112.61 ± 5.73 | 1.02 | 1.74 | 8.83 | 9.05 |
+| VRR K\|S same | 1 | 14.48 ± 1.29 | 0.97 | 2.25 | 2.24 | 2.27 | 7.41 ± 0.25 | 0.92 | 2.41 | 2.40 | 2.40 |
+| VRR K\|S same | 2 | 28.85 ± 2.98 | 0.97 | 2.00 | 3.35 | 3.41 | 15.03 ± 0.93 | 0.97 | 2.28 | 3.89 | 3.91 |
+| VRR K\|S same | 10 | 165.24 ± 13.44 | 0.92 | 1.57 | 6.35 | 6.32 | 94.69 ± 9.48 | 0.96 | 1.82 | 7.82 | 8.12 |
+| VRR J\|P same | 1 | 16.59 ± 1.33 | 0.95 | 0.96 | 0.99 | 1.00 | 8.39 ± 0.61 | 1.00 | 0.98 | 0.97 | 0.97 |
+| VRR J\|P same | 2 | 38.57 ± 3.33 | 0.99 | 1.07 | 2.86 | 2.88 | 18.82 ± 1.54 | 1.04 | 1.13 | 3.27 | 3.28 |
+| VRR J\|P same | 10 | 283.36 ± 22.35 | 1.00 | 1.41 | 8.39 | 8.50 | 135.14 ± 7.75 | 1.01 | 1.35 | 8.68 | 8.65 |
+| VRR I\|D same | 1 | 22.49 ± 2.59 | 1.01 | 1.00 | 1.06 | 1.07 | 9.24 ± 0.57 | 1.02 | 0.97 | 0.99 | 0.99 |
+| VRR I\|D same | 2 | 48.14 ± 1.69 | 0.99 | 1.01 | 2.92 | 2.97 | 21.40 ± 1.30 | 1.00 | 1.05 | 2.94 | 2.94 |
+| VRR I\|D same | 10 | 346.18 ± 5.18 | 1.00 | 1.65 | 9.30 | 9.38 | 157.83 ± 7.42 | 0.97 | 1.66 | 9.48 | 9.73 |
+| VRR H\|F same | 1 | 25.90 ± 0.82 | 0.98 | 1.02 | 1.05 | 1.04 | 10.35 ± 0.81 | 0.96 | 0.98 | 0.95 | 0.94 |
+| VRR H\|F same | 2 | 56.80 ± 2.17 | 1.00 | 1.06 | 2.40 | 2.40 | 24.86 ± 1.41 | 1.00 | 1.07 | 2.96 | 2.97 |
+| VRR H\|F same | 10 | 392.55 ± 8.41 | 1.00 | 1.63 | 8.57 | 8.58 | 182.61 ± 11.57 | 0.97 | 1.86 | 10.07 | 10.41 |
+| VRR G\|G same | 1 | 27.23 ± 1.40 | 1.05 | 1.02 | 1.05 | 1.06 | 11.31 ± 0.86 | 1.05 | 0.87 | 1.05 | 1.03 |
+| VRR G\|G same | 2 | 59.11 ± 1.30 | 1.03 | 1.06 | 2.71 | 2.74 | 26.96 ± 1.35 | 1.06 | 1.03 | 3.06 | 3.06 |
+| VRR G\|G same | 10 | 408.36 ± 9.11 | 1.03 | 1.73 | 9.52 | 9.40 | 194.39 ± 5.17 | 1.01 | 1.58 | 10.87 | 10.99 |
+| HRR P\|P same | 1 | 0.84 ± 0.02 | 1.01 | 1.03 | 1.17 | 1.18 | 0.42 ± 0.01 | 1.01 | 1.08 | 1.20 | 1.20 |
+| HRR P\|P same | 2 | 1.34 ± 0.01 | 1.01 | 0.99 | 1.31 | 1.34 | 0.68 ± 0.03 | 1.00 | 1.11 | 1.44 | 1.43 |
+| HRR P\|P same | 10 | 14.83 ± 0.86 | 1.08 | 0.85 | 2.61 | 2.78 | 5.26 ± 0.78 | 0.99 | 0.98 | 2.42 | 2.97 |
+| HRR D\|P same | 1 | 2.24 ± 0.13 | 0.98 | 1.62 | 2.08 | 2.09 | 1.10 ± 0.07 | 1.03 | 1.35 | 1.87 | 1.99 |
+| HRR D\|P same | 2 | 3.11 ± 0.10 | 1.03 | 1.48 | 2.06 | 2.07 | 1.61 ± 0.18 | 1.00 | 1.28 | 2.20 | 2.25 |
+| HRR D\|P same | 10 | 20.12 ± 0.69 | 0.98 | 1.04 | 2.95 | 3.15 | 9.18 ± 0.81 | 0.98 | 1.33 | 3.01 | 3.50 |
+| HRR F\|P same | 1 | 3.85 ± 0.52 | 1.03 | 1.42 | 1.70 | 1.74 | 1.78 ± 0.07 | 1.03 | 1.56 | 1.89 | 1.87 |
+| HRR F\|P same | 2 | 4.83 ± 0.14 | 1.01 | 1.26 | 1.63 | 1.63 | 2.42 ± 0.05 | 1.03 | 1.40 | 1.99 | 1.97 |
+| HRR F\|P same | 10 | 29.50 ± 0.53 | 1.02 | 1.07 | 2.50 | 2.50 | 12.79 ± 0.72 | 0.98 | 0.94 | 2.55 | 2.70 |
+| HRR D\|D same | 1 | 4.28 ± 0.41 | 0.97 | 1.38 | 1.60 | 1.45 | 1.95 ± 0.04 | 0.99 | 1.41 | 1.81 | 1.82 |
+| HRR D\|D same | 2 | 5.23 ± 0.10 | 0.98 | 1.24 | 1.53 | 1.51 | 2.64 ± 0.20 | 1.00 | 1.40 | 1.91 | 1.94 |
+| HRR D\|D same | 10 | 30.55 ± 0.48 | 1.01 | 1.14 | 2.41 | 2.51 | 13.52 ± 1.22 | 1.01 | 1.03 | 2.55 | 2.73 |
+| HRR G\|P same | 1 | 5.72 ± 0.42 | 1.03 | 1.27 | 1.63 | 1.65 | 2.49 ± 0.10 | 0.99 | 1.30 | 1.81 | 1.84 |
+| HRR G\|P same | 2 | 7.51 ± 0.13 | 1.00 | 1.21 | 1.77 | 1.80 | 3.48 ± 0.33 | 0.98 | 1.28 | 2.03 | 2.02 |
+| HRR G\|P same | 10 | 40.97 ± 0.47 | 0.99 | 1.14 | 3.29 | 3.20 | 16.85 ± 1.40 | 0.94 | 1.01 | 3.04 | 3.13 |
+| HRR F\|D same | 1 | 6.88 ± 0.37 | 0.98 | 1.21 | 1.47 | 1.47 | 3.10 ± 0.05 | 1.01 | 1.20 | 1.61 | 1.62 |
+| HRR F\|D same | 2 | 8.90 ± 0.40 | 1.02 | 1.18 | 1.67 | 1.68 | 4.16 ± 0.27 | 0.99 | 1.13 | 1.74 | 1.76 |
+| HRR F\|D same | 10 | 42.71 ± 0.36 | 0.98 | 1.21 | 3.08 | 3.01 | 18.06 ± 0.75 | 0.94 | 0.98 | 2.80 | 2.97 |
+| HRR H\|P same | 1 | 8.69 ± 0.42 | 1.02 | 1.15 | 1.64 | 1.66 | 4.02 ± 0.09 | 1.01 | 1.13 | 1.65 | 1.65 |
+| HRR H\|P same | 2 | 12.67 ± 0.63 | 1.02 | 1.17 | 1.93 | 1.94 | 5.77 ± 0.30 | 0.98 | 1.17 | 1.94 | 1.95 |
+| HRR H\|P same | 10 | 64.96 ± 4.06 | 0.98 | 1.36 | 3.01 | 2.94 | 28.71 ± 2.71 | 0.82 | 1.27 | 3.26 | 3.46 |
+| HRR G\|D same | 1 | 10.48 ± 0.77 | 1.02 | 1.09 | 1.37 | 1.38 | 5.18 ± 0.17 | 1.04 | 1.09 | 1.48 | 1.45 |
+| HRR G\|D same | 2 | 14.43 ± 0.67 | 1.02 | 1.14 | 1.63 | 1.64 | 7.17 ± 0.41 | 1.01 | 1.19 | 1.84 | 1.81 |
+| HRR G\|D same | 10 | 70.00 ± 2.81 | 1.01 | 1.38 | 2.81 | 2.86 | 29.43 ± 2.50 | 0.90 | 1.20 | 3.02 | 3.00 |
+| HRR F\|F same | 1 | 10.64 ± 0.51 | 1.04 | 1.00 | 1.23 | 1.22 | 5.04 ± 0.15 | 0.99 | 0.98 | 1.34 | 1.32 |
+| HRR F\|F same | 2 | 14.65 ± 0.43 | 1.04 | 1.09 | 1.52 | 1.53 | 6.91 ± 0.33 | 0.98 | 1.07 | 1.65 | 1.62 |
+| HRR F\|F same | 10 | 71.48 ± 2.50 | 1.19 | 1.38 | 2.81 | 2.79 | 29.78 ± 1.67 | 0.80 | 1.18 | 2.90 | 2.82 |
+| HRR I\|P same | 1 | 13.97 ± 0.83 | 1.04 | 1.18 | 1.87 | 1.95 | 7.11 ± 0.34 | 1.08 | 1.32 | 1.96 | 1.94 |
+| HRR I\|P same | 2 | 21.60 ± 1.23 | 1.04 | 1.30 | 2.44 | 2.46 | 10.91 ± 0.65 | 1.05 | 1.41 | 2.67 | 2.65 |
+| HRR I\|P same | 10 | 104.32 ± 6.24 | 1.01 | 1.37 | 4.29 | 4.27 | 52.96 ± 5.54 | 0.98 | 1.45 | 5.37 | 5.54 |
+| HRR H\|D same | 1 | 16.05 ± 1.12 | 0.99 | 1.05 | 1.52 | 1.54 | 7.97 ± 0.56 | 1.01 | 1.23 | 1.61 | 1.60 |
+| HRR H\|D same | 2 | 24.18 ± 2.81 | 1.04 | 1.19 | 2.00 | 1.99 | 11.63 ± 1.31 | 0.99 | 1.21 | 2.09 | 2.02 |
+| HRR H\|D same | 10 | 107.44 ± 8.76 | 1.07 | 1.32 | 3.69 | 3.63 | 51.13 ± 4.77 | 0.95 | 1.38 | 4.20 | 4.27 |
+| HRR G\|F same | 1 | 19.03 ± 0.38 | 1.03 | 1.08 | 1.46 | 1.47 | 9.10 ± 0.21 | 1.00 | 1.27 | 1.67 | 1.65 |
+| HRR G\|F same | 2 | 27.78 ± 0.30 | 1.04 | 1.22 | 1.94 | 1.95 | 13.42 ± 0.77 | 0.99 | 1.42 | 2.17 | 2.16 |
+| HRR G\|F same | 10 | 116.89 ± 4.24 | 1.01 | 1.43 | 3.74 | 3.71 | 58.46 ± 4.71 | 0.97 | 1.55 | 4.53 | 4.70 |
+| HRR J\|P same | 1 | 22.17 ± 1.16 | 0.94 | 1.39 | 1.83 | 1.87 | 11.41 ± 0.23 | 0.97 | 1.64 | 2.14 | 2.12 |
+| HRR J\|P same | 2 | 37.04 ± 2.30 | 0.97 | 1.58 | 2.73 | 2.67 | 18.83 ± 0.49 | 0.96 | 1.84 | 3.07 | 3.04 |
+| HRR J\|P same | 10 | 196.76 ± 14.34 | 1.02 | 1.74 | 6.05 | 6.07 | 97.70 ± 2.53 | 0.92 | 1.80 | 6.40 | 6.31 |
+| HRR I\|D same | 1 | 27.75 ± 2.16 | 0.98 | 1.33 | 1.91 | 1.96 | 14.14 ± 0.94 | 0.99 | 1.67 | 2.18 | 2.14 |
+| HRR I\|D same | 2 | 43.23 ± 4.98 | 0.99 | 1.52 | 2.67 | 2.68 | 21.92 ± 1.38 | 0.98 | 1.85 | 2.98 | 2.96 |
+| HRR I\|D same | 10 | 211.10 ± 28.44 | 1.01 | 1.78 | 5.68 | 5.71 | 101.35 ± 5.74 | 0.97 | 1.82 | 6.21 | 6.29 |
+| HRR H\|F same | 1 | 31.47 ± 1.74 | 0.99 | 1.33 | 1.71 | 1.72 | 15.03 ± 0.84 | 1.00 | 1.55 | 1.99 | 1.97 |
+| HRR H\|F same | 2 | 47.13 ± 4.09 | 1.01 | 1.47 | 2.36 | 2.36 | 23.49 ± 2.39 | 1.00 | 1.78 | 2.80 | 2.80 |
+| HRR H\|F same | 10 | 221.85 ± 18.31 | 1.04 | 1.82 | 5.34 | 5.39 | 108.41 ± 9.01 | 1.00 | 1.85 | 6.27 | 6.57 |
+| HRR G\|G same | 1 | 32.90 ± 2.90 | 1.05 | 1.29 | 1.64 | 1.64 | 14.77 ± 1.18 | 0.98 | 1.49 | 1.24 | 1.27 |
+| HRR G\|G same | 2 | 48.52 ± 4.53 | 1.06 | 1.43 | 2.24 | 2.25 | 22.26 ± 3.13 | 0.99 | 1.66 | 1.75 | 1.79 |
+| HRR G\|G same | 10 | 211.84 ± 26.41 | 1.03 | 1.71 | 4.86 | 4.87 | 103.16 ± 16.01 | 1.00 | 1.78 | 4.71 | 4.97 |
+
+### 8.20 All rounds with 128-point batches (the same binaries)
+
+Speedup over the original kernels, geometric mean over the kernels of each group, as in section 6.10
+but timed with 128-point batches. GCC 15.2:
+
+| round | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| round 1 | VRR | 1.60 | 1.62 | 1.55 | 1.76 | 1.71 | 1.60 |
+| round 1 | HRR | 1.06 | 1.06 | 1.01 | 1.14 | 1.12 | 1.04 |
+| round 1 | VRR same-center | 1.00 | 0.99 | 0.98 | 1.05 | 1.00 | 0.97 |
+| round 1 | HRR same-center | 1.00 | 1.00 | 0.97 | 1.02 | 1.01 | 0.96 |
+| round 1 | **all** | 1.17 [0.90 .. 3.71] | 1.17 [0.90 .. 3.75] | 1.13 [0.83 .. 3.68] | 1.24 [0.93 .. 5.45] | 1.20 [0.95 .. 4.80] | 1.14 [0.86 .. 3.98] |
+| round 2 | VRR | 2.73 | 2.68 | 2.70 | 2.86 | 2.77 | 2.63 |
+| round 2 | HRR | 1.52 | 1.61 | 1.91 | 1.68 | 1.69 | 1.68 |
+| round 2 | VRR same-center | 1.05 | 1.01 | 1.62 | 1.09 | 1.04 | 1.16 |
+| round 2 | HRR same-center | 1.05 | 1.10 | 1.24 | 1.12 | 1.15 | 1.10 |
+| round 2 | **all** | 1.51 [0.91 .. 8.40] | 1.51 [0.87 .. 7.73] | 1.85 [0.89 .. 8.18] | 1.59 [0.91 .. 10.02] | 1.57 [0.85 .. 9.09] | 1.58 [0.73 .. 9.21] |
+| round 3 | VRR | 2.78 | 2.72 | 2.73 | 2.86 | 2.77 | 2.63 |
+| round 3 | HRR | 1.51 | 1.62 | 1.91 | 1.67 | 1.68 | 1.70 |
+| round 3 | VRR same-center | 1.04 | 1.72 | 4.89 | 1.11 | 1.82 | 4.15 |
+| round 3 | HRR same-center | 1.29 | 1.52 | 2.69 | 1.48 | 1.86 | 2.83 |
+| round 3 | **all** | 1.57 [0.92 .. 8.46] | 1.90 [0.98 .. 8.00] | 3.02 [0.98 .. 9.34] | 1.69 [0.95 .. 10.02] | 2.04 [1.05 .. 8.97] | 2.81 [0.93 .. 9.54] |
+| round 4 (= round 5 Cartesian) | VRR | 2.93 | 2.84 | 2.77 | 3.01 | 2.87 | 2.74 |
+| round 4 (= round 5 Cartesian) | HRR | 1.77 | 1.88 | 2.06 | 1.95 | 1.97 | 1.84 |
+| round 4 (= round 5 Cartesian) | VRR same-center | 1.04 | 1.72 | 5.02 | 1.10 | 1.82 | 4.42 |
+| round 4 (= round 5 Cartesian) | HRR same-center | 1.29 | 1.53 | 2.75 | 1.47 | 1.86 | 2.98 |
+| round 4 (= round 5 Cartesian) | **all** | 1.65 [0.91 .. 8.95] | 1.99 [0.97 .. 8.33] | 3.12 [0.95 .. 9.28] | 1.77 [0.95 .. 10.22] | 2.13 [1.01 .. 7.73] | 2.97 [0.90 .. 9.81] |
+
+clang 22.1:
+
+| round | kernels | double n=1 | double n=2 | double n=10 | float n=1 | float n=2 | float n=10 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| round 1 | VRR | 1.72 | 1.64 | 1.51 | 1.79 | 1.70 | 1.58 |
+| round 1 | HRR | 1.17 | 1.21 | 1.18 | 1.25 | 1.28 | 1.24 |
+| round 1 | VRR same-center | 1.00 | 1.00 | 0.99 | 1.01 | 0.99 | 0.98 |
+| round 1 | HRR same-center | 1.00 | 1.01 | 1.01 | 1.00 | 0.99 | 0.94 |
+| round 1 | **all** | 1.21 [0.91 .. 3.13] | 1.21 [0.94 .. 3.42] | 1.17 [0.90 .. 3.30] | 1.25 [0.89 .. 3.27] | 1.22 [0.90 .. 3.03] | 1.18 [0.82 .. 2.74] |
+| round 2 | VRR | 2.70 | 2.52 | 2.56 | 2.72 | 2.63 | 2.64 |
+| round 2 | HRR | 1.68 | 1.89 | 2.11 | 1.79 | 1.93 | 1.99 |
+| round 2 | VRR same-center | 1.10 | 1.10 | 1.58 | 1.09 | 1.09 | 1.23 |
+| round 2 | HRR same-center | 1.17 | 1.21 | 1.34 | 1.22 | 1.28 | 1.23 |
+| round 2 | **all** | 1.58 [0.89 .. 6.15] | 1.60 [0.92 .. 6.08] | 1.87 [0.85 .. 7.01] | 1.62 [0.73 .. 6.06] | 1.64 [0.89 .. 5.57] | 1.70 [0.67 .. 6.49] |
+| round 3 | VRR | 2.68 | 2.53 | 2.55 | 2.72 | 2.63 | 2.64 |
+| round 3 | HRR | 1.68 | 1.91 | 2.12 | 1.79 | 1.92 | 1.99 |
+| round 3 | VRR same-center | 1.11 | 1.84 | 5.31 | 1.10 | 2.04 | 4.83 |
+| round 3 | HRR same-center | 1.40 | 1.59 | 3.07 | 1.58 | 1.95 | 3.40 |
+| round 3 | **all** | 1.64 [0.93 .. 6.08] | 1.98 [0.97 .. 6.31] | 3.18 [0.93 .. 10.43] | 1.71 [0.88 .. 6.06] | 2.15 [1.04 .. 5.73] | 3.15 [0.86 .. 10.33] |
+| round 4 (= round 5 Cartesian) | VRR | 2.83 | 2.62 | 2.65 | 2.90 | 2.73 | 2.78 |
+| round 4 (= round 5 Cartesian) | HRR | 1.98 | 2.21 | 2.46 | 2.10 | 2.26 | 2.31 |
+| round 4 (= round 5 Cartesian) | VRR same-center | 1.09 | 1.85 | 5.39 | 1.10 | 2.04 | 5.09 |
+| round 4 (= round 5 Cartesian) | HRR same-center | 1.38 | 1.59 | 3.11 | 1.59 | 1.96 | 3.61 |
+| round 4 (= round 5 Cartesian) | **all** | 1.72 [0.92 .. 6.64] | 2.06 [1.01 .. 6.29] | 3.34 [0.90 .. 10.44] | 1.80 [0.88 .. 6.62] | 2.25 [1.06 .. 6.20] | 3.38 [0.86 .. 10.65] |
+
+### 8.21 The original kernels, 128 vs 192 points, every kernel
+
+Time per grid point with 128-point batches over the time with 192-point batches (> 1: faster with 192
+points); section 6.11.
+
+| kernel | GCC d n=1 | GCC d n=2 | GCC d n=10 | GCC f n=1 | GCC f n=2 | GCC f n=10 | clang d n=1 | clang d n=2 | clang d n=10 | clang f n=1 | clang f n=2 | clang f n=10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| VRR P\|S | 1.09 | 1.03 | 1.01 | 1.01 | 1.02 | 1.04 | 1.03 | 1.03 | 1.00 | 1.06 | 1.01 | 1.01 |
+| VRR D\|S | 0.94 | 0.93 | 1.05 | 0.91 | 0.96 | 0.95 | 1.01 | 1.07 | 1.05 | 1.06 | 1.10 | 0.95 |
+| VRR P\|P | 0.99 | 0.95 | 1.09 | 0.99 | 1.01 | 0.95 | 0.95 | 1.01 | 1.06 | 1.16 | 1.06 | 0.99 |
+| VRR F\|S | 1.05 | 0.98 | 0.98 | 1.01 | 1.01 | 1.01 | 1.02 | 0.96 | 0.94 | 1.03 | 1.03 | 0.86 |
+| VRR D\|P | 1.00 | 1.02 | 0.86 | 1.00 | 1.02 | 1.02 | 0.99 | 0.98 | 1.07 | 1.20 | 1.14 | 1.02 |
+| VRR G\|S | 1.00 | 1.01 | 0.95 | 1.00 | 1.02 | 0.97 | 1.00 | 1.02 | 1.06 | 1.04 | 1.01 | 0.96 |
+| VRR F\|P | 1.00 | 1.03 | 1.07 | 1.00 | 1.02 | 0.98 | 0.92 | 0.91 | 0.92 | 1.06 | 1.12 | 1.11 |
+| VRR D\|D | 1.03 | 1.06 | 1.10 | 0.99 | 1.01 | 0.93 | 1.08 | 1.11 | 1.13 | 0.97 | 0.97 | 0.98 |
+| VRR H\|S | 1.02 | 1.03 | 0.98 | 1.02 | 1.02 | 0.95 | 1.02 | 1.02 | 1.04 | 1.00 | 1.02 | 0.96 |
+| VRR G\|P | 1.01 | 1.08 | 1.20 | 0.98 | 1.02 | 0.97 | 1.01 | 1.03 | 1.14 | 0.93 | 1.03 | 1.05 |
+| VRR F\|D | 1.03 | 1.04 | 1.07 | 1.01 | 1.04 | 0.98 | 0.96 | 0.99 | 0.98 | 0.97 | 0.95 | 0.92 |
+| VRR I\|S | 1.01 | 0.99 | 1.05 | 1.01 | 1.00 | 0.94 | 1.03 | 1.02 | 1.07 | 1.00 | 1.02 | 1.00 |
+| VRR H\|P | 1.04 | 1.04 | 1.06 | 1.02 | 1.04 | 1.09 | 1.03 | 1.04 | 1.04 | 1.03 | 1.04 | 1.04 |
+| VRR G\|D | 1.04 | 1.05 | 1.04 | 0.81 | 0.83 | 0.86 | 0.97 | 0.96 | 1.00 | 1.03 | 1.01 | 1.01 |
+| VRR F\|F | 0.84 | 0.93 | 1.00 | 1.05 | 1.05 | 1.08 | 1.11 | 1.12 | 1.10 | 1.03 | 1.03 | 1.04 |
+| VRR J\|S | 1.00 | 1.02 | 1.08 | 1.01 | 1.04 | 0.99 | 0.94 | 0.97 | 0.98 | 1.03 | 1.06 | 1.06 |
+| VRR I\|P | 1.03 | 1.19 | 1.32 | 0.87 | 0.93 | 0.99 | 1.00 | 1.12 | 1.18 | 1.01 | 1.03 | 1.03 |
+| VRR H\|D | 0.99 | 1.00 | 1.01 | 0.99 | 1.00 | 1.00 | 1.00 | 0.99 | 1.00 | 1.00 | 0.97 | 0.95 |
+| VRR G\|F | 1.04 | 1.02 | 1.01 | 1.00 | 1.00 | 1.00 | 1.08 | 1.03 | 1.01 | 1.00 | 1.02 | 1.05 |
+| VRR K\|S | 1.03 | 1.03 | 1.05 | 1.02 | 1.05 | 0.97 | 0.99 | 1.05 | 1.11 | 1.04 | 1.06 | 1.02 |
+| VRR J\|P | 1.01 | 1.07 | 1.11 | 1.05 | 1.02 | 1.01 | 1.00 | 0.99 | 1.00 | 1.00 | 0.86 | 0.79 |
+| VRR I\|D | 1.06 | 1.03 | 1.01 | 1.20 | 1.01 | 0.90 | 1.00 | 1.09 | 1.16 | 1.00 | 1.00 | 1.02 |
+| VRR H\|F | 1.00 | 1.00 | 1.01 | 0.89 | 0.95 | 0.99 | 1.00 | 1.00 | 1.00 | 1.00 | 1.02 | 1.05 |
+| VRR G\|G | 0.96 | 0.97 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0.98 | 0.97 | 1.00 | 1.04 | 1.06 |
+| HRR P\|P | 0.96 | 0.94 | 1.03 | 1.08 | 1.03 | 0.97 | 0.98 | 0.95 | 1.01 | 1.02 | 0.98 | 0.95 |
+| HRR D\|P | 0.88 | 0.89 | 0.96 | 1.00 | 0.97 | 0.99 | 0.99 | 1.01 | 0.98 | 0.90 | 0.97 | 0.91 |
+| HRR F\|P | 0.89 | 0.96 | 0.99 | 0.93 | 0.91 | 0.84 | 1.07 | 1.05 | 1.03 | 0.94 | 0.97 | 0.97 |
+| HRR D\|D | 0.97 | 1.02 | 1.05 | 0.93 | 0.96 | 1.00 | 0.95 | 0.95 | 1.01 | 0.91 | 0.91 | 0.97 |
+| HRR G\|P | 1.05 | 1.06 | 1.15 | 0.91 | 0.96 | 0.98 | 0.96 | 0.95 | 1.00 | 0.99 | 1.03 | 1.07 |
+| HRR F\|D | 1.13 | 1.13 | 1.37 | 0.95 | 1.02 | 0.99 | 1.11 | 1.06 | 1.20 | 1.04 | 1.02 | 0.94 |
+| HRR H\|P | 1.11 | 1.09 | 1.22 | 0.99 | 0.97 | 0.94 | 1.12 | 1.09 | 1.11 | 0.95 | 0.94 | 0.92 |
+| HRR G\|D | 1.38 | 1.27 | 1.14 | 1.02 | 1.02 | 0.99 | 1.33 | 1.21 | 1.08 | 1.02 | 1.05 | 1.07 |
+| HRR F\|F | 1.44 | 1.32 | 1.14 | 1.02 | 1.05 | 1.03 | 1.23 | 1.13 | 1.05 | 0.97 | 0.97 | 1.01 |
+| HRR I\|P | 1.16 | 1.13 | 1.08 | 0.99 | 1.02 | 1.04 | 1.11 | 1.08 | 1.03 | 1.00 | 1.01 | 1.06 |
+| HRR H\|D | 1.49 | 1.35 | 1.12 | 1.00 | 1.02 | 1.05 | 1.28 | 1.16 | 1.03 | 1.04 | 1.02 | 1.03 |
+| HRR G\|F | 1.32 | 1.26 | 1.15 | 1.05 | 1.04 | 1.05 | 1.27 | 1.15 | 1.06 | 1.07 | 1.08 | 1.06 |
+| HRR J\|P | 1.20 | 1.12 | 1.05 | 1.00 | 1.02 | 1.01 | 1.13 | 1.05 | 1.00 | 1.02 | 1.04 | 1.05 |
+| HRR I\|D | 1.30 | 1.24 | 1.12 | 1.04 | 1.04 | 1.04 | 1.31 | 1.21 | 1.05 | 1.00 | 1.00 | 1.00 |
+| HRR H\|F | 1.35 | 1.30 | 1.17 | 1.01 | 1.05 | 1.03 | 1.31 | 1.20 | 1.07 | 1.08 | 1.07 | 1.07 |
+| HRR G\|G | 1.42 | 1.36 | 1.23 | 1.04 | 1.03 | 1.05 | 1.21 | 1.22 | 1.23 | 0.90 | 0.89 | 0.90 |
+| VRR P\|S same | 0.98 | 1.03 | 1.03 | 0.99 | 1.02 | 1.12 | 0.97 | 1.03 | 0.99 | 1.00 | 1.00 | 1.10 |
+| VRR D\|S same | 0.97 | 0.98 | 1.02 | 0.98 | 1.01 | 0.97 | 1.06 | 1.03 | 1.03 | 1.06 | 1.09 | 0.95 |
+| VRR P\|P same | 1.01 | 0.94 | 0.97 | 1.08 | 1.04 | 0.90 | 1.05 | 1.06 | 1.05 | 1.10 | 1.05 | 1.03 |
+| VRR F\|S same | 0.93 | 0.94 | 1.01 | 0.94 | 0.98 | 1.08 | 0.94 | 0.96 | 1.05 | 1.04 | 1.03 | 1.09 |
+| VRR D\|P same | 0.90 | 0.98 | 0.93 | 1.06 | 1.07 | 1.07 | 0.95 | 1.10 | 1.02 | 1.06 | 1.14 | 1.05 |
+| VRR G\|S same | 0.98 | 1.04 | 0.94 | 1.07 | 1.13 | 1.07 | 0.93 | 0.99 | 1.00 | 1.11 | 1.06 | 0.95 |
+| VRR F\|P same | 0.64 | 0.96 | 0.90 | 1.09 | 1.08 | 0.85 | 0.65 | 0.88 | 0.83 | 1.03 | 1.10 | 0.99 |
+| VRR D\|D same | 0.55 | 0.93 | 0.89 | 1.05 | 1.07 | 0.89 | 0.57 | 0.84 | 0.76 | 1.04 | 1.03 | 0.77 |
+| VRR H\|S same | 0.95 | 0.96 | 0.91 | 1.11 | 1.09 | 1.11 | 0.91 | 1.00 | 0.96 | 1.06 | 1.10 | 1.08 |
+| VRR G\|P same | 0.86 | 1.10 | 1.15 | 1.18 | 1.20 | 0.94 | 0.87 | 1.08 | 1.18 | 1.00 | 1.12 | 0.79 |
+| VRR F\|D same | 1.58 | 1.56 | 1.36 | 0.92 | 1.00 | 0.69 | 1.72 | 1.61 | 1.31 | 0.84 | 0.96 | 0.64 |
+| VRR I\|S same | 0.97 | 1.02 | 0.89 | 1.04 | 1.02 | 0.79 | 0.92 | 1.01 | 0.98 | 1.04 | 1.02 | 0.89 |
+| VRR H\|P same | 1.62 | 1.45 | 1.26 | 0.86 | 0.97 | 0.73 | 1.87 | 1.56 | 1.34 | 0.91 | 0.92 | 0.69 |
+| VRR G\|D same | 2.22 | 2.07 | 1.63 | 0.93 | 0.97 | 0.97 | 2.06 | 1.81 | 1.59 | 0.92 | 1.00 | 1.04 |
+| VRR F\|F same | 2.35 | 2.27 | 1.79 | 0.94 | 1.01 | 0.95 | 2.40 | 2.00 | 1.55 | 0.93 | 1.01 | 1.06 |
+| VRR J\|S same | 1.03 | 1.07 | 1.20 | 1.02 | 1.06 | 0.86 | 0.76 | 0.83 | 0.95 | 0.99 | 1.06 | 1.00 |
+| VRR I\|P same | 1.74 | 1.55 | 1.36 | 0.97 | 1.00 | 0.92 | 1.99 | 1.65 | 1.44 | 0.91 | 0.96 | 1.04 |
+| VRR H\|D same | 2.28 | 2.02 | 1.68 | 1.06 | 1.10 | 1.01 | 2.57 | 2.06 | 1.55 | 1.01 | 1.09 | 1.12 |
+| VRR G\|F same | 2.43 | 2.29 | 1.86 | 1.20 | 1.16 | 1.03 | 2.76 | 2.34 | 1.83 | 1.16 | 1.13 | 1.13 |
+| VRR K\|S same | 0.99 | 1.05 | 1.21 | 0.98 | 1.00 | 0.90 | 1.04 | 1.08 | 1.18 | 0.98 | 0.97 | 0.94 |
+| VRR J\|P same | 1.85 | 1.60 | 1.37 | 1.00 | 1.05 | 1.01 | 1.94 | 1.62 | 1.32 | 1.02 | 1.05 | 1.10 |
+| VRR I\|D same | 2.16 | 1.97 | 1.63 | 1.22 | 1.15 | 1.04 | 2.38 | 2.18 | 1.69 | 1.26 | 1.17 | 1.14 |
+| VRR H\|F same | 2.50 | 2.37 | 1.89 | 1.29 | 1.16 | 1.05 | 2.61 | 2.33 | 1.87 | 1.28 | 1.16 | 1.09 |
+| VRR G\|G same | 2.66 | 2.38 | 1.93 | 1.31 | 1.17 | 1.04 | 2.65 | 2.40 | 1.94 | 1.23 | 1.11 | 1.05 |
+| HRR P\|P same | 1.02 | 1.03 | 1.04 | 1.00 | 1.05 | 0.87 | 1.01 | 1.04 | 0.98 | 1.03 | 1.08 | 0.92 |
+| HRR D\|P same | 0.89 | 0.88 | 1.06 | 0.99 | 1.00 | 0.99 | 0.92 | 0.97 | 1.07 | 0.93 | 0.93 | 1.03 |
+| HRR F\|P same | 0.63 | 0.84 | 0.98 | 1.03 | 1.06 | 1.08 | 0.83 | 0.91 | 1.00 | 0.86 | 0.88 | 0.98 |
+| HRR D\|D same | 0.77 | 0.88 | 0.96 | 0.95 | 0.96 | 0.98 | 0.90 | 0.92 | 0.99 | 0.90 | 0.86 | 0.96 |
+| HRR G\|P same | 0.95 | 1.01 | 0.98 | 0.87 | 0.91 | 0.96 | 0.98 | 1.05 | 0.99 | 0.91 | 0.93 | 0.97 |
+| HRR F\|D same | 1.33 | 1.30 | 1.01 | 0.78 | 0.84 | 0.96 | 1.40 | 1.28 | 1.03 | 0.91 | 0.90 | 0.97 |
+| HRR H\|P same | 1.37 | 1.27 | 0.93 | 0.86 | 0.88 | 0.93 | 1.44 | 1.28 | 1.04 | 0.92 | 0.94 | 0.96 |
+| HRR G\|D same | 1.85 | 1.60 | 0.98 | 0.95 | 0.96 | 0.92 | 1.89 | 1.62 | 1.07 | 0.97 | 0.95 | 0.91 |
+| HRR F\|F same | 2.10 | 1.81 | 1.02 | 1.01 | 0.99 | 0.90 | 2.15 | 1.81 | 1.13 | 1.00 | 0.99 | 0.93 |
+| HRR I\|P same | 1.58 | 1.46 | 1.25 | 1.00 | 1.02 | 0.92 | 1.54 | 1.41 | 1.24 | 0.97 | 0.96 | 0.85 |
+| HRR H\|D same | 2.16 | 1.85 | 1.33 | 1.03 | 0.99 | 0.91 | 2.16 | 1.81 | 1.32 | 1.01 | 1.00 | 0.90 |
+| HRR G\|F same | 2.40 | 2.03 | 1.34 | 1.07 | 1.04 | 0.89 | 2.27 | 1.87 | 1.28 | 0.98 | 0.94 | 0.85 |
+| HRR J\|P same | 1.71 | 1.48 | 1.33 | 1.04 | 1.04 | 0.85 | 1.69 | 1.44 | 1.18 | 0.99 | 0.99 | 0.96 |
+| HRR I\|D same | 2.23 | 1.86 | 1.39 | 1.06 | 1.01 | 0.93 | 2.05 | 1.68 | 1.22 | 1.02 | 1.00 | 0.94 |
+| HRR H\|F same | 1.58 | 1.47 | 1.30 | 1.09 | 1.06 | 0.90 | 2.27 | 1.87 | 1.25 | 1.05 | 0.97 | 0.87 |
+| HRR G\|G same | 1.60 | 1.49 | 1.30 | 1.05 | 1.06 | 0.89 | 2.35 | 1.94 | 1.34 | 1.11 | 1.06 | 0.94 |
+
+### 8.22 The original kernels at 128 points vs the fastest round 5 kernel at 192 points, every pair
+
+Time per grid point of the faster original kernel (VRR or HRR) at 128 points over that of the fastest
+round 5 kernel (PURE, VRR or HRR) at 192 points; section 6.11.
+
+| pair | center | GCC d n=1 | GCC d n=2 | GCC d n=10 | GCC f n=1 | GCC f n=2 | GCC f n=10 | clang d n=1 | clang d n=2 | clang d n=10 | clang f n=1 | clang f n=2 | clang f n=10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| P\|S | diff | 1.05 | 1.08 | 1.41 | 1.07 | 1.08 | 1.99 | 1.08 | 1.06 | 1.83 | 1.13 | 1.09 | 1.89 |
+| D\|S | diff | 1.09 | 1.11 | 1.43 | 1.05 | 1.07 | 1.34 | 1.03 | 1.09 | 1.20 | 1.15 | 1.17 | 1.67 |
+| P\|P | diff | 1.26 | 1.39 | 1.53 | 1.28 | 1.21 | 1.68 | 1.30 | 1.22 | 1.25 | 1.28 | 1.21 | 1.79 |
+| F\|S | diff | 1.23 | 1.22 | 1.36 | 1.21 | 1.24 | 1.65 | 1.18 | 1.20 | 1.60 | 1.19 | 1.19 | 1.80 |
+| D\|P | diff | 1.49 | 1.21 | 1.44 | 1.52 | 1.19 | 1.19 | 1.98 | 1.49 | 1.27 | 2.06 | 1.41 | 1.51 |
+| G\|S | diff | 1.31 | 1.57 | 1.98 | 1.28 | 1.36 | 1.83 | 1.35 | 1.69 | 1.98 | 1.45 | 1.55 | 1.68 |
+| F\|P | diff | 1.91 | 1.53 | 2.09 | 1.79 | 1.49 | 1.85 | 3.11 | 2.47 | 2.37 | 2.94 | 2.25 | 2.25 |
+| D\|D | diff | 2.46 | 1.98 | 2.62 | 2.36 | 2.00 | 2.18 | 2.58 | 2.74 | 3.03 | 2.61 | 2.25 | 2.48 |
+| H\|S | diff | 1.59 | 2.23 | 2.77 | 1.56 | 1.91 | 2.57 | 1.43 | 1.99 | 2.89 | 1.49 | 1.86 | 2.55 |
+| G\|P | diff | 2.23 | 1.87 | 3.21 | 2.07 | 1.71 | 2.37 | 3.11 | 3.10 | 4.36 | 2.85 | 2.73 | 3.77 |
+| F\|D | diff | 2.20 | 2.09 | 4.19 | 1.89 | 1.89 | 2.55 | 3.47 | 3.49 | 5.31 | 2.86 | 2.77 | 3.79 |
+| I\|S | diff | 1.88 | 2.84 | 4.09 | 1.95 | 2.60 | 3.29 | 1.67 | 2.78 | 4.39 | 1.78 | 2.59 | 3.07 |
+| H\|P | diff | 2.59 | 1.99 | 4.20 | 2.21 | 1.89 | 3.29 | 3.29 | 3.72 | 6.72 | 2.94 | 3.19 | 5.08 |
+| G\|D | diff | 2.42 | 2.41 | 4.25 | 1.93 | 2.03 | 3.83 | 3.05 | 3.92 | 5.77 | 2.41 | 3.23 | 6.01 |
+| F\|F | diff | 2.45 | 2.34 | 3.93 | 1.90 | 2.02 | 3.65 | 2.30 | 3.45 | 5.02 | 1.95 | 3.02 | 5.43 |
+| J\|S | diff | 2.31 | 3.49 | 5.12 | 2.29 | 3.36 | 4.11 | 1.95 | 3.30 | 5.08 | 2.19 | 3.34 | 4.34 |
+| I\|P | diff | 2.40 | 2.42 | 5.12 | 2.17 | 2.26 | 4.72 | 2.99 | 3.39 | 6.72 | 2.77 | 3.41 | 7.28 |
+| H\|D | diff | 2.63 | 2.67 | 4.60 | 1.86 | 2.10 | 4.67 | 3.04 | 3.47 | 6.53 | 2.53 | 3.00 | 6.29 |
+| G\|F | diff | 4.12 | 3.57 | 5.20 | 3.41 | 3.11 | 5.02 | 2.90 | 3.97 | 6.65 | 2.20 | 3.43 | 6.60 |
+| K\|S | diff | 2.85 | 3.80 | 6.34 | 2.33 | 3.70 | 5.02 | 2.44 | 3.62 | 6.26 | 2.48 | 3.68 | 5.60 |
+| J\|P | diff | 2.93 | 2.39 | 5.58 | 2.48 | 2.28 | 5.56 | 3.46 | 3.55 | 7.13 | 2.74 | 3.29 | 7.77 |
+| I\|D | diff | 3.97 | 2.95 | 5.46 | 3.68 | 3.17 | 5.77 | 3.31 | 4.00 | 7.39 | 2.65 | 3.13 | 6.88 |
+| H\|F | diff | 4.26 | 3.50 | 4.14 | 3.20 | 3.10 | 3.84 | 3.37 | 3.54 | 5.58 | 2.61 | 3.10 | 4.88 |
+| G\|G | diff | 3.62 | 3.59 | 4.92 | 2.97 | 2.72 | 4.27 | 2.90 | 2.93 | 4.67 | 2.90 | 2.90 | 4.99 |
+| P\|S | same | 1.02 | 1.18 | 3.79 | 1.03 | 1.31 | 3.55 | 1.04 | 1.41 | 5.23 | 1.01 | 1.37 | 3.67 |
+| D\|S | same | 1.33 | 1.07 | 2.60 | 1.20 | 1.09 | 2.26 | 1.25 | 1.11 | 2.84 | 1.25 | 1.29 | 2.48 |
+| P\|P | same | 0.96 | 1.10 | 2.58 | 1.15 | 1.23 | 2.68 | 0.95 | 1.19 | 2.75 | 1.12 | 1.39 | 2.96 |
+| F\|S | same | 1.59 | 1.58 | 3.43 | 1.38 | 2.44 | 10.07 | 2.50 | 2.00 | 4.04 | 2.34 | 2.12 | 4.12 |
+| D\|P | same | 0.97 | 1.49 | 3.41 | 0.92 | 1.37 | 3.34 | 0.97 | 1.60 | 3.80 | 1.01 | 1.49 | 3.73 |
+| G\|S | same | 1.38 | 1.38 | 2.40 | 1.14 | 1.53 | 3.03 | 1.19 | 1.22 | 2.95 | 1.34 | 1.52 | 2.96 |
+| F\|P | same | 0.81 | 1.52 | 2.42 | 1.24 | 1.59 | 2.69 | 0.86 | 1.61 | 2.82 | 1.03 | 1.55 | 2.52 |
+| D\|D | same | 0.86 | 1.64 | 2.34 | 1.08 | 1.50 | 2.73 | 0.96 | 1.84 | 2.78 | 1.05 | 1.71 | 2.89 |
+| H\|S | same | 1.55 | 1.73 | 3.22 | 1.37 | 1.72 | 3.42 | 1.75 | 1.88 | 3.63 | 1.32 | 2.13 | 3.67 |
+| G\|P | same | 1.20 | 1.99 | 3.01 | 1.04 | 1.70 | 3.21 | 1.49 | 2.41 | 3.75 | 1.02 | 1.88 | 3.67 |
+| F\|D | same | 1.75 | 2.22 | 3.01 | 1.03 | 1.56 | 3.03 | 2.54 | 2.94 | 3.84 | 1.10 | 1.89 | 3.72 |
+| I\|S | same | 1.82 | 2.00 | 3.56 | 1.86 | 2.12 | 2.47 | 1.88 | 2.20 | 3.24 | 1.68 | 2.46 | 3.21 |
+| H\|P | same | 2.53 | 2.86 | 3.44 | 1.20 | 1.85 | 2.81 | 3.41 | 3.31 | 3.49 | 1.71 | 2.31 | 3.53 |
+| G\|D | same | 2.39 | 2.65 | 3.42 | 1.08 | 1.70 | 2.37 | 3.51 | 3.63 | 3.63 | 1.42 | 2.05 | 3.41 |
+| F\|F | same | 3.58 | 3.72 | 3.54 | 1.38 | 1.90 | 2.65 | 5.20 | 4.62 | 3.83 | 1.86 | 2.44 | 3.58 |
+| J\|S | same | 3.20 | 3.60 | 5.24 | 2.82 | 3.63 | 4.14 | 3.12 | 3.68 | 5.12 | 3.08 | 4.46 | 6.28 |
+| I\|P | same | 3.07 | 3.72 | 4.66 | 1.53 | 2.67 | 4.15 | 4.80 | 5.04 | 5.23 | 2.14 | 3.87 | 6.03 |
+| H\|D | same | 2.79 | 3.58 | 4.36 | 1.32 | 2.18 | 3.51 | 4.67 | 5.14 | 5.12 | 1.80 | 2.87 | 5.06 |
+| G\|F | same | 2.90 | 3.61 | 4.20 | 1.31 | 1.93 | 3.09 | 4.39 | 4.97 | 5.42 | 1.47 | 2.48 | 4.77 |
+| K\|S | same | 3.71 | 4.33 | 7.04 | 3.54 | 4.48 | 5.21 | 5.50 | 5.90 | 8.09 | 4.83 | 6.47 | 9.55 |
+| J\|P | same | 4.08 | 4.77 | 6.22 | 2.06 | 3.22 | 4.64 | 6.88 | 7.11 | 8.41 | 3.29 | 5.08 | 7.53 |
+| I\|D | same | 3.44 | 3.93 | 5.81 | 1.51 | 2.23 | 4.64 | 5.09 | 5.71 | 7.38 | 2.37 | 3.65 | 5.99 |
+| H\|F | same | 3.37 | 3.58 | 5.75 | 1.42 | 2.68 | 4.49 | 4.75 | 4.96 | 7.02 | 1.86 | 3.12 | 5.36 |
+| G\|G | same | 4.45 | 4.59 | 6.20 | 1.88 | 3.37 | 4.64 | 5.83 | 5.83 | 8.37 | 2.35 | 3.28 | 5.34 |
+
+### 8.23 The original kernels at 192 points vs the fastest round 5 kernel at 192 points, every pair
+
+| pair | center | GCC d n=1 | GCC d n=2 | GCC d n=10 | GCC f n=1 | GCC f n=2 | GCC f n=10 | clang d n=1 | clang d n=2 | clang d n=10 | clang f n=1 | clang f n=2 | clang f n=10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| P\|S | diff | 1.12 | 1.03 | 1.44 | 1.05 | 1.03 | 1.99 | 1.02 | 1.06 | 1.73 | 1.06 | 1.10 | 1.83 |
+| D\|S | diff | 1.07 | 1.04 | 1.43 | 1.01 | 1.02 | 1.41 | 0.94 | 0.99 | 1.05 | 1.03 | 1.02 | 1.68 |
+| P\|P | diff | 1.28 | 1.25 | 1.44 | 1.28 | 1.29 | 1.71 | 1.23 | 1.22 | 1.15 | 1.21 | 1.15 | 1.86 |
+| F\|S | diff | 1.13 | 1.14 | 1.41 | 1.12 | 1.13 | 1.61 | 1.13 | 1.17 | 1.55 | 1.15 | 1.15 | 1.74 |
+| D\|P | diff | 1.54 | 1.34 | 1.56 | 1.51 | 1.20 | 1.21 | 2.12 | 1.43 | 1.35 | 2.13 | 1.48 | 1.58 |
+| G\|S | diff | 1.27 | 1.47 | 1.79 | 1.27 | 1.32 | 1.89 | 1.38 | 1.72 | 1.91 | 1.38 | 1.49 | 1.75 |
+| F\|P | diff | 2.09 | 1.58 | 2.09 | 1.90 | 1.43 | 1.84 | 3.09 | 2.46 | 2.34 | 3.31 | 2.58 | 2.65 |
+| D\|D | diff | 2.48 | 2.03 | 2.51 | 2.47 | 2.09 | 2.22 | 2.78 | 2.90 | 3.13 | 2.59 | 2.14 | 2.50 |
+| H\|S | diff | 1.53 | 2.11 | 2.48 | 1.56 | 1.90 | 2.61 | 1.53 | 2.16 | 2.97 | 1.44 | 1.85 | 2.66 |
+| G\|P | diff | 2.18 | 1.86 | 2.76 | 2.22 | 1.79 | 2.50 | 3.11 | 2.99 | 3.94 | 2.94 | 2.70 | 3.72 |
+| F\|D | diff | 2.04 | 1.90 | 3.06 | 2.07 | 2.00 | 2.72 | 3.13 | 3.27 | 4.60 | 3.25 | 3.04 | 4.29 |
+| I\|S | diff | 1.91 | 2.88 | 3.98 | 1.98 | 2.58 | 3.13 | 1.89 | 2.96 | 4.13 | 1.87 | 2.64 | 3.36 |
+| H\|P | diff | 2.32 | 1.85 | 3.52 | 2.26 | 1.87 | 3.60 | 3.06 | 3.41 | 5.93 | 3.10 | 3.34 | 5.59 |
+| G\|D | diff | 1.78 | 1.94 | 3.86 | 1.95 | 2.01 | 4.03 | 2.21 | 2.90 | 4.98 | 2.30 | 2.96 | 5.66 |
+| F\|F | diff | 1.71 | 1.80 | 3.51 | 1.87 | 1.97 | 3.61 | 2.01 | 3.25 | 5.01 | 2.04 | 3.16 | 5.27 |
+| J\|S | diff | 2.26 | 3.42 | 4.84 | 2.28 | 3.22 | 4.27 | 2.05 | 3.31 | 4.93 | 2.12 | 3.28 | 4.42 |
+| I\|P | diff | 2.06 | 2.18 | 4.84 | 2.14 | 2.19 | 4.58 | 2.70 | 3.14 | 6.44 | 2.86 | 3.51 | 7.12 |
+| H\|D | diff | 1.79 | 1.99 | 4.09 | 1.79 | 2.06 | 4.39 | 2.16 | 2.70 | 5.73 | 2.44 | 2.94 | 6.11 |
+| G\|F | diff | 3.15 | 2.80 | 4.62 | 3.25 | 2.96 | 4.73 | 2.23 | 3.33 | 6.14 | 2.16 | 3.41 | 6.43 |
+| K\|S | diff | 3.14 | 3.97 | 6.09 | 2.28 | 3.59 | 5.09 | 2.42 | 3.55 | 5.84 | 2.48 | 3.60 | 5.86 |
+| J\|P | diff | 2.48 | 2.12 | 5.44 | 2.47 | 2.24 | 5.54 | 2.86 | 3.09 | 6.67 | 2.79 | 3.12 | 6.94 |
+| I\|D | diff | 3.13 | 2.45 | 5.02 | 3.46 | 2.98 | 5.51 | 2.44 | 3.22 | 6.75 | 2.52 | 2.98 | 6.56 |
+| H\|F | diff | 3.21 | 2.83 | 3.54 | 3.13 | 2.92 | 3.70 | 2.50 | 2.86 | 4.91 | 2.85 | 3.42 | 5.38 |
+| G\|G | diff | 2.65 | 2.58 | 4.02 | 2.86 | 2.59 | 4.02 | 2.83 | 2.87 | 4.58 | 3.09 | 3.12 | 5.20 |
+| P\|S | same | 1.02 | 1.17 | 3.65 | 1.00 | 1.28 | 3.52 | 1.02 | 1.36 | 4.90 | 1.01 | 1.38 | 3.19 |
+| D\|S | same | 1.58 | 1.15 | 2.61 | 1.23 | 1.14 | 2.47 | 1.25 | 1.09 | 2.67 | 1.23 | 1.19 | 2.64 |
+| P\|P | same | 1.02 | 1.12 | 2.52 | 1.12 | 1.26 | 2.91 | 1.00 | 1.22 | 2.75 | 1.04 | 1.33 | 3.03 |
+| F\|S | same | 1.55 | 1.57 | 3.17 | 1.40 | 2.37 | 9.47 | 2.34 | 1.86 | 3.70 | 2.12 | 1.87 | 3.79 |
+| D\|P | same | 1.05 | 1.47 | 3.45 | 0.97 | 1.35 | 3.18 | 0.95 | 1.43 | 3.56 | 0.94 | 1.43 | 3.57 |
+| G\|S | same | 1.47 | 1.19 | 2.55 | 1.04 | 1.39 | 2.86 | 1.48 | 1.19 | 2.94 | 1.34 | 1.38 | 2.81 |
+| F\|P | same | 1.18 | 1.72 | 2.50 | 1.15 | 1.43 | 2.77 | 1.20 | 1.80 | 2.82 | 1.04 | 1.35 | 2.74 |
+| D\|D | same | 1.39 | 1.87 | 2.36 | 1.02 | 1.51 | 2.75 | 1.47 | 1.94 | 2.82 | 1.03 | 1.46 | 3.05 |
+| H\|S | same | 1.42 | 1.50 | 3.19 | 1.33 | 1.48 | 3.26 | 1.56 | 1.63 | 3.83 | 1.16 | 1.78 | 3.55 |
+| G\|P | same | 1.30 | 1.89 | 3.18 | 0.96 | 1.60 | 3.10 | 1.55 | 2.24 | 3.78 | 0.97 | 1.63 | 3.62 |
+| F\|D | same | 1.04 | 1.74 | 2.96 | 1.15 | 1.84 | 3.07 | 1.49 | 2.30 | 3.72 | 1.32 | 2.13 | 3.64 |
+| I\|S | same | 1.83 | 1.99 | 3.81 | 1.56 | 1.94 | 3.02 | 1.78 | 2.03 | 2.83 | 1.56 | 2.24 | 3.79 |
+| H\|P | same | 1.52 | 2.15 | 3.47 | 1.44 | 2.05 | 2.63 | 1.89 | 2.60 | 3.22 | 1.83 | 2.72 | 4.18 |
+| G\|D | same | 1.11 | 1.63 | 3.19 | 1.16 | 1.78 | 2.37 | 1.73 | 2.32 | 3.27 | 1.62 | 2.14 | 3.59 |
+| F\|F | same | 1.58 | 2.05 | 2.94 | 1.43 | 1.95 | 2.96 | 2.07 | 2.38 | 3.11 | 1.99 | 2.31 | 3.26 |
+| J\|S | same | 2.95 | 3.24 | 4.44 | 2.69 | 3.47 | 4.63 | 3.34 | 3.74 | 5.22 | 2.95 | 4.37 | 7.24 |
+| I\|P | same | 1.70 | 2.65 | 3.86 | 1.64 | 2.71 | 4.39 | 2.40 | 3.72 | 4.71 | 2.30 | 3.77 | 6.24 |
+| H\|D | same | 1.23 | 1.95 | 3.34 | 1.25 | 2.16 | 3.82 | 1.92 | 2.89 | 4.05 | 1.68 | 2.85 | 5.48 |
+| G\|F | same | 1.15 | 1.82 | 3.05 | 1.09 | 1.83 | 3.58 | 1.59 | 2.54 | 4.17 | 1.30 | 2.39 | 5.16 |
+| K\|S | same | 3.54 | 4.02 | 5.61 | 3.59 | 4.40 | 5.89 | 5.33 | 5.62 | 7.35 | 4.86 | 6.40 | 10.09 |
+| J\|P | same | 2.24 | 3.19 | 4.77 | 2.07 | 3.18 | 5.31 | 3.69 | 4.90 | 6.82 | 3.25 | 4.89 | 8.04 |
+| I\|D | same | 1.46 | 2.07 | 3.91 | 1.23 | 2.16 | 4.96 | 2.18 | 3.81 | 6.89 | 1.89 | 3.78 | 6.92 |
+| H\|F | same | 1.40 | 2.48 | 4.38 | 1.13 | 2.34 | 4.81 | 1.86 | 3.12 | 6.41 | 1.51 | 2.95 | 5.69 |
+| G\|G | same | 1.78 | 3.24 | 4.78 | 1.48 | 2.95 | 5.26 | 2.44 | 3.35 | 6.80 | 1.91 | 3.58 | 6.40 |
+
 ## Appendix A. Prompts and console output
 
 The prompts of round 5 and all text I printed to the console, in order. Tool calls and their output (shell commands, compiler and benchmark output, file edits) are not included; the raw session log has them. Notes:
 
 * The session log does not record every message: about a third of this round's messages are missing from it. Messages the log has are taken from it; the others are copied from the conversation itself. All are numbered.
 * The question dialog, its answers and the plan approval are noted in brackets. Automatic messages (background-task notifications, “Tool loaded.” notices, the session continuation message) are not prompts and are not reproduced.
-* Prompt 2 (`clear`) was typed by accident. For prompt 3, the messages after this report was built (commit and push) and the final reply are not included.
+* Prompt 2 (`clear`) was typed by accident. For prompt 4, the messages after this report was built (commit and push) and the final reply are not included.
 
 ### Prompt 1 (2026-12-03 07:24:14 UTC)
 
@@ -3145,3 +4171,209 @@ First, whether earlier sweep work directories still hold generated sources I can
 **[28]** Now the appendix. I'm extending the source file with prompt 1's final reply and the two later prompts, and letting the builder handle prompts that aren't `/plan` commands:
 
 **[29]** Four messages aren't in the log yet; I'm putting their text in directly, then installing the report and proofreading the new sections:
+
+**[30]** Proofreading found four statements the scan table doesn't quite support:
+
+- "every size that is not a power of two helps": 64 helps and 384 doesn't;
+- "within 3%": it is 4%;
+- "PURE slower at 120 in both precisions": same-center double is 0.99x;
+- "F|D and up": these pairs are defined by output count.
+
+Fixing them and rebuilding:
+
+**[31]** The batch of fixes didn't apply: one search string had wrong indentation, so the script stopped before writing. Correcting it and adding a wording fix in section 7:
+
+**[32]** Next, the files table in section 4.1 and the batch-size note in section 2:
+
+**[33]** The stored diagnosis scripts point at scratch build directories. I'm making them take the sweep work directory as an argument:
+
+**[34]** Status: the report, READMEs and memory notes are updated. I'm now checking the files to be committed and the previous commit message format, then committing and pushing.
+
+**[35]** Pushed as `3d4e2c6`. Next, the commit hash goes into the LaTeX document, followed by a final compile:
+
+**[36]** I've committed and pushed round 5, and the LaTeX document now has the round 5 section. I used **192-point batches** as the new default rather than 120, because 120 makes float slower.
+
+**Commit and push**
+- `3d4e2c6` is pushed to `experimental/codegen-optimizations`.
+- `bench/ROUND5_REPORT.md` has two new sections: why the PURE kernels gain little (6.6) and the batch-size study (6.7). It now leads with the 192-point results and keeps the 128-point ones, and its appendix includes this prompt.
+- Raw data, the batch-size scan and the diagnosis files are in `bench/results/zen5/round5/`.
+
+**LaTeX document**
+- **Round 5 section:** derives the whole scheme:
+  - output functions and the Q-Chem convention;
+  - rotation covariance (a proof);
+  - pair frames, and why the coordinates across AB are the same for every primitive (a proof);
+  - the transverse separation theorem with its proof, and how it is accumulated;
+  - after the contraction: HRR, transverse sums, cheap harmonic bases, back-rotation and the joint φ rotation;
+  - same center: a Laplacian lemma with proof, the Gaunt form and monic harmonics;
+  - how the structure is chosen, and the implementation.
+- **Tiling section:** adds a short note on choosing the batch size.
+- It compiles to 35 pages with no errors, overfull boxes or undefined references, and has the commit hash. It is still outside git; a compiled copy is at `/tmp/claude-1000/-home-j1438-berkeley-integral-optimizations/a423bf3f-eb7c-47ed-a20c-2d6d2c5a16f6/scratchpad/texbuild/doc.pdf`.
+
+**Why the PURE kernels give modest speedups or slowdowns**
+1. **The Cartesian kernels aren't limited by their stores.** At nprim = 1 they run at 44–74% of FMA peak. For G|G, storing 81 values instead of 225 saves only about 4% of the instructions.
+2. **The rotation back from the pair frame is dense arithmetic at every grid point.** For G|G it is about half of the single-primitive kernel. Overall the PURE kernels do up to 28% more operations at nprim = 1.
+3. **More register spills.** The single-primitive PURE kernels move 1.7–7x as many values to and from the stack, so they complete fewer instructions per cycle (G|G: 1.64 vs 2.22).
+4. **Per-call setup in double**, which the Cartesian kernels don't have. It costs 8–66 ns per call, or 2–5% of a 192-point call.
+5. **They win by doing fewer operations, not by storing less.** The new per-primitive structure for contracted pairs is so small that loading and storing its partial sums limits it, yet it still wins at nprim = 10.
+
+Most of the large same-center gains at 128 points came from the batch stride, not from the pure basis.
+
+**Batch size: your questions**
+- **Is 120 faster because of caching?** In double, yes. Every output and input array has the same stride. With 128 points the cache lines a kernel touches at one grid point all fall into 4 of the 64 L1 sets. For same-center G|G that means 111 cache misses per point instead of 29, and 272 instead of 84 cycles. 120 spreads them over all 64 sets.
+- **Do quantities like P − G per primitive compete for the same lines?** Partly. Outputs, inputs and spilled temporaries all crowd into the same few sets. The 60–225 output arrays dominate in the same-center kernels, and the inputs matter too for the untiled VRR kernels at nprim = 10.
+- **Why not 120 as the default?** It costs float.
+  - 120 floats is 7.5 vectors of 16, so arrays start mid-line and loops have leftovers.
+  - Kernels that work in 64-point tiles recompute part of their last tile.
+  - Over all kernels, 120 is 0.87x the time of 128 in double but 1.12x in float.
+- **The scan (17 sizes with GCC, 5 with clang)** points to sizes that are multiples of 64 but not powers of two.
+  - 192 = 3 × 64 takes 0.86x (double) and 0.98x (float) the time of 128 with GCC, and 0.87x / 0.99x with clang.
+  - It is the best size or within 1.2% of the best in both precisions with both compilers.
+- **Is this hardware-specific?** The rules are general: avoid power-of-two strides and use multiples of the vector width and tile size. Recent x86 cores (Zen 2–5, Intel since Skylake) all have L1 caches of 64 sets of 64-byte lines. On all of them 192, 320 or 448 is aligned for AVX2 and AVX-512 and spreads lines over 8 sets (double) or 16 (float). 120 only helps double. A machine with a different L1 layout, such as Apple's ARM cores, would need its own scan.
+
+`sweep.py` now defaults to 192 points per batch. I reran round 5 at 192 for all 48 pairs with both compilers (PURE, round 4 and the original kernels). The 128-point data is kept.
+
+**Results at 192 points**
+PURE vs the faster round 4 kernel, geometric mean, GCC, double / float:
+
+| | nprim = 1 | nprim = 2 | nprim = 10 |
+|---|---|---|---|
+| different centers | 0.78 / 0.76 | 1.02 / 0.98 | 1.71 / 1.71 |
+| same center | 1.27 / 1.10 | 1.10 / 1.09 | 1.03 / 1.07 |
+
+At nprim = 10, PURE is faster for every different-center case with both compilers (1.02–2.94x). If the host picks the faster kernel per pair and nprim, it is never slower than round 4.
+
+**Caveats**
+- One of the five layouts made PURE G|G (different centers, nprim = 1) very slow: 128 ns per point with GCC and 241 with clang, against 66–80. The table means include it; the report gives the medians.
+- The frame comparison and the accuracy figures are still from the 128-point runs.
+- The sweeps from rounds 1–4 were not rerun at 192. I can do that if you want all rounds on one batch size.
+
+### Prompt 4 (2026-12-03 18:52:52 UTC)
+
+> Yes please, let us include all the sweeps in the final round 5 report as well. Do not worry about cases with LA < LB. Also, please include the following tables:
+> - original kernels: 128 vs 192 gb_size
+> - original kernels with 128 gb_size versus fastest round 5 kernels with 192 gb_size
+> - original kernels with 192 gb_size versus fastest round 5 kernels with 192 gb_size
+> Then please include our discussion regarding gb_size in the tex document, as well as in the round 5 document, along with all prompts and responses. Then commit and push. Thank you!
+
+#### Console output for prompt 4
+
+**[1]** I'll start by checking which `sweep.py` variants stand for rounds 1–4 and which earlier builds can be reused.
+
+**[2]** Each round's committed generator is pinned in `sweep.py` except round 3; round 4's Cartesian kernels are the current working tree. Next I'm checking how the default kernel list is built, so the run can be limited to LA ≥ LB:
+
+**[3]** I'll add a variant pinned to round 3's commit (`5333338`), then run everything in one chain so builds never overlap timing:
+
+- the Cartesian sweep of all 80 LA ≥ LB kernels (VRR and HRR, both centers):
+  - each round's generator (`orig`, `ng1`, `ng2`, `ng3`, `ng`);
+  - round 2's ablations on the current generator (`ng_untiled`, `ng_alg`, `ng_greedy`);
+  - timed at 192 points, then at 128 points in the same binaries;
+- the PURE binaries again at 128 points.
+
+**[4]** While the sweeps run, I'll add the batch-size discussion to the LaTeX document. First, the spot to insert it:
+
+**[5]** Now writing the subsection, placed at the end of the round 5 section:
+
+**[6]** The document compiles at 37 pages with no warnings. Checking the new pages visually:
+
+**[7]** The lemma's "same share" claim only holds when the number of arrays is a multiple of the period. Restating it exactly:
+
+**[8]** The sweeps are building now. Meanwhile I'm checking what `summarize.py` already produces, so the per-round tables can reuse it:
+
+**[9]** `summarize.py` already produces per-round group tables. I'll put its full output in the results directory and build compact tables for the report. Next, the existing table helpers I can reuse:
+
+**[10]** The sweep results will go into a new `bench/results/zen5/round5/all_rounds/` directory. While the sweeps run, I'm writing the table generator for:
+
+- the round-by-round speedups;
+- the round 2 ablations (tiling, statement order) at both batch sizes;
+- the three tables you asked for;
+- the per-kernel and per-pair detail.
+
+**[11]** Adding a compact combined summary of the two "original vs round 5" comparisons for section 1:
+
+**[12]** The compile phase is nearly done. Meanwhile I'm locating prompt 3's final reply and this prompt in the session log, for the appendix:
+
+**[13]** Several of this prompt's messages haven't reached the log yet. I'll let the appendix source carry a fallback text for each message, used only if the log lacks it:
+
+**[14]** The compile phase is finishing its largest kernels. Meanwhile I'm adding the new sections' skeleton to the report template; the prose follows once the numbers are in:
+
+**[15]** The builds are done and the timing has started. Waiting for the 192-point results.
+
+**[16]** The 192-point results are in, and the 128-point timing is running. First look, using `summarize.py` on a core away from the timing CPU:
+
+**[17]** The headline holds at 192 points: the round 4 Cartesian kernels are 1.75–3.11x faster than the original overall (GCC). One case needs checking: a same-center HRR kernel at 0.75x the original's speed (double, nprim = 1). Finding it:
+
+**[18]** That one is a layout outlier: one repeat of the round 4 kernel took 2.22 ns per point, the other four 0.67–0.73.
+
+The next three are real but small:
+
+- **The kernels:** VRR F|S, HRR P|P and HRR D|P in float at nprim = 10.
+- **The slowdown:** they run at 0.84–0.87x the original's speed at 192 points.
+- **Likely cause:** their untiled variant is faster, so the tiles may cost more than they save at this batch size.
+
+I'll compare with the 128-point run once it finishes.
+
+**[19]** GCC's 128-point run is done. Comparing those three small kernels across batch sizes:
+
+**[20]** Same result at 128 points: these small float kernels at nprim = 10 were already 0.90–0.94x the original's speed. They are small kernels whose outputs fit in L1, so tiling gains them nothing (the untiled variant matches the original's speed). Overall, tiling still pays at 192 points: the untiled kernels take 1.48x the time in the geometric mean. I'll note this in the report as a follow-up rather than change defaults.
+
+Next, moving the per-kernel section placeholder after 8.17 so the numbering stays in order:
+
+**[21]** Writing the per-kernel section text now; it doesn't depend on the remaining runs:
+
+**[22]** The Cartesian runs are done, and the PURE binaries are being timed at 128 points. Meanwhile I'm storing the Cartesian results and the full `summarize.py` output:
+
+**[23]** All runs are done. I'm storing the PURE 128-point results and generating the new tables:
+
+**[24]** The tables build cleanly. Two of them still need checking before I write the prose: the 128-point rounds table and the clang 192-point one.
+
+**[25]** All the numbers are in. Writing sections 6.10 and 6.11:
+
+**[26]** Checking those claims against the data:
+
+- At 128 points the four small kernels were 0.90–1.00x the original's speed, not 0.90–0.94x.
+- VRR F|S and D|S skip the tile at this size anyway, so their gap is within the timing spread; only the HRR ones are explained by tiling.
+
+Correcting the paragraph:
+
+**[27]** Now section 6.11, with the three tables you asked for:
+
+**[28]** Some of those ranges need checking against the data, including the minimum in comparison (2) (0.81x for same center). Finding the pairs below 1:
+
+**[29]** For F|P and D|D same center (double, nprim = 1), the original kernel at 128 points beats the fastest round 5 kernel at 192. Checking the raw times at both sizes:
+
+**[30]** Confirmed: some kernels are clearly slower with 192-point batches, despite the better average:
+
+- **Small same-center pairs in double at nprim = 1:** F|P and D|D take 1.3–1.8x longer (VRR D|D: 1.78 → 2.89 ns per point).
+- **Several same-center pairs in float at nprim = 10:** they lose 10–35%.
+
+The batch-size scan covered 10 pairs, so I'll check how these kernels behaved across all scanned sizes:
+
+**[31]** The scan data explains it: these losses follow how much data one call touches.
+
+- **Fits in L1:** the harness reuses the output buffer, as the host does. If a call's outputs and inputs fit in the 48 KB L1, the outputs stay there from call to call.
+- **D|D same center (double):** 44 arrays × 8 bytes × gb_size, i.e. 45 KB at 128 points and 54 KB at 192. In the scan its time jumps between 128 and 160 points.
+- **F|P same center:** 38 arrays; its time jumps between 160 and 176 points (49 → 54 KB).
+- **D|P same center:** 25 arrays; its time jumps at 240 points (48 KB).
+
+So there are two opposing effects. Small kernels want small batches so their data fits in L1; large kernels want strides that are not powers of two. 192 is best on average but not for every kernel. 64-point batches, or 128 points stored with a padded stride, would serve both. I'll add this to the report and the LaTeX document. First, the report's batch-size section:
+
+**[32]** A correction to the slowdown range: from the per-kernel table, the affected kernels are 1.15–1.8x slower at 192 points, not 1.1–1.8x. Fixing that and the D|D range:
+
+**[33]** Next, the ranges and minimums in section 6.11, plus the capacity effect in comparison (1):
+
+**[34]** Two statements need small corrections: D|S is also below 1 at nprim = 2 (0.99x), and the pairs below 1 in comparison (2) include P|P and D|P as well:
+
+**[35]** Now section 1 of the report: the batch-size bullet gets the capacity caveat, and the progress table becomes the new original-vs-round-5 summary:
+
+**[36]** Section 7's batch-size bullet needs the same nuance:
+
+**[37]** The report builds with every placeholder filled. Now the same capacity discussion goes into the LaTeX document's batch-size subsection:
+
+**[38]** The pages read well. The closing sentence now repeats the padded-stride point from "Rule", so I'm shortening it:
+
+**[39]** Next, the report's files table needs the new results and the `ng3` variant:
+
+**[40]** Now the appendix. Checking which of this prompt's later messages the log has recorded:
+
+**[41]** Six of these messages are missing from the log. I'm adding them with their full text, then building and installing the report:

@@ -39,6 +39,7 @@ VARIANTS = {
     "orig":       ("f15df00", {}),                                       # original generator (main)
     "ng1":        ("6443db9", {}),                                       # round 1 (recurrence DAG)
     "ng2":        ("06e78a7", {}),                                       # round 2 (as committed)
+    "ng3":        ("5333338", {}),                                       # round 3 (as committed)
     "ng":         (None, {}),                                            # working tree, defaults
     "ng_alg":     (None, {"store_order": "end", "tile_bytes": None}),    # round 2 recurrences only
     "ng_untiled": (None, {"tile_bytes": None}),                          # + statement order, no tiling

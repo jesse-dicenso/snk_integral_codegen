@@ -152,7 +152,15 @@ byte).
   sizes that are not multiples of 64 cost float vector alignment and tile overlap (120 points: 0.87x
   the time of 128 in double, 1.12x in float). 192 = 3 x 64 avoids both: 0.86x (double) and 0.98x
   (float) the time of 128 over all kernels. `sweep.py` now uses 192-point batches by default; the
-  round 5 results were rerun with them (`ROUND5_REPORT.md` section 6.7).
+  round 5 results were rerun with them (`ROUND5_REPORT.md` section 6.7). Not every kernel gains:
+  small same-center kernels whose call fits in the 48 KB L1 at 128 points but not at 192 are
+  1.15–1.8x slower (their outputs no longer stay in L1 between calls); 64-point batches or a padded
+  stride may suit a host better.
+* All rounds at 192 points (80 Cartesian kernels, LA >= LB, the same binaries also at 128 points;
+  `results/zen5/round5/all_rounds/`): round 4 (= round 5 Cartesian) over the original 1.75 / 2.10 /
+  3.08x (GCC, double, nprim = 1 / 2 / 10), 1.79 / 2.20 / 3.34x (clang); the fastest round 5 kernel
+  per pair (PURE, VRR or HRR) at 192 points over the original kernels at 128 points: 1.4–2.5x,
+  2.0–2.9x, 2.9–4.4x (`ROUND5_REPORT.md` sections 6.10 and 6.11).
 * Recommendation: PURE as a third candidate of the host's per-case choice (different centers at
   nprim >= 2, same center for most pairs), and a host batch size (or output leading dimension) that
   is a multiple of 64 but not a power of two, e.g. 192.
@@ -451,7 +459,7 @@ one TU) was removed in round 3; `sweep.py` covers it (it is in the history at `e
 | `regress.py` | Correctness check against the original generator |
 | `opcount.py` | Operation counts per method; `--pure`: PURE kernels vs the Cartesian ones |
 | `pure_summarize.py` | Round 5: PURE vs the faster Cartesian kernel, per-pair tables, % of FMA peak, accuracy |
-| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round5/`: the PURE kernel timings (192-point batches: `sweep_gb192_*`; 128-point batches: different and same center, frame variants; 120-point batches), the batch-size scan (`gbscan/`, with its analysis script), the diagnosis of the PURE kernels' speed (`why/`: counters, static loop profile, setup cost, tile budget), op counts, exact-check output, generation and compile cost; `round4/`: the path-search timings, op counts, gate data, generation and compile cost; `round3/`: same-center kernels, round 3, the batch-size test and the timing check after the code review; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
+| `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round5/`: the PURE kernel timings (192-point batches: `sweep_gb192_*`, the same binaries at 128 points: `sweep_gb128_*`; 128-point batches: different and same center, frame variants; 120-point batches), the batch-size scan (`gbscan/`, with its analysis script), the diagnosis of the PURE kernels' speed (`why/`: counters, static loop profile, setup cost, tile budget), every round's Cartesian kernels (LA >= LB) at 192 and 128 points (`all_rounds/`, raw data and `summarize.py --detail` output), op counts, exact-check output, generation and compile cost; `round4/`: the path-search timings, op counts, gate data, generation and compile cost; `round3/`: same-center kernels, round 3, the batch-size test and the timing check after the code review; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
 | `ROUND2_REPORT.md` | Round 2 report: all changes, all results for all kernels, prompts and console output of the session |
 | `ROUND3_REPORT.md` | Round 3 report: same-center kernels with the solid-harmonic separation (`method='shg'`), results for every same-center kernel, prompts and console output |
 | `ROUND4_REPORT.md` | Round 4 report: searched recursion paths (`path_search`), the gate analysis, op counts and timings for every different-center kernel, generation and compile cost, prompts and console output |
