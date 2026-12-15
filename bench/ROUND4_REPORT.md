@@ -86,23 +86,37 @@ Until round 3 each different-center kernel used one fixed structure:
 
 Inside each structure a local rule (`recurrences.choose_axis`) picked the axis of every step.
 
-Prior work on choosing recursion paths:
+Prior work on choosing recursion paths (revised on 2026-12-15, after the round: more references and a
+more careful statement of what is new). Treating the recurrences as a graph of shared intermediates
+and searching it for a cheap path is an established idea, not one of this project:
 
 * **PRISM** (Gill & Pople, IJQC 40, 753 (1991); Johnson, Gill & Pople, CPL 206, 239 (1993), for
   electrostatic potentials, i.e. our integrals): chooses early or late contraction by the degree of
   contraction.
 * **Tree-search problem:** Johnson, Gill & Pople, IJQC 40, 809 (1991), and Cisneros, JCC 14, 452
   (1993): exact and approximate solutions for the one-center McMurchie–Davidson recurrence (up to 11%
-  fewer FLOPs).
+  fewer FLOPs). Ryu, Kim & Lee, JCC 14, 30 (1993): a systematic tree search for the recurrence over
+  Cartesian Gaussians. Johnson, Gill & Pople, CPL 206, 229 (1993): the HRR step, (m0|n0) to (ab|cd)
+  (full text not read; cited by Palethorpe et al. for near-optimal heuristics).
 * **Liu, Furlani & Kong**, JPCA 120, 10264 (2016): a general search for the recurrence path with the
-  fewest intermediates.
+  fewest intermediates, in a code generator for ERIs and other integrals (only the abstract was read).
+* **Palethorpe, Stocks & Barca**, JCTC 20, 10424 (2024), arXiv 2407.21445 (EXESS): the closest
+  generator found. It builds a DAG of the recursive intermediates with tree-search heuristics and
+  orders it by a topological sort with a priority queue, for HGP and McMurchie–Davidson ERI kernels
+  on GPUs.
 * **Barca & Loos; Barca, Loos & Gill** (JCTC 2016–17): no single path is optimal; early/late choices.
-* **Libint**'s compiler applies recurrence relations with heuristic strategies; RECURSUM (arXiv
-  2604.18585) generates DAG code for recurrences; FusionRCG (arXiv 2605.10312) orders ERI recurrence
+* **Libint**'s compiler builds a DAG in which every integral appears once (`DirectedGraph`) and picks
+  the recurrence of each vertex by local rules (`Tactic`), without a global search.
+* **Others:** RECURSUM (arXiv 2604.18585) generates code from one Obara–Saika / HRR DAG for ERIs and
+  one-electron integrals, including nuclear attraction; FusionRCG (arXiv 2605.10312) orders ERI recurrence
   graphs to limit live values; Asadchev & Valeev (arXiv 2210.03192) use multi-quantal recurrences.
 
-None combines a per-intermediate choice among VRR and HRR with the choice of where to contract, under
-a per-grid-point cost model, which is what round 4 does.
+So neither the recurrence DAG (round 1) nor the search for a cheap path through it is new. What round 4
+combines is a choice among VRR on A, VRR on B and HRR for every intermediate (at any auxiliary index),
+the choice of which intermediates to contract, and an operation count per grid point for 3c1e
+integrals. We did not find this combination in the work above, but the search was not exhaustive and
+not every paper was read in full (in particular Liu et al.), so this is not a claim of novelty. The
+free mix itself saves only 0–4% beyond the best fixed structure (section 5).
 
 ## 3. The model
 
