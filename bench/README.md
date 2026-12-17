@@ -565,8 +565,9 @@ the layout of the production switch with the PURE bit inserted after the HRR bit
   production switch's order: X|S and X|SS take the VRR kernel for both values of the HRR bit (no HRR kernel),
   PURE cases ignore it. HRR cases size the base buffer with `m_base_integrals.resize(N*gb_size)` (no zeroing
   needed: every kernel assigns on its first primitive; with the default tiling the HRR kernels keep their
-  base integrals on the stack and do not touch it). S|S (`contract_SS`) and the general kernel are left as
-  placeholder comments. `--prefix` (default `OS_`) names the kernels; `--no-pure` leaves out the PURE cases.
+  base integrals on the stack and do not touch it). S|S, S|SS, SS|S and SS|SS (`contract_SS`) have one case
+  with a label for every value of the flag bits (32), and the general kernel is the `default:`; their calls
+  are left as placeholder comments. `--prefix` (default `OS_`) names the kernels; `--no-pure` leaves out the PURE cases.
 * Checked: in the production layout without PURE cases it reproduces every non-S|S case of the production
   switch (236 ids: kernel, arguments, base size; same order). Dispatch test (`bench/grid_work/switch_test/`,
   not in the repository): every one of the 472 labels called through the compiled switch on the C16 inputs,

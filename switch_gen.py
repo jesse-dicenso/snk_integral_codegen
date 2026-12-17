@@ -16,8 +16,8 @@
 #   LA >= LB (the highest L of each multishell). The switch has one case per (pair, center, kernel) for
 #   different centers with LA + LB <= --lmax-diff and the same center with LA + LB <= --lmax-same; a pair
 #   without an HRR kernel (LB = 0) takes the VRR kernel for both values of the HRR bit, and a PURE case takes
-#   both values too. S|S (contract_SS) and the general kernel (default) are left to the host: the switch
-#   has placeholder comments for them. snk_kernel_id() returns UINT32_MAX for shells and pairs without a case.
+#   both values too. S|S-type pairs (S|S, S|SS, SS|S, SS|SS: contract_SS) have a label for every value of the
+#   flag bits and the general kernel is the default; their calls are left to the host (placeholder comments). snk_kernel_id() returns UINT32_MAX for shells and pairs without a case.
 #
 #   The HRR cases size the base buffer with resize(): the kernels overwrite it (assign on the first
 #   primitive), and with the default tiling they keep the base integrals on the stack and do not use it.
@@ -99,10 +99,18 @@ def call(prefix, kind, A, B, same, nbase=None):
 def switch_cases(lmax_diff=8, lmax_same=12, pure=True, prefix="OS_", bits=BITS, nbits=NBITS):
     """[(label ids, comment per label, body lines)] of every case group, and the switch text"""
     groups = []
-    text = ["switch (KERNEL_ID) {",
-            "    // S-S, S-SS, SS-S, SS-SS: contract_SS (not generated; insert those cases here)",
-            ""]
     lit = lambda v: "0b" + format(v, f"0{nbits}b")
+    # S|S, S|SS, SS|S, SS|SS: every value of the flag bits (one kernel for all, not generated)
+    text = ["switch (KERNEL_ID) {", "    // S-S"]
+    for same in (False, True):
+        where = "same centers" if same else "different centers"
+        for p in ((False, True) if pure else (False,)):
+            for h in (False, True):
+                for A in ("S", "SS"):
+                    for B in ("S", "SS"):
+                        kind = "PURE (VRR/HRR bit ignored)" if p else "HRR" if h else "VRR"
+                        text.append(f"    case {lit(kernel_id(A, B, same, h, p, bits))} : // {A}-{B}, {where}, {kind}")
+    text += ["        // contract_SS (not generated): insert the call here", "        break;", ""]
     for A, B, centers in pairs(lmax_diff, lmax_same):
         text.append(f"    // {A}-{B}")
         for same in centers:
@@ -121,7 +129,8 @@ def switch_cases(lmax_diff=8, lmax_same=12, pure=True, prefix="OS_", bits=BITS, 
                     text.append(f"    case {lit(i)} : // {c}")
                 text += [f"        {l}" for l in body] + ["        break;"]
         text.append("")
-    text += ["    // default: the general kernel (not generated; insert it here)", "} // switch KERNEL_ID", ""]
+    text += ["    default:", "        // general kernel (not generated): insert the call here", "        break;",
+             "} // switch KERNEL_ID", ""]
     return groups, "\n".join(text)
 
 #####################################
@@ -144,7 +153,7 @@ uint32_t snk_kernel_id(const std::vector<unsigned>& vla, const std::vector<unsig
                        unsigned LAmax, unsigned LBmax, size_t nprim, bool same_center, bool both_pure)
 {
     const unsigned L = LAmax + LBmax;
-    if (vla.size() > 2 || vlb.size() > 2) return UINT32_MAX;                // multishells: SP and SS only
+    if (vla.empty() || vlb.empty() || vla.size() > 2 || vlb.size() > 2) return UINT32_MAX;   // multishells: SP and SS only
     if (L > @LMAXS@ || (L > @LMAXD@ && !same_center)) return UINT32_MAX;
     if (LAmax < LBmax) return UINT32_MAX;                                   // the switch has LA >= LB
     if (vla.size() == 2 && !(LAmax <= 1 && (vla[0] == 0 || vla[1] == 0))) return UINT32_MAX;
