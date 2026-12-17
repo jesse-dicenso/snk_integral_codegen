@@ -449,6 +449,72 @@ default 192; rounds 1–4: 128), `--points` (distinct grid points per timing, de
 |AB| of the physical accuracy inputs. The round 1 harness `bench.py` (single layout, all kernels in
 one TU) was removed in round 3; `sweep.py` covers it (it is in the history at `ed7cf3a`).
 
+## Grid suite: which kernel for which case (`grid_suite.py`)
+
+Runs every kernel on a real molecular grid (`grid_c16_50-194.txt`: the (50,194) grid of the C16
+alkane, 372,092 points; first line the number of points, then `x y z w`) and writes integrals per
+second, from which the fastest kernel of each case (LA, LB, nprim, precision, center) can be read off.
+
+```bash
+python bench/grid_suite.py          # generate, build, check, time, CSVs (phases cached in bench/grid_work/)
+python bench/grid_table.py          # tables (PNG, not in the repository) next to every average.csv
+python bench/grid_suite.py --kernels D:SP:0,G:G:1 --work /tmp/w --results /tmp/r    # a few pairs
+```
+
+* **Kernels:** `VRR`, `HRR`, `PURE` (this generator) and `ORIG_VRR`, `ORIG_HRR` (the original one), for
+  LA >= LB without S|S, LA + LB <= 8 (different centers) and <= 12 (same center); SP is the only
+  multishell (L = 1 for the limits). 33 + 61 pairs, 426 kernels.
+* **Same inputs for every kernel of a pair:** one set of exponents, coefficients and centers
+  (`grid_harness.h`: a mid-chain carbon and one of its hydrogens; nprim = 1, 2, 10, 30 as 1x1, 2x1, 5x2, 5x6).
+* **Timed:** only the kernel calls. The Boys values and P - G of a few batches (at most 512 KB) are computed
+  first, so the kernels read them from the cache, as in a host that evaluates the Boys function right
+  before the recursion. `sweep.py` streams precomputed inputs from memory instead, so its
+  nprim = 10 timings are 1.1–2.4x slower; nprim = 1 and 2 agree within about 10% in the median.
+* **integrals/s** = nprim x (Cartesian integrals of the pair) x (grid points) / time. PURE kernels are
+  counted with the Cartesian number too, so the kernels of a pair compare by time.
+* **Check:** every kernel against the original VRR kernel in long double, on the first grid batch and on one
+  near the pair (the first one sits on a chain-end atom); PURE kernels against its exact transform. Limit:
+  1e-11 (FP64) / 1e-4 (FP32) of the largest integral, or 10x the original kernel's error in the same precision
+  (for PURE: followed by the exact transform, `ORIG_VRR+T` in `check.csv`). Kernels that fail are left
+  out of the CSVs.
+* **Four runs** at the same time, one on each CCD (cores 2, 8, 14, 20), each with another code padding
+  and other buffer offsets (the layout alone changes the speed of these kernels).
+* **Batch sizes** 112, 128, 144, 160, 176, 192 (`--gb`). All hold whole vectors in both precisions. 128 (and
+  less so 192) has L1 set conflicts; the sizes that are not multiples of the 64-point tile make tiled
+  kernels recompute points (144 the most: 1.33x).
+
+Results in `results/zen5/grid_c16/gb<N>/`: `run1.csv`–`run4.csv`, `average.csv` (mean and standard
+deviation), `check.csv`, `ips_<n>prim.png` (not in the repository), and `fastest.csv` with two winners per case: `shells` =
+`pure` (all kernels; needs every shell with L > 1 to be pure, since a PURE kernel transforms both) and
+`cartesian` (kernels with Cartesian outputs only; also for mixed pairs). `clear` says whether
+the lead over the runner-up exceeds the combined standard deviation.
+
+**Rules (GCC 15.2).** In the geometric mean over all cases they give 99.6% (Cartesian) and 99.3% (pure shells) of
+the speed of the best measured kernel, using the median of the four runs. They were fitted to the same
+data. For single cases use `fastest.csv`.
+
+| case | nprim = 1 | nprim = 2 | nprim = 10, 30 |
+| --- | --- | --- | --- |
+| different centers, Cartesian or mixed | HRR if LB >= 3 or G\|D, else VRR | HRR if LB >= 2, except D\|D; else VRR | HRR if LA >= 2 and LB >= 1, else VRR |
+| different centers, pure | as Cartesian | PURE for X\|S with LA >= 4, I\|P, I\|D, G\|G, H\|D; else as Cartesian | PURE always |
+| same center, Cartesian or mixed | HRR if LA+LB >= 10 and LB is not S or SP, else VRR (1) | VRR (= HRR) | VRR (= HRR) |
+| same center, pure | PURE if LA+LB >= 8 (not H\|F), or LA >= 5 and LB <= 1; else VRR (2) | PURE, except F\|D, G\|D, G\|F, H\|D, H\|F, I\|D: VRR (3) | as nprim = 2 (3) |
+
+At 128 and 192 points: (1) HRR if LA+LB >= 8 and LB >= 1; (2) PURE, except F\|D, G\|D, G\|F: VRR.
+At 128 points: (3) PURE, except F\|D: VRR.
+
+| batch size | 112 | 128 | 144 | 160 | 176 | 192 |
+| --- | --- | --- | --- | --- | --- | --- |
+| speed of the best Cartesian kernel (112 = 1) | 1 | 0.92 | 0.92 | 0.98 | 1.02 | 1.05 |
+| speed of the best kernel, pure shells (112 = 1) | 1 | 1.03 | 0.90 | 0.98 | 1.04 | 1.09 |
+| rules / best, Cartesian: mean (worst case) | 99.7% (93%) | 99.2% (66%) | 99.5% (79%) | 99.7% (89%) | 99.8% (93%) | 99.6% (88%) |
+| rules / best, pure: mean (worst case) | 99.4% (79%) | 98.7% (42%) | 99.4% (77%) | 99.5% (83%) | 99.4% (68%) | 99.5% (74%) |
+
+* No screening is done here, so the larger sizes look better than they will in a host that screens batches.
+* 17 of the 852 timed (kernel, precision) combinations are more than 20% slower in one of the four runs, at most
+  sizes and nprim, presumably from the code placement of that run. `average.csv` and `fastest.csv` use the mean, which
+  such a run pulls down.
+
 ## Files
 
 | File | Purpose |
@@ -458,6 +524,7 @@ one TU) was removed in round 3; `sweep.py` covers it (it is in the history at `e
 | `summarize.py` | Speedup / accuracy tables from `sweep.py` results |
 | `regress.py` | Correctness check against the original generator |
 | `opcount.py` | Operation counts per method; `--pure`: PURE kernels vs the Cartesian ones |
+| `grid_suite.py`, `grid_harness.h`, `grid_table.py` | Every kernel on the C16 grid: integrals per second, fastest kernel per case, tables |
 | `pure_summarize.py` | Round 5: PURE vs the faster Cartesian kernel, per-pair tables, % of FMA peak, accuracy |
 | `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round5/`: the PURE kernel timings (192-point batches: `sweep_gb192_*`, the same binaries at 128 points: `sweep_gb128_*`; 128-point batches: different and same center, frame variants; 120-point batches), the batch-size scan (`gbscan/`, with its analysis script), the diagnosis of the PURE kernels' speed (`why/`: counters, static loop profile, setup cost, tile budget), every round's Cartesian kernels (LA >= LB) at 192 and 128 points (`all_rounds/`, raw data and `summarize.py --detail` output), op counts, exact-check output, generation and compile cost; `round4/`: the path-search timings, op counts, gate data, generation and compile cost; `round3/`: same-center kernels, round 3, the batch-size test and the timing check after the code review; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
 | `ROUND2_REPORT.md` | Round 2 report: all changes, all results for all kernels, prompts and console output of the session |

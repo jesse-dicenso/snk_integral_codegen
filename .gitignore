@@ -1,2 +1,4 @@
 __pycache__/
 SNK_CODEGEN/
+bench/grid_work/
+bench/results/zen5/grid_c16/**/*.png
