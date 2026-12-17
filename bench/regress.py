@@ -3,9 +3,9 @@
 #
 #   python bench/regress.py --cxx g++
 #
-#   70 cases (35 kernels x float/double) x 16 generator settings: VRR/HRR, same/different center,
-#   S..G shells and the SP / SPD multishells (with contraction coefficient ratios); and 92 PURE cases
-#   (23 kernels x float/double x nprim 1, 3) x 11 settings against the long double VRR kernel with an
+#   86 cases (43 kernels x float/double) x 16 generator settings: VRR/HRR, same/different center,
+#   S..G shells and the SP / SPD / SS multishells (with contraction coefficient ratios); and 116 PURE cases
+#   (29 kernels x float/double x nprim 1, 3) x 11 settings against the long double VRR kernel with an
 #   exact transform to pure functions.
 #   Output buffers are pre-filled with NaN so unwritten entries fail. Exit code = number of failures.
 #   (bench/sweep.py checks every kernel up to LA + LB = 8 against a long double reference.)
@@ -24,7 +24,9 @@ from common import (REPO_DIR, CPP_INPUTS, export_original_generator, generate_as
 KERNELS = [("VRR", a, b, bool(sc)) for a, b, sc in [
                ("S","S",0), ("P","S",0), ("S","P",0), ("P","P",0), ("D","P",0), ("P","D",0), ("D","D",0),
                ("F","P",0), ("D","F",0), ("G","D",0), ("D","G",0), ("SP","SP",0), ("SPD","P",0), ("P","SPD",0),
-               ("SPD","SPD",0), ("D","P",1), ("P","D",1), ("SP","SP",1), ("D","D",1), ("SPD","SP",1)]] + \
+               ("SPD","SPD",0), ("D","P",1), ("P","D",1), ("SP","SP",1), ("D","D",1), ("SPD","SP",1),
+               ("P","SS",0), ("SP","SS",0), ("D","SS",0), ("G","SS",0), ("P","SS",1), ("SP","SS",1), ("D","SS",1),
+               ("F","SS",1)]] + \
           [("HRR", a, b, bool(sc)) for a, b, sc in [
                ("P","P",0), ("D","P",0), ("P","D",0), ("F","D",0), ("D","F",0), ("G","F",0), ("F","G",0),
                ("SP","P",0), ("SPD","SP",0), ("P","SPD",0), ("SPD","SPD",0), ("D","D",1), ("SP","SP",1),
@@ -56,7 +58,8 @@ VARIANTS = {"ng_default": {},
 PURE_KERNELS = [("PURE", a, b, bool(sc)) for a, b, sc in [
                ("P","S",0), ("S","P",0), ("P","P",0), ("D","S",0), ("D","P",0), ("P","D",0), ("D","D",0), ("F","D",0),
                ("G","D",0), ("D","G",0), ("G","G",0), ("SP","SP",0), ("SPD","P",0), ("P","SPD",0), ("SPD","SPD",0),
-               ("P","P",1), ("D","P",1), ("P","D",1), ("D","D",1), ("F","F",1), ("G","G",1), ("SP","SP",1), ("SPD","SP",1)]]
+               ("P","P",1), ("D","P",1), ("P","D",1), ("D","D",1), ("F","F",1), ("G","G",1), ("SP","SP",1), ("SPD","SP",1),
+               ("SP","SS",0), ("D","SS",0), ("P","SS",1), ("SP","SS",1), ("D","SS",1), ("G","SS",1)]]
 PURE_VARIANTS = {"pure_default": {},
                  "pure_orig": {"frame": "orig"}, "pure_z": {"frame": "z"}, "pure_zy": {"frame": "zy"},
                  "pure_hgp": {"method": "hgp"}, "pure_sep": {"method": "sep"}, "pure_path": {"method": "path"},

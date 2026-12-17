@@ -249,16 +249,18 @@ def hrr_same_recurrence(d):
 
 def multishells(d):
     # A multishell groups shells that share their exponents (e.g. the SP shells of Pople basis
-    # sets). multishells.py lists only single shells; add multishells to MULTISHELLS (name ->
-    # angular momenta) before generating. The kernels compute every (LA, LB) block of the pair and
-    # take one extra argument, v_ratios (ratios of the contraction coefficients of the lower shells
-    # to the highest one, per primitive pair), before nprim. Every option above applies.
-    codegen.MULTISHELLS["SP"] = (0, 1)
+    # sets, the SS shells of larger cc-pVXZ sets: two S functions with different coefficients).
+    # multishells.py lists the single shells and SP, SS; add others to MULTISHELLS (name ->
+    # angular momenta, a repeated L allowed) before generating. The kernels compute every (LA, LB)
+    # block of the pair and take one extra argument, v_ratios (ratios of the contraction coefficients
+    # of the other blocks to the last one, per primitive pair), before nprim. Every option above applies.
     codegen.MULTISHELLS["SPD"] = (0, 1, 2)
     codegen.generate_vrr("SP", "SP", same_center=False, dname=d, verbose=True)
     codegen.generate_vrr("SPD", "P", same_center=True, dname=d, verbose=True)     # 'shg'
     codegen.generate_hrr("SPD", "SP", same_center=False, dname=d, verbose=True)
     codegen.generate_hrr("SPD", "SPD", same_center=True, dname=d, verbose=True)   # 'shg'
+    codegen.generate_vrr("D", "SS", same_center=False, dname=d, verbose=True)
+    codegen.generate_vrr("G", "SS", same_center=True, dname=d, verbose=True)      # 'shg'
 
 ########################################
 #   Pure kernels (round 5)             #

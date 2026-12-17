@@ -15,7 +15,10 @@
 #     csv    run<i>.csv, average.csv (mean, standard deviation), check.csv, fastest.csv
 #   bench/grid_table.py draws the tables.
 #
-#   Pairs: LA >= LB without S|S, SP the only multishell (SP|S, SP|P, SP|SP, D|SP, ...; L = 1 for the limits).
+#   Pairs: LA >= LB without S|S; multishells SP (SP|S, SP|P, SP|SP, D|SP, ...; L = 1 for the limits) and SS
+#   (P|SS, SP|SS, D|SS, ...: two S functions with the same exponents, different contraction coefficients).
+#   check and run merge their rows into the work directory's check.tsv / times_<i>.tsv (the pairs run replace
+#   their old rows), so a few pairs can be added with --kernels and csv then writes every pair.
 #   integrals/s = nprim * (cartesian integrals of the pair) * (grid points) / (time in the kernel calls).
 #   PURE kernels are given the cartesian count too, so all kernels of a pair compare by time.
 #
@@ -51,7 +54,7 @@ def all_pairs(lmax, same):
     for la in range(1, lmax + 1):
         for A in (["P", "SP"] if la == 1 else [LETTERS[la]]):
             for lb in range(la + 1):
-                for B in (["P", "SP"] if lb == 1 else [LETTERS[lb]]):
+                for B in (["P", "SP"] if lb == 1 else ["S", "SS"] if lb == 0 else [LETTERS[lb]]):
                     if la + lb <= lmax and (A, B) != ("P", "SP"):
                         out.append((A, B, same))
     return out
@@ -182,6 +185,21 @@ def run_exe(exe, mode, args, inst, cpu=None):
         sys.exit(f"grid_suite.py: {' '.join(argv)} failed ({r.returncode}):\n{r.stdout[-3000:]}")
     return [line.split("\t") for line in r.stdout.splitlines()]
 
+def merge_tsv(path, header, rows, pairs):
+    """write header + rows into path, keeping the rows of the old file whose (LA, LB, center) is not in pairs"""
+    run = {(p[0], p[1], CENTER[p[2]]) for p in pairs}
+    old = []
+    if os.path.exists(path):
+        with open(path) as f:
+            if f.readline() == header:
+                old = [l for l in f if tuple(l.split("\t")[:3]) not in run]
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(header)
+        f.writelines(old)
+        f.writelines("\t".join(r) + "\n" for r in rows)
+    os.replace(tmp, path)
+
 def phase_check(work, exes, args):
     """work/check.tsv: one row per (pair, precision, nprim, gb, kernel, batch)"""
     rows = []
@@ -189,28 +207,27 @@ def phase_check(work, exes, args):
         for pair, out in zip(exes, ex.map(lambda p: run_exe(exes[p][0], "check", args, 1), exes)):
             rows += [[pair[0], pair[1], CENTER[pair[2]]] + x[1:] for x in out if x[0] == "CHECK"]
     err = {tuple(r[:8]): float(r[8]) for r in rows}
-    bad = 0
-    with open(os.path.join(work, "check.tsv"), "w") as f:
-        f.write("LA\tLB\tcenter\tprecision\tnprim\tgb\tkernel\tbatch\terror\tmax_ref\tlimit\tok\n")
-        for r in rows:
-            # at most 10x the error of the original kernel in the same precision (PURE: with the exact transform)
-            orig = err[tuple(r[:6] + ["ORIG_VRR+T" if r[6] in ("PURE", "ORIG_VRR+T") else "ORIG_VRR", r[7]])]
-            limit = max(1e-11 if r[3] == "FP64" else 1e-4, 10 * orig)
-            ok = float(r[8]) <= limit
-            f.write("\t".join(r + [f"{limit:.1e}", "yes" if ok else "NO"]) + "\n")
-            if not ok:
-                bad += 1
-                print(f"  CHECK FAILED: ({r[0]}|{r[1]}) {r[2]} {r[6]} {r[3]} nprim={r[4]} gb={r[5]} {r[7]} batch: error {r[8]} > {limit:.1e}", flush=True)
+    bad, out = 0, []
+    for r in rows:
+        # at most 10x the error of the original kernel in the same precision (PURE: with the exact transform)
+        orig = err[tuple(r[:6] + ["ORIG_VRR+T" if r[6] in ("PURE", "ORIG_VRR+T") else "ORIG_VRR", r[7]])]
+        limit = max(1e-11 if r[3] == "FP64" else 1e-4, 10 * orig)
+        ok = float(r[8]) <= limit
+        out.append(r + [f"{limit:.1e}", "yes" if ok else "NO"])
+        if not ok:
+            bad += 1
+            print(f"  CHECK FAILED: ({r[0]}|{r[1]}) {r[2]} {r[6]} {r[3]} nprim={r[4]} gb={r[5]} {r[7]} batch: error {r[8]} > {limit:.1e}", flush=True)
+    merge_tsv(os.path.join(work, "check.tsv"), "LA\tLB\tcenter\tprecision\tnprim\tgb\tkernel\tbatch\terror\tmax_ref\tlimit\tok\n", out, list(exes))
     print(f"check: {len(rows)} comparisons, {bad} failed", flush=True)
 
 def phase_run(work, exes, args):
-    """all instances at the same time, one per CPU; work/times_<i>.tsv"""
+    """all instances at the same time, one per CPU; merged into work/times_<i>.tsv"""
     t0 = time.time()
     order = list(exes)
     def instance(i, cpu):
-        tmp = os.path.join(work, f"times_{i}.tsv.tmp")
+        tmp = os.path.join(work, f"times_{i}.new.tmp")
+        header = "LA\tLB\tcenter\tprecision\tnprim\tgb\tkernel\tinstance\tpoints\treps\tns\n"
         with open(tmp, "w") as f:
-            f.write("LA\tLB\tcenter\tprecision\tnprim\tgb\tkernel\tinstance\tpoints\treps\tns\n")
             for n, pair in enumerate(order):
                 for x in run_exe(exes[pair][i - 1], "time", args, i, cpu):
                     if x[0] == "TIME":
@@ -218,7 +235,10 @@ def phase_run(work, exes, args):
                 f.flush()
                 if i == 1 and ((n + 1) % 10 == 0 or n + 1 == len(order)):
                     print(f"  run: {n + 1}/{len(order)} pairs ({time.time() - t0:.0f} s)", flush=True)
-        os.replace(tmp, tmp[:-4])
+        with open(tmp) as f:
+            rows = [l.rstrip("\n").split("\t") for l in f]
+        merge_tsv(os.path.join(work, f"times_{i}.tsv"), header, rows, order)
+        os.remove(tmp)
     cpus = [int(c) for c in args.cpus.split(",")]
     with cf.ThreadPoolExecutor(max_workers=len(cpus)) as ex:
         for fut in [ex.submit(instance, i + 1, c) for i, c in enumerate(cpus)]:

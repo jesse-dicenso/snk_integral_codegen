@@ -1449,6 +1449,7 @@ def check_purecart(csv_dir):
 def _pairs(lmax):
     pairs = [((a,), (b,)) for L in range(1, lmax + 1) for a in range(L, -1, -1) for b in [L - a]]
     pairs += [((0, 1), (0, 1)), ((0, 1, 2), (1,)), ((1,), (0, 1, 2)), ((0, 1, 2), (0, 1)), ((0, 1, 2), (0, 1, 2))]
+    pairs += [((1,), (0, 0)), ((0, 1), (0, 0)), ((2,), (0, 0)), ((4,), (0, 0))]    # SS multishells
     return pairs
 
 if __name__ == "__main__":

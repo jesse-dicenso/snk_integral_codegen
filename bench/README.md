@@ -135,7 +135,8 @@ primitive-invariant frame coordinates, exact coefficients, a joint phi rotation,
 form, and the tiled bodies in frame `'zy'` (measured). The Cartesian kernels are unchanged (byte for
 byte).
 * Exact in 50-digit arithmetic for every pair with LA + LB <= 8 (both orders), SP / SPD, every frame
-  and method (`python pure.py --check`); `regress.py` covers 23 PURE kernels x 11 settings.
+  and method (`python pure.py --check`); `regress.py` covers 29 PURE kernels x 11 settings (23 before the SS
+  multishells were added).
 * Speed vs the faster round 4 Cartesian kernel (VRR or HRR), geometric mean over 24 pairs, double /
   float, GCC, 192-point batches: different centers 0.78 / 0.76 at nprim = 1, 1.02 / 0.98 at 2,
   1.71 / 1.71 at 10 (faster in every case at nprim = 10, 1.02–2.94x with both compilers); same center
@@ -164,6 +165,26 @@ byte).
 * Recommendation: PURE as a third candidate of the host's per-case choice (different centers at
   nprim >= 2, same center for most pairs), and a host batch size (or output leading dimension) that
   is a multiple of 64 but not a power of two, e.g. 192.
+
+### SS multishells
+
+Larger cc-pVXZ basis sets contract two S functions over the same exponents with different coefficients:
+an SS multishell, `"SS": (0, 0)` in `multishells.py` (now listed there with `"SP": (0, 1)`, as in the
+production generator). X|SS kernels (VRR, with `shg` for same-center pairs, and PURE; there is no HRR kernel
+since LB = 0) have the outputs of X|S once per S function, A outer, in the order of the reference kernels;
+both S blocks share every per-primitive value, so X|SS costs X|S plus one multiply-add per output and
+primitive (same center: the `shg` accumulators and the angular step are doubled, the PG powers shared).
+* Bug fixed: `shg.finish_dag` and `recurrences.rr_targets` found the block of an integral with
+  `vLA.index(LA)`, which returns the first block of a repeated L, so the same-center X|SS kernels (and PURE
+  P|SS, SP|SS, D|SS, which use the `shg` step) read the first S function's accumulators for both. Both now
+  use `recurrences.vrr_target_blocks` (by position). Kernels without a repeated L are unchanged (byte for
+  byte). The exact check `python shg.py` now gives every block its own contraction ratio (with all ratios
+  1, as before, it could not see this) and includes SS pairs; `pure.py --check` includes SS pairs.
+* Reference: the X|SS kernels of the production generator (`integral_codegen/VRR_ZERO`, 22 pairs) equal the
+  original generator's with SS added, bit for bit (nprim = 1, 2, 10), so the original generator is the
+  reference in `regress.py` and the grid suite.
+* `paths/`: recursion plans for the 9 different-center X|SS pairs (exact; per primitive within 2% of X|S's
+  plan instead of up to 11% more without one).
 
 ## Results: AMD Threadripper 9960X (Zen 5), all kernels with LA + LB <= 8
 
@@ -462,8 +483,10 @@ python bench/grid_suite.py --kernels D:SP:0,G:G:1 --work /tmp/w --results /tmp/r
 ```
 
 * **Kernels:** `VRR`, `HRR`, `PURE` (this generator) and `ORIG_VRR`, `ORIG_HRR` (the original one), for
-  LA >= LB without S|S, LA + LB <= 8 (different centers) and <= 12 (same center); SP is the only
-  multishell (L = 1 for the limits). 33 + 61 pairs, 426 kernels.
+  LA >= LB without S|S, LA + LB <= 8 (different centers) and <= 12 (same center); multishells SP (L = 1
+  for the limits) and SS (X|SS: P, SP, D, ... as A). 42 + 74 pairs, 492 kernels (the 22 X|SS pairs, 66
+  kernels, were added later and timed on their own; `check` and `run` merge their rows into the work
+  directory's files, so `csv` writes every pair).
 * **Same inputs for every kernel of a pair:** one set of exponents, coefficients and centers
   (`grid_harness.h`: a mid-chain carbon and one of its hydrogens; nprim = 1, 2, 10, 30 as 1x1, 2x1, 5x2, 5x6).
 * **Timed:** only the kernel calls. The Boys values and P - G of a few batches (at most 512 KB) are computed
@@ -489,9 +512,10 @@ deviation), `check.csv`, `ips_<n>prim.png` (not in the repository), and `fastest
 `cartesian` (kernels with Cartesian outputs only; also for mixed pairs). `clear` says whether
 the lead over the runner-up exceeds the combined standard deviation.
 
-**Rules (GCC 15.2).** In the geometric mean over all cases they give 99.6% (Cartesian) and 99.3% (pure shells) of
-the speed of the best measured kernel, using the median of the four runs. They were fitted to the same
-data. For single cases use `fastest.csv`.
+**Rules (GCC 15.2).** In the geometric mean over all cases they give 99.7% (Cartesian) and 99.4% (pure shells) of
+the speed of the best measured kernel, using the median of the four runs (X|SS alone: 100% / 99.8%). They were
+fitted to the same data. For single cases use `fastest.csv`. `switch_gen.py` writes them as C++
+(section "Kernel dispatch").
 
 | case | nprim = 1 | nprim = 2 | nprim = 10, 30 |
 | --- | --- | --- | --- |
@@ -499,22 +523,81 @@ data. For single cases use `fastest.csv`.
 | different centers, pure | as Cartesian | PURE for X\|S with LA >= 4, I\|P, I\|D, G\|G, H\|D; else as Cartesian | PURE always |
 | same center, Cartesian or mixed | HRR if LA+LB >= 10 and LB is not S or SP, else VRR (1) | VRR (= HRR) | VRR (= HRR) |
 | same center, pure | PURE if LA+LB >= 8 (not H\|F), or LA >= 5 and LB <= 1; else VRR (2) | PURE, except F\|D, G\|D, G\|F, H\|D, H\|F, I\|D: VRR (3) | as nprim = 2 (3) |
+| X\|SS, pure (Cartesian: VRR) | different centers: VRR; same center: PURE if LA >= 5, else VRR (4) | different centers: VRR; same center: PURE if LA >= 2 | PURE always |
 
 At 128 and 192 points: (1) HRR if LA+LB >= 8 and LB >= 1; (2) PURE, except F\|D, G\|D, G\|F: VRR.
-At 128 points: (3) PURE, except F\|D: VRR.
+At 128 points: (3) PURE, except F\|D: VRR. At 128 and 192 points: (4) PURE if LA >= 3.
+X|SS differs from X|S: at nprim = 2 (different centers) PURE loses to VRR for every LA (0.46–0.99x), since the
+VRR kernel shares all per-primitive work between the two S functions.
 
 | batch size | 112 | 128 | 144 | 160 | 176 | 192 |
 | --- | --- | --- | --- | --- | --- | --- |
-| speed of the best Cartesian kernel (112 = 1) | 1 | 0.92 | 0.92 | 0.98 | 1.02 | 1.05 |
-| speed of the best kernel, pure shells (112 = 1) | 1 | 1.03 | 0.90 | 0.98 | 1.04 | 1.09 |
-| rules / best, Cartesian: mean (worst case) | 99.7% (93%) | 99.2% (66%) | 99.5% (79%) | 99.7% (89%) | 99.8% (93%) | 99.6% (88%) |
-| rules / best, pure: mean (worst case) | 99.4% (79%) | 98.7% (42%) | 99.4% (77%) | 99.5% (83%) | 99.4% (68%) | 99.5% (74%) |
+| speed of the best Cartesian kernel (112 = 1) | 1 | 0.94 | 0.92 | 0.98 | 1.02 | 1.05 |
+| speed of the best kernel, pure shells (112 = 1) | 1 | 1.04 | 0.90 | 0.98 | 1.04 | 1.09 |
+| rules / best, Cartesian: mean (worst case) | 99.8% (93%) | 99.3% (66%) | 99.6% (79%) | 99.8% (89%) | 99.8% (93%) | 99.7% (88%) |
+| rules / best, pure: mean (worst case) | 99.5% (79%) | 98.9% (42%) | 99.5% (77%) | 99.6% (83%) | 99.5% (67%) | 99.6% (74%) |
 
 * No screening is done here, so the larger sizes look better than they will in a host that screens batches.
-* 17 of the 852 timed (kernel, precision) combinations are more than 20% slower in one of the four runs, at most
-  sizes and nprim, presumably from the code placement of that run. `average.csv` and `fastest.csv` use the mean, which
+* X|SS (geometric means over pairs and sizes): integrals per second 1.56–1.67x those of X|S for the VRR kernels
+  with different centers (a call costs 1.2–1.3x an X|S call for twice the integrals), same center 1.48x at
+  nprim = 1, 1.03x at 2 (the `shg` angular step is doubled), 1.27–1.51x at 10, 30. Against the original X|SS
+  kernels: 1.32–1.44x (different centers), 1.23–1.29x (same center, nprim = 1, 2) and 4.1–7.0x (nprim = 10, 30);
+  the best kernel with pure shells another 1.5–2.4x for the same center.
+* 17 of the 852 timed (kernel, precision) combinations of the first 94 pairs are more than 20% slower in one of the
+  four runs, at most sizes and nprim, presumably from the code placement of that run. The X|SS timings spread as
+  much as the X|S ones (338 vs 285 of 3,168 cells with more than 10% between the fastest and slowest run). `average.csv` and `fastest.csv` use the mean, which
   such a run pulls down.
 
+## Kernel dispatch (`switch_gen.py`)
+
+Writes a C++ function that computes the kernel id with the rules above, followed by the body of the host's
+kernel switch for the generated kernels.
+
+```bash
+python switch_gen.py -o switch_case.C --gb 192     # snk_kernel_id() for 192-point batches, then the switch
+```
+
+**Kernel id** (uint32_t, from bit 0): bits 0-1 multishell flags (bit 0: B, bit 1: A; SP and SS), bit 2 HRR
+(1) / VRR (0), bit 3 PURE, bit 4 same center (1), bits 5-17 the L mask of B (bit L for every L of the
+(multi)shell: S = 1, P = 10, SP = 11; SS = the S mask with its multishell flag), bits 18-30 that of A. This is
+the layout of the production switch with the PURE bit inserted after the HRR bit, so every id moved.
+* One case per (pair, center, kernel) for LA >= LB with LA + LB <= 8 (different) / 12 (same center), in the
+  production switch's order: X|S and X|SS take the VRR kernel for both values of the HRR bit (no HRR kernel),
+  PURE cases ignore it. HRR cases size the base buffer with `m_base_integrals.resize(N*gb_size)` (no zeroing
+  needed: every kernel assigns on its first primitive; with the default tiling the HRR kernels keep their
+  base integrals on the stack and do not touch it). S|S (`contract_SS`) and the general kernel are left as
+  placeholder comments. `--prefix` (default `OS_`) names the kernels; `--no-pure` leaves out the PURE cases.
+* Checked: in the production layout without PURE cases it reproduces every non-S|S case of the production
+  switch (236 ids: kernel, arguments, base size; same order). Dispatch test (`bench/grid_work/switch_test/`,
+  not in the repository): every one of the 472 labels called through the compiled switch on the C16 inputs,
+  checked as in the grid suite against the original VRR kernel in long double (PURE: exact transform),
+  192 points, nprim = 1, 2, 10, FP64 and FP32: 5,664 comparisons, none failed.
+* `uint32_t snk_kernel_id(const std::vector<unsigned>& vla, const std::vector<unsigned>& vlb, unsigned LAmax,
+  unsigned LBmax, size_t nprim, bool same_center, bool both_pure)` (vla / vlb: the L of every function of the
+  shell, e.g. SS = {0, 0}; LAmax >= LBmax) applies the rules of the grid suite for the batch size `--gb`
+  (nprim 3-9 as 10 and 30), building the id with `bits |= 1u << N`. PURE only if `both_pure`. It returns
+  `UINT32_MAX` (no case: `default`) for a shell with more than two functions, LA + LB > 8 at different
+  centers or > 12, and also for LA < LB and two-function shells other than SP and SS, so that an id without a
+  case never has the PURE bit; the host tests `id != UINT32_MAX` before reading that bit. S|S-type pairs get
+  their bits for the host's contract_SS cases. Checked: equal to the rules on every case of the grid-suite
+  data at all six sizes (11,136 cases), every id for a pair in range is a label of the switch, and the
+  `UINT32_MAX` cases.
+
+**PURE kernels with the host's transforms.** The host forms F_cart = C^T F (pure -> Cartesian on F's
+basis-function index), computes the Cartesian integrals and contracts them into G_cart, then G = C G_cart.
+All three steps are linear and the transforms act per shell, so C_A (A^cart (C_B^T F_B)) = A^pure F_B and the
+kernel can be chosen **per shell pair**:
+* keep the pure F (the input) next to F_cart;
+* pairs whose id has the PURE bit: contract A^pure with the pure F rows of B and accumulate straight into the
+  pure G rows of A (and the transposed term, (A^pure)^T F_A, into the rows of B);
+* all other pairs: as now, with F_cart into G_cart;
+* last step: G += C G_cart (add instead of overwrite).
+No extra memory beyond keeping F, and the contraction of a PURE pair is smaller ((2L+1) instead of
+(L+1)(L+2)/2 functions per shell). The host branches on bit 3 of the id (after `id != UINT32_MAX`) to pick the F and G rows. Our
+PURE outputs follow Q-Chem's purecart convention for D and F (checked); G and higher have not been compared
+with Q-Chem.
+
+## Files
 ## Files
 
 | File | Purpose |
@@ -525,6 +608,7 @@ At 128 points: (3) PURE, except F\|D: VRR.
 | `regress.py` | Correctness check against the original generator |
 | `opcount.py` | Operation counts per method; `--pure`: PURE kernels vs the Cartesian ones |
 | `grid_suite.py`, `grid_harness.h`, `grid_table.py` | Every kernel on the C16 grid: integrals per second, fastest kernel per case, tables |
+| `../switch_gen.py` | Switch bodies for the host's kernel dispatch and the kernel-id function with the grid-suite rules |
 | `pure_summarize.py` | Round 5: PURE vs the faster Cartesian kernel, per-pair tables, % of FMA peak, accuracy |
 | `results/zen5/` | Raw results (TSV) and summaries of the Threadripper 9960X runs (`round5/`: the PURE kernel timings (192-point batches: `sweep_gb192_*`, the same binaries at 128 points: `sweep_gb128_*`; 128-point batches: different and same center, frame variants; 120-point batches), the batch-size scan (`gbscan/`, with its analysis script), the diagnosis of the PURE kernels' speed (`why/`: counters, static loop profile, setup cost, tile budget), every round's Cartesian kernels (LA >= LB) at 192 and 128 points (`all_rounds/`, raw data and `summarize.py --detail` output), op counts, exact-check output, generation and compile cost; `round4/`: the path-search timings, op counts, gate data, generation and compile cost; `round3/`: same-center kernels, round 3, the batch-size test and the timing check after the code review; `previous_rule/`: the same sweep with the intermediate statement-order rule (3 repeats); `three_repeats/`: the earlier main run with 3 repeats; `longtest/`: the longer-timing / fixed-layout tests; `singlebatch/`: the earlier single-batch timing; `hw_*`: the AVX-512 / AVX2 experiment) |
 | `ROUND2_REPORT.md` | Round 2 report: all changes, all results for all kernels, prompts and console output of the session |

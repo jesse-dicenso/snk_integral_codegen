@@ -16,7 +16,7 @@ ORIGINAL_COMMIT = "f15df00"
 GENERATOR_FILES = ("codegen.py", "recurrences.py", "codestrings.py", "multishells.py", "shg.py", "pathsearch.py", "pure.py")
 
 # Extra multishells used by the tests, injected into both generators
-EXTRA_MULTISHELLS = {"SP": (0, 1), "SPD": (0, 1, 2)}
+EXTRA_MULTISHELLS = {"SP": (0, 1), "SS": (0, 0), "SPD": (0, 1, 2)}
 
 def multishell(name):
     from multishells import MULTISHELLS

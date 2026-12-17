@@ -26,7 +26,7 @@ from math import comb, factorial
 
 from sympy import Rational, Symbol
 
-from recurrences import vrr_targets_multishell
+from recurrences import vrr_targets_multishell, vrr_target_blocks
 
 def blocks(vLA, vLB):
     """(LA, LB, D, ratio index or None) for every (LA, LB) block, in output order"""
@@ -117,10 +117,8 @@ def finish_dag(vLA, vLB, acc=None):
     _, _, offsets = prim_targets(vLA, vLB)
     outputs = []
     bl = blocks(vLA, vLB)
-    nLB = len(vLB)
-    for lax, lay, laz, lbx, lby, lbz in vrr_targets_multishell(vLA, vLB):
+    for (lax, lay, laz, lbx, lby, lbz), b in zip(vrr_targets_multishell(vLA, vLB), vrr_target_blocks(vLA, vLB)):
         LA, LB = lax + lay + laz, lbx + lby + lbz
-        b = vLA.index(LA) * nLB + vLB.index(LB)
         assert bl[b][:2] == (LA, LB)
         outputs.append(U(b, offsets[b], lax + lbx, lay + lby, laz + lbz))
     return assignments, outputs
@@ -151,23 +149,25 @@ def check_against_os(vLA, vLB, trials=2, seed=1, unrolled=False):
             val[Symbol(f"PG{c}[g]")] = Rational(rng.randint(-99, 99), rng.randint(1, 99))
         for s, e in ref_nodes:
             val[s] = e.xreplace(val)
-        for k, e in enumerate(prim):      # ratios = 1 (the OS reference has no contraction ratios)
-            val[Symbol(f"base_integral_{k}[g]")] = e.xreplace(val)
+        # a random contraction ratio per block (the last block's is 1), so that mixed-up blocks fail
+        ratio = [Rational(rng.randint(1, 97), rng.randint(1, 97)) for _ in range(len(vLA) * len(vLB) - 1)] + [Rational(1)]
+        for k, e in enumerate(prim):
+            val[Symbol(f"base_integral_{k}[g]")] = e.xreplace(val) * ratio[-1 if ratio_idx[k] is None else ratio_idx[k]]
         for s, e in assignments:
             val[s] = e.xreplace(val)
-        for i, (o, r) in enumerate(zip(outputs, ref)):
-            got, want = o.xreplace(val), r.xreplace(val)
+        for i, (o, r, b) in enumerate(zip(outputs, ref, vrr_target_blocks(vLA, vLB))):
+            got, want = o.xreplace(val), r.xreplace(val) * ratio[b]
             assert got == want, (vLA, vLB, i, got, want)
     return len(outputs)
 
 if __name__ == "__main__":
     # python shg.py [lmax]: the exact check for every single-shell pair with LA + LB <= lmax (default
-    # 8) and the SP / SPD multishells
+    # 8) and the SP / SPD / SS multishells
     import sys
     lmax = int(sys.argv[1]) if len(sys.argv) > 1 else 8
     pairs = [((a,), (b,)) for a in range(lmax + 1) for b in range(lmax + 1 - a)]
     pairs += [((0, 1), (0, 1)), ((0, 1, 2), (1,)), ((1,), (0, 1, 2)), ((0, 1, 2), (0, 1)), ((0, 1), (0, 1, 2)),
-              ((0, 1, 2), (0, 1, 2))]
+              ((0, 1, 2), (0, 1, 2)), ((1,), (0, 0)), ((2,), (0, 0)), ((5,), (0, 0)), ((0, 1), (0, 0)), ((0, 0), (0, 0))]
     n = 0
     for vLA, vLB in pairs:
         n += check_against_os(vLA, vLB)

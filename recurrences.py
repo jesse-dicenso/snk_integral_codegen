@@ -91,6 +91,16 @@ def vrr_targets_multishell(vLA, vLB):
                             targets.append((lax,lay,laz,lbx,lby,LB-lbx-lby))
     return targets
 
+def vrr_target_blocks(vLA, vLB):
+    """block index iLA*len(vLB) + iLB of every integral, in vrr_targets_multishell order (by position, so that
+    a multishell with a repeated L, e.g. SS = (0, 0), keeps its blocks apart)"""
+    blocks = []
+    for iLA, LA in enumerate(vLA):
+        for _ in range((LA+1)*(LA+2)//2):
+            for iLB, LB in enumerate(vLB):
+                blocks += [iLA*len(vLB) + iLB] * ((LB+1)*(LB+2)//2)
+    return blocks
+
 def do_VRR_multishell(vLA,vLB,same_center,verbose=False):
     targets = vrr_targets_multishell(vLA, vLB)
     if verbose:
@@ -484,9 +494,8 @@ def rr_expr(node, key, c):
 def rr_targets(vLA, vLB):
     """contracted target nodes ('q', block, a, b) in vrr_targets_multishell order; block = iLA*len(vLB) + iLB"""
     out = []
-    for t in vrr_targets_multishell(vLA, vLB):
-        a, b = tuple(t[:3]), tuple(t[3:6])
-        out.append(('q', vLA.index(sum(a))*len(vLB) + vLB.index(sum(b)), a, b))
+    for t, blk in zip(vrr_targets_multishell(vLA, vLB), vrr_target_blocks(vLA, vLB)):
+        out.append(('q', blk, tuple(t[:3]), tuple(t[3:6])))
     return out
 
 def build_RR_dag(vLA, vLB, policy, children):
