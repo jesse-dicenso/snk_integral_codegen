@@ -1,9 +1,8 @@
 #
 #   C++ dispatch code for the generated kernels (EXPERIMENTAL, see bench/README.md, "Kernel dispatch")
 #
-#   python switch_gen.py -o switch_case.C [--gb 192]
-#       the kernel-id function snk_kernel_id() with the selection rules for batches of --gb points, then the
-#       switch body
+#   python switch_gen.py -o switch_case.C
+#       the kernel-id function snk_kernel_id() with the kernel selection rules, then the switch body
 #
 #   Kernel id (uint32_t), from bit 0:
 #     bits  0-1   multishell flags: bit 0 = shell B is a multishell (SP, SS), bit 1 = shell A
@@ -15,9 +14,10 @@
 #                 SS is the S mask with its multishell flag)
 #     bits 18-30  L mask of shell A
 #   LA >= LB (the highest L of each multishell). The switch has one case per (pair, center, kernel) for
-#   different centers with LA + LB <= --lmax-diff and the same center with LA + LB <= --lmax-same: VRR, HRR,
-#   VRR_FR / VRR_SHG and HRR_FR / HRR_SHG; a pair without an OS HRR kernel (LB = 0) takes the VRR kernel for both
-#   values of the HRR bit when bit 3 is clear. S|S-type pairs (S|S, S|SS, SS|S, SS|SS: contract_SS) have a label
+#   different centers with LA + LB <= --lmax-diff and the same center with LA + LB <= --lmax-same: VRR, HRR and
+#   HRR_FR (for both values of the HRR bit: VRR_FR is never the fastest and has no case) for different centers,
+#   VRR, HRR, VRR_SHG and HRR_SHG for the same center; a pair without an OS HRR kernel (LB = 0) takes the VRR kernel
+#   for both values of the HRR bit when bit 3 is clear. S|S-type pairs (S|S, S|SS, SS|S, SS|SS: contract_SS) have a label
 #   for every value of the flag bits and the general kernel is the default; their calls are left to the host
 #   (placeholder comments). snk_kernel_id() returns UINT32_MAX for shells and pairs without a case.
 #
@@ -121,11 +121,13 @@ def switch_cases(lmax_diff=8, lmax_same=12, prefix="OS_", bits=BITS, nbits=NBITS
         text.append(f"    // {A}-{B}")
         for same in centers:
             where = "same centers" if same else "different centers"
-            alt = "_SHG" if same else "_FR"
             kinds = [("VRR", False, [False] if has_hrr(A, B) else [False, True])]
             if has_hrr(A, B):
                 kinds.append(("HRR", False, [True]))
-            kinds += [("VRR" + alt, True, [False]), ("HRR" + alt, True, [True])]
+            if same:
+                kinds += [("VRR_SHG", True, [False]), ("HRR_SHG", True, [True])]
+            else:       # no VRR_FR (never the fastest): the FR bit selects HRR_FR for both values of the HRR bit
+                kinds += [("HRR_FR", True, [False, True])]
             for kind, a, hrr_bits in kinds:
                 ids = [kernel_id(A, B, same, h, a, bits) for h in hrr_bits]
                 comments = [f"{where}, {kind}" + (" (VRR/HRR bit ignored)" if len(hrr_bits) > 1 else "") for _ in ids]
@@ -145,8 +147,9 @@ def switch_cases(lmax_diff=8, lmax_same=12, prefix="OS_", bits=BITS, nbits=NBITS
 #                                   #
 #####################################
 
-ID_FUNCTION = r"""// Kernel id for the switch below, with the kernel choice of the grid suite (bench/FRAME_ROTATION_REPORT.md,
-// section 7; C16 alkane grid, Threadripper 9960X, GCC 15.2, batches of @GB@ points).
+ID_FUNCTION = r"""// Kernel id for the switch below, with the simplified kernel choice of the grid suite (bench/FRAME_ROTATION_REPORT.md,
+// section 7.2; C16 alkane grid, Threadripper 9960X, GCC 15.2, batches of 112 to 192 points: kernels within about 10%
+// of each other count as equal, cases with nprim > 1 for two shells with L >= 2 as rare).
 //   vla, vlb      : the L of every function of shell A / B (e.g. D = {2}, SP = {0, 1}, SS = {0, 0})
 //   LAmax, LBmax  : the largest L in vla / vlb (LAmax >= LBmax, as in production)
 //   nprim         : number of primitive pairs of the call
@@ -172,21 +175,17 @@ uint32_t snk_kernel_id(const std::vector<unsigned>& vla, const std::vector<unsig
     if (L == 0) return bits;                                                // S|S types: contract_SS
 
     // kernel choice: VRR unless set below
-    const bool one = vlb.size() == 1;                                       // B a single shell (I|P, not I|SP)
-@SSDECL@    auto is = [&](unsigned a, unsigned b) { return one && LAmax == a && LBmax == b; };
     bool alt = false, hrr = false;
     if (!same_center) {
-        // frame rotation (HRR_FR) from nprim_fr primitives on, else VRR / HRR
-        const size_t nprim_fr = (one && LBmax == 0) ? 3                     // X|S
-                              : LBmax <= 1 ? 3 + (L + 1) / 2                // X|P, X|SP, X|SS
-                              : L + 2 + ((is(4, 4) || is(5, 3)) ? 5 : 0);   // LB >= 2 (G|G, H|F: 15)
-        if (nprim == 1) hrr = LBmax >= 3 || is(4, 2);
-        else if (nprim == 2) hrr = LBmax >= 2;
-        else if (nprim >= nprim_fr) alt = hrr = true;
-        else hrr = LAmax >= 2 && LBmax >= 1;
+        // frame rotation (HRR_FR) from nprim_fr primitives on; below: VRR (HRR for LB >= 2 at nprim >= 2)
+        const size_t nprim_fr = (vlb.size() == 1 && LBmax == 0) ? 3         // X|S
+                              : LBmax <= 1 ? 4                              // X|P, X|SP, X|SS
+                              : 10;                                         // LB >= 2 (rare with nprim > 1)
+        if (nprim >= nprim_fr) alt = hrr = true;
+        else hrr = nprim >= 2 && LBmax >= 2;
     } else {
-        // VRR_SHG / VRR for one primitive, HRR_SHG from two on
-        if (nprim == 1@SS2@) alt = !(LBmax == 0 && LAmax >= 3);
+        // one primitive: VRR for X|S, X|SS with LA >= 3, else VRR_SHG; from two primitives on: HRR_SHG
+        if (nprim == 1) alt = !(LBmax == 0 && LAmax >= 3);
         else alt = hrr = true;
     }
     if (alt) bits |= 1u << 3;                                               // FR / SHG kernel
@@ -195,27 +194,19 @@ uint32_t snk_kernel_id(const std::vector<unsigned>& vla, const std::vector<unsig
 }
 """
 
-def id_function(gb=192, lmax_diff=8, lmax_same=12):
-    """C++ text of snk_kernel_id() with the rules for batches of gb points (bench/FRAME_ROTATION_REPORT.md, section 7)"""
-    full_tiles = gb % 64 == 0      # batches of whole 64-point tiles: HRR_SHG also for X|SS at nprim = 2
-    sub = {"@GB@": str(gb), "@LMAXD@": str(lmax_diff), "@LMAXS@": str(lmax_same),
-           "@SS2@": "" if full_tiles else " || (nprim == 2 && ss)",
-           "@SSDECL@": "" if full_tiles else "    const bool ss = vlb.size() == 2 && LBmax == 0;                          // B = SS\n"}
-    s = ID_FUNCTION
-    for k, v in sub.items():
-        s = s.replace(k, v)
-    return s
+def id_function(lmax_diff=8, lmax_same=12):
+    """C++ text of snk_kernel_id() with the rules of bench/FRAME_ROTATION_REPORT.md, section 7.2 (for every batch size)"""
+    return ID_FUNCTION.replace("@LMAXD@", str(lmax_diff)).replace("@LMAXS@", str(lmax_same))
 
 def main():
     ap = argparse.ArgumentParser(description="kernel-id function and switch body for the generated kernels (see the top of this file)")
     ap.add_argument("-o", "--output", default=None, help="output file (default: stdout)")
-    ap.add_argument("--gb", type=int, default=192, help="grid batch size the kernel choice is for (112, 128, 144, 160, 176, 192)")
     ap.add_argument("--lmax-diff", type=int, default=8)
     ap.add_argument("--lmax-same", type=int, default=12)
     ap.add_argument("--prefix", default="OS_", help="prefix of the kernel names (default OS_, e.g. OS_VRR_D_P)")
     args = ap.parse_args()
     _, text = switch_cases(args.lmax_diff, args.lmax_same, args.prefix)
-    text = id_function(args.gb, args.lmax_diff, args.lmax_same) + "\n" + text
+    text = id_function(args.lmax_diff, args.lmax_same) + "\n" + text
     if args.output:
         with open(args.output, "w") as f:
             f.write(text)

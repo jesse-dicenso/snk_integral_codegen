@@ -65,8 +65,13 @@ HRR kernel of this generator, geometric mean over the pairs, FP64 / FP32:
 | same center, SHG (VRR_SHG / HRR_SHG) | 1.06 / 1.02 | 1.81 / 1.77 | 4.03 / 3.98 | 6.05 / 6.07 |
 
 HRR_FR overtakes the Obara-Saika kernels at nprim 3 (X|S) to about LA + LB + 2 (LB >= 2; G|G, H|F about 15);
-VRR_FR is never the fastest. The kernel-id rules of `../switch_gen.py` (report section 7) reach 99.5–99.7% of the
-best measured kernel at all six batch sizes. Raw data: `results/zen5/frame_rotation/gb<N>/` (and
+VRR_FR is never the fastest. The simplified kernel-id rules of `../switch_gen.py` (report section 7.2) are the same
+for every batch size:
+* different centers: HRR_FR from nprim 3 (B = S), 4 (B = P, SP, SS) or 10 (LB >= 2), otherwise VRR (HRR for LB >= 2,
+  nprim >= 2);
+* same center: VRR_SHG (VRR for X|S, X|SS with LA >= 3) at nprim = 1, HRR_SHG from 2.
+
+They reach 99.2% of the best measured kernel on realistic cases. Raw data: `results/zen5/frame_rotation/gb<N>/` (and
 `results/zen5/frame_rotation_nprim345/gb192/`: nprim 3, 4, 5, different centers), `opcounts.json`,
 `compile_cost.json`.
 
@@ -117,7 +122,7 @@ python bench/grid_summary.py --gb 192 --pairs   # Markdown tables (report sectio
 python bench/grid_suite.py --kernels D:SP:0,G:G:1 --work /tmp/w --results /tmp/r    # a few pairs
 python bench/sweep.py --variants orig,ng --cxx g++ --cpu 5 --out /path/to/work
 python bench/summarize.py /path/to/work/results_g++-*.tsv --baseline orig --detail
-python switch_gen.py -o switch_case.C --gb 192   # kernel-id function and switch body for the host
+python switch_gen.py -o switch_case.C       # kernel-id function and switch body for the host
 ```
 
 ## Files

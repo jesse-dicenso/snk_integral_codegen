@@ -64,8 +64,12 @@ FP32).
   Obara-Saika HRR kernels (largest error 1.0e-14 FP64 / 4.5e-6 FP32 of the largest integral).
 * **Costs.** FR kernels are larger and slower to compile (HRR_FR median 118 KB of code vs 54 KB for HRR; G|G
   about 270 s to compile vs 10 s). Generating them is fast (frame expressions: 37 s for all pairs).
-* **Kernel choice.** New rules in `switch_gen.py`, with bit 3 = frame rotation (different centers) / SHG (same
-  center), reach 99.5–99.7% of the speed of the best measured kernel at all six batch sizes (section 7).
+* **Kernel choice.** Bit 3 of the kernel id means frame rotation (different centers) / SHG (same center).
+  * Rules fitted to every measured case reached 99.5–99.7% of the best measured kernel at all six batch sizes
+    (section 7.1).
+  * After review, `switch_gen.py` uses simplified rules (section 7.2): kernels within 10% count as equal, and pairs
+    of two contracted high-L shells count as rare. They reach 99.2% of best on the realistic cases and 98.9–99.5%
+    over all cases per batch size.
 
 ## 2. What changed
 
@@ -1068,6 +1072,8 @@ SHG) to the faster OS kernel. Tables for the other batch sizes: `python bench/gr
 
 ## 7. Kernel choice: rules and switch
 
+### 7.1 Rules fitted to every measured case (first version)
+
 The rules were fitted to the measurements: the kernel with the best geometric mean over FP64 and FP32 per case,
 nprim 3–9 from the crossover fits of section 6.2. They are the same for all batch sizes except one condition.
 
@@ -1092,7 +1098,7 @@ The worst cases are single cases with a different winner at that size. Examples:
 (HRR 0.66x the VRR kernel there), and N|P same center at nprim = 1, 192 points (VRR_SHG 0.71x HRR_SHG). For a
 single case use `fastest.csv`.
 
-`switch_gen.py` writes them as `snk_kernel_id()`, now without `both_pure`:
+`switch_gen.py` (commit `5eb8fe3`) wrote them as `snk_kernel_id()`; section 7.2 replaced them. The function no longer takes `both_pure`:
 `uint32_t snk_kernel_id(const std::vector<unsigned>& vla, const std::vector<unsigned>& vlb, unsigned LAmax,
 unsigned LBmax, size_t nprim, bool same_center)`.
 
@@ -1115,6 +1121,58 @@ unsigned LBmax, size_t nprim, bool same_center)`.
   * All 472 kernel labels called through the compiled switch match the original VRR kernel in long double (192
     points, nprim 1, 2, 10, FP64 and FP32): 5,664 comparisons, 0 failed.
   * `switch_case.C` itself is not in the repository.
+
+### 7.2 Simplified rules (current `switch_gen.py`)
+
+After the review of section 7.1 the user asked for a simpler selection, by two criteria:
+* kernels within 10% of each other count as equal;
+* realism. High-L shells are usually uncontracted, so nprim > 1 essentially needs a contracted s or p shell
+  (B = S, SS, P or SP), and common basis sets go up to h (L = 5). Cases with nprim > 1 and LB >= 2, or with
+  LA >= 6, count as rare.
+
+| case | nprim = 1 | nprim >= 2 |
+| --- | --- | --- |
+| different centers | VRR | HRR_FR from nprim = T on (T = 3 for B = S; 4 for B = P, SP, SS; 10 for LB >= 2); below T: VRR, or HRR if LB >= 2 |
+| same center | VRR if B is S or SS and LA >= 3, else VRR_SHG | HRR_SHG |
+
+The same for every batch size. Dropped from section 7.1:
+* the batch-size-dependent X|SS condition (X|SS at nprim = 2, same center);
+* G|D at nprim = 1;
+* the LA-dependent frame-rotation thresholds and the G|G / H|F exception.
+
+Speed of the chosen kernel relative to the best measured one (geometric mean; all six batch sizes; nprim 1, 2,
+10, 30, and 3, 4, 5 for different centers at 192 points):
+
+| | cases | 7.1 rules | 7.2 rules |
+| --- | --- | --- | --- |
+| realistic | 2,562 | 99.44% (97.9% of the cases within 10%) | 99.17% (96.9% within 10%) |
+| rare | 3,258 | 99.69% (99.2% within 10%) | 99.06% (96.4% within 10%) |
+
+All cases at nprim 1, 2, 10, 30 per batch size (the id test):
+
+| batch size | 112 | 128 | 144 | 160 | 176 | 192 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 7.1 rules | 99.67% | 99.52% | 99.58% | 99.65% | 99.63% | 99.68% |
+| 7.2 rules | 99.32% | 99.48% | 98.85% | 99.22% | 99.45% | 99.54% |
+
+Where the simplified rules miss the best kernel by more than 10%:
+* **Realistic cases.**
+  * Near the frame-rotation crossover at nprim 3–4 (192 points):
+    * X|P, X|SP and X|SS pairs, where the choice reaches 0.75–0.88x the better of the OS kernel and HRR_FR;
+    * SP|S and D|S at nprim 3 (HRR_FR 0.74–0.83x VRR).
+  * F|F at nprim 1: VRR reaches 0.86–0.90x HRR at most batch sizes, but is the faster one at 128 points.
+  * Same center at nprim 1, B = SP with LA >= 4: VRR_SHG down to 0.84x VRR.
+  * Same center at nprim 2, at batch sizes that are not a multiple of 64: X|SS, P|P and SP|SP are up to 1.5x faster
+    with VRR or VRR_SHG (SP|SS at 144 points). nprim = 2 is itself uncommon for contracted shells.
+* **Rare cases.**
+  * G|G, H|F and I|D at nprim 10–14: HRR_FR 0.73–0.88x HRR.
+  * I, J and K shells with B = P, SP or SS at nprim 4–9: frame rotation too early, down to 0.5x for J|SP.
+  * Same-center X|SS at nprim 2, LA >= 6, at non-multiple-of-64 sizes.
+
+Checks:
+* the id test (`bench/grid_work/switch_test_fr/idtest.py`, rules above) passes: 5,568 cases, 0 mismatches;
+* every id for a pair in range is a switch label, and the edge cases pass;
+* the switch's labels are unchanged, so the dispatch test of section 7.1 still applies.
 
 ## 8. Accuracy
 
