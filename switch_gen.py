@@ -145,13 +145,14 @@ def switch_cases(lmax_diff=8, lmax_same=12, prefix="OS_", bits=BITS, nbits=NBITS
 #                                   #
 #####################################
 
-ID_FUNCTION = r"""// Kernel id for the switch below (the rules of the grid suite of the experimental branch, batches of @GB@ points).
+ID_FUNCTION = r"""// Kernel id for the switch below, with the kernel choice of the grid suite (bench/FRAME_ROTATION_REPORT.md,
+// section 7; C16 alkane grid, Threadripper 9960X, GCC 15.2, batches of @GB@ points).
 //   vla, vlb      : the L of every function of shell A / B (e.g. D = {2}, SP = {0, 1}, SS = {0, 0})
 //   LAmax, LBmax  : the largest L in vla / vlb (LAmax >= LBmax, as in production)
 //   nprim         : number of primitive pairs of the call
 //   same_center   : A and B on the same atom
 // Returns UINT32_MAX (no case: the switch goes to default, the general kernel) for shells or pairs the switch
-// does not have.
+// does not have. Bit 3: frame rotation (different centers) / solid-harmonic separation (same center).
 uint32_t snk_kernel_id(const std::vector<unsigned>& vla, const std::vector<unsigned>& vlb,
                        unsigned LAmax, unsigned LBmax, size_t nprim, bool same_center)
 {
@@ -172,25 +173,34 @@ uint32_t snk_kernel_id(const std::vector<unsigned>& vla, const std::vector<unsig
 
     // kernel choice: VRR unless set below
     const bool one = vlb.size() == 1;                                       // B a single shell (I|P, not I|SP)
-    auto is = [&](unsigned a, unsigned b) { return one && LAmax == a && LBmax == b; };
-    bool hrr = false;
+@SSDECL@    auto is = [&](unsigned a, unsigned b) { return one && LAmax == a && LBmax == b; };
+    bool alt = false, hrr = false;
     if (!same_center) {
+        // frame rotation (HRR_FR) from nprim_fr primitives on, else VRR / HRR
+        const size_t nprim_fr = (one && LBmax == 0) ? 3                     // X|S
+                              : LBmax <= 1 ? 3 + (L + 1) / 2                // X|P, X|SP, X|SS
+                              : L + 2 + ((is(4, 4) || is(5, 3)) ? 5 : 0);   // LB >= 2 (G|G, H|F: 15)
         if (nprim == 1) hrr = LBmax >= 3 || is(4, 2);
-        else if (nprim == 2) hrr = LBmax >= 2 && LAmax >= 3;
+        else if (nprim == 2) hrr = LBmax >= 2;
+        else if (nprim >= nprim_fr) alt = hrr = true;
         else hrr = LAmax >= 2 && LBmax >= 1;
     } else {
-        hrr = nprim == 1 && LBmax >= 1 && @SAME_CART_1@;
+        // VRR_SHG / VRR for one primitive, HRR_SHG from two on
+        if (nprim == 1@SS2@) alt = !(LBmax == 0 && LAmax >= 3);
+        else alt = hrr = true;
     }
-    if (hrr && LBmax > 0) bits |= 1u << 2;                                  // HRR kernel
+    if (alt) bits |= 1u << 3;                                               // FR / SHG kernel
+    if (hrr && (alt || LBmax > 0)) bits |= 1u << 2;                         // HRR kernel
     return bits;
 }
 """
 
 def id_function(gb=192, lmax_diff=8, lmax_same=12):
-    """C++ text of snk_kernel_id() with the rules for batches of gb points"""
-    p64 = gb in (128, 192)
+    """C++ text of snk_kernel_id() with the rules for batches of gb points (bench/FRAME_ROTATION_REPORT.md, section 7)"""
+    full_tiles = gb % 64 == 0      # batches of whole 64-point tiles: HRR_SHG also for X|SS at nprim = 2
     sub = {"@GB@": str(gb), "@LMAXD@": str(lmax_diff), "@LMAXS@": str(lmax_same),
-           "@SAME_CART_1@": "L >= 8" if p64 else "L >= 10 && !(vlb.size() == 2 && LBmax == 1)"}
+           "@SS2@": "" if full_tiles else " || (nprim == 2 && ss)",
+           "@SSDECL@": "" if full_tiles else "    const bool ss = vlb.size() == 2 && LBmax == 0;                          // B = SS\n"}
     s = ID_FUNCTION
     for k, v in sub.items():
         s = s.replace(k, v)

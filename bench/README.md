@@ -54,6 +54,22 @@ Removed on this branch: the PURE kernels (`generate_pure`, `pure.py`) and the op
 earlier rounds (`store_order='asap'`, `tile_bytes=None`, `hrr_store_order`, `path_search`; the stored plans
 are always used where cheaper).
 
+## Results of the frame-rotation round (`FRAME_ROTATION_REPORT.md`)
+
+C16 grid, 116 pairs, 608 kernels, 4 runs, 192-point batches; speed of the new kernels relative to the faster VRR /
+HRR kernel of this generator, geometric mean over the pairs, FP64 / FP32:
+
+| nprim | 1 | 2 | 10 | 30 |
+| --- | --- | --- | --- | --- |
+| different centers, frame rotation (HRR_FR) | 0.39 / 0.37 | 0.57 / 0.54 | 1.41 / 1.41 | 2.04 / 2.07 |
+| same center, SHG (VRR_SHG / HRR_SHG) | 1.06 / 1.02 | 1.81 / 1.77 | 4.03 / 3.98 | 6.05 / 6.07 |
+
+HRR_FR overtakes the Obara-Saika kernels at nprim 3 (X|S) to about LA + LB + 2 (LB >= 2; G|G, H|F about 15);
+VRR_FR is never the fastest. The kernel-id rules of `../switch_gen.py` (report section 7) reach 99.5–99.7% of the
+best measured kernel at all six batch sizes. Raw data: `results/zen5/frame_rotation/gb<N>/` (and
+`results/zen5/frame_rotation_nprim345/gb192/`: nprim 3, 4, 5, different centers), `opcounts.json`,
+`compile_cost.json`.
+
 ## Benchmark methodology
 
 * **`grid_suite.py`** (the protocol of the kernel choice): every kernel of every pair on a real molecular grid
@@ -97,6 +113,7 @@ python bench/opcount.py --kernels VRR:F:F:0,HRR:G:F:0,VRR:G:G:1 --methods dag,hg
 python bench/opcount.py --table counts.json  # every kernel type of every grid-suite pair
 python bench/grid_suite.py                 # generate, build, check, time, CSVs (work dir bench/grid_work/fr)
 python bench/grid_table.py                 # tables next to every average.csv
+python bench/grid_summary.py --gb 192 --pairs   # Markdown tables (report section 6)
 python bench/grid_suite.py --kernels D:SP:0,G:G:1 --work /tmp/w --results /tmp/r    # a few pairs
 python bench/sweep.py --variants orig,ng --cxx g++ --cpu 5 --out /path/to/work
 python bench/summarize.py /path/to/work/results_g++-*.tsv --baseline orig --detail
@@ -112,4 +129,7 @@ python switch_gen.py -o switch_case.C --gb 192   # kernel-id function and switch
 | `sweep.py`, `summarize.py` | Layout-randomized pinned timing of every kernel and variant; speedup / accuracy tables |
 | `regress.py` | Correctness check against the original generator |
 | `opcount.py` | Operation counts per method; `--table`: every kernel type of every grid-suite pair |
+| `grid_summary.py` | Markdown tables of the grid-suite results (new kernels vs OS vs original, per pair) |
+| `FRAME_ROTATION_REPORT.md` | Report of this round: changes, the frame-rotation scheme, verification, results for every pair, rules, accuracy, costs, prompts and console output |
+| `results/zen5/` | Raw results of this round (grid suite CSVs, op counts, compile cost) |
 | `../switch_gen.py` | Kernel-id function and switch bodies for the host's kernel dispatch |
