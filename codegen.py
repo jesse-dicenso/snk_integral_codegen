@@ -7,11 +7,12 @@ from recurrences import (do_VRR_multishell, get_hrr_blist, do_HRR_multishell, bu
                          build_HRR_dag, vrr_targets_multishell)
 from codestrings import get_codestrings
 import shg
+import frame
 
 import re
 from contextlib import contextmanager
 from pathlib import Path
-from sympy import cse, Mul
+from sympy import cse, Mul, Symbol
 from sympy.printing.c import C99CodePrinter
 
 class CustomCPrinter(C99CodePrinter):
@@ -31,17 +32,25 @@ def ccode_nopow(expr, **settings):
 #                                       #
 #########################################
 
-#   method (per-primitive integrals: the VRR kernel's integrals / the HRR kernel's base integrals):
+#   Kernel types (generate_vrr / generate_hrr; one algorithm each, for every nprim: the host chooses the
+#   kernel per case):
+#       VRR_A_B, VRR_A_B_SAMECENTER       per primitive the integrals, summed into the outputs
+#       HRR_A_B, HRR_A_B_SAMECENTER       per primitive the base integrals [e|0], summed in a tile, then the HRR
+#                                         once per grid point (same center: a relabeling); LA, LB > 0
+#       *_SAMECENTER_SHG (shg=True)       same center, the solid-harmonic separation (shg.py): radial scalars per
+#                                         primitive, the angular part in P - G; VRR: fused (everything per
+#                                         primitive), HRR: radial scalars summed in a tile, angular part once
+#                                         per grid point (any LA, LB)
+#       *_FR (frame_rotation=True)        different centers, frame rotation (frame.py): VRR fused, HRR tiled (any
+#                                         LA, LB)
+#
+#   method (the per-primitive integrals of the VRR / HRR kernels without shg / frame_rotation):
 #       'cse'  : fully unroll every target integral, then sympy.cse (original approach)
 #       'dag'  : one temporary per recurrence intermediate (build_VRR_dag), then sympy.cse on top.
 #       'hgp'  : OS on one center + HRR inside the grid loop (build_HGP_dag); VRR kernels with
 #                different centers only (for HRR kernel base integrals it is the same as 'dag').
-#       'shg'  : same-center kernels only (shg.py): a radial part that depends on the exponents (a few
-#                scalars per grid point, accumulated over the primitives) and an angular part that does
-#                not, evaluated once per grid point after the primitive loop. Same-center VRR kernels
-#                also contain the recurrence kernel and use it below SNK_SHG_MIN_NPRIM primitives.
-#       'auto' : 'shg' for same-center kernels; otherwise every applicable candidate is built and the
-#                one with the fewest floating point operations per grid point (count_ops) is kept.
+#       'auto' : every applicable candidate is built and the one with the fewest floating point
+#                operations per grid point (count_ops) is kept.
 #   Different-center kernels also consider the recursion plan stored in paths/ (pathsearch.py) and
 #   keep it where it has fewer operations (VRR: per primitive; HRR: at every nprim of
 #   pathsearch.HRR_NPRIMS). A pair without a stored plan gets the recurrences above.
@@ -61,7 +70,7 @@ def ccode_nopow(expr, **settings):
 #   greedy_min_live (default 32, the vector register count of AVX-512, NEON and SVE): the threshold of
 #       store_order='auto'.
 
-METHODS = ('auto', 'cse', 'dag', 'hgp', 'shg')
+METHODS = ('auto', 'cse', 'dag', 'hgp')
 
 def resolve_method(method, same_center, hrr_base=False):
     """list of candidate methods for the per-primitive expressions"""
@@ -73,8 +82,6 @@ def resolve_method(method, same_center, hrr_base=False):
         return ['dag'] if hrr_base else ['dag', 'hgp']
     if method == 'hgp' and (same_center or hrr_base):
         return ['dag']      # one-center base integrals / AB = 0: nothing to transfer
-    if method == 'shg' and not same_center:
-        raise ValueError("codegen: method 'shg' is only for same-center kernels.")
     return [method]
 
 #####################################
@@ -192,7 +199,7 @@ def vrr_cse_exprs(targets, unrolled_exprs_fn, same_center, method, verbose=False
     return repls, exprs
 
 def shg_exprs(vLA, vLB):
-    """method 'shg': (repls, exprs, ratio indices) of the per-primitive part and (repls, exprs) of
+    """tiled 'shg': (repls, exprs, ratio indices) of the per-primitive part and (repls, exprs) of
     the finish step, which runs once per grid point after the primitive loop"""
     prim_exprs, ratio_idx, _ = shg.prim_targets(vLA, vLB)
     prim_repls, prim_exprs = cse(prim_exprs, optimizations='basic')
@@ -407,15 +414,16 @@ def kernel_file(dname, func_name, hrr, need_coeff_ratios, same_center):
         yield f, proto_T
         f.write(f"template {proto_f};\n\ntemplate {proto_d};\n\n")
 
-def prim_kernel_args(same_center, need_coeff_ratios):
-    """(parameter list, argument list) shared by the per-primitive helper and its call sites"""
+def prim_kernel_args(same_center, need_coeff_ratios, extra=()):
+    """(parameter list, argument list) shared by the per-primitive helper and its call sites; extra: further
+    parameters (declaration, argument), e.g. the frame struct of the frame-rotation kernels"""
     params = ["const T* v_scaled_boys", "const T* v_p", "const T* v_PGx", "const T* v_PGy", "const T* v_PGz"]
     if not same_center:
         params += ["const T* v_PAx", "const T* v_PAy", "const T* v_PAz", "T ABx", "T ABy", "T ABz"]
     if need_coeff_ratios:
         params += ["const T* v_ratios"]
     args = [p.split()[-1] for p in params]
-    return params, args
+    return params + [p for p, _ in extra], args + [a for _, a in extra]
 
 #   Grid tiling (tile_bytes, default 16384): the grid batch is processed in tiles of TB points; all
 #   primitives of a tile are accumulated into a contiguous scratch tile on the stack (nout x TB, 64-byte
@@ -449,7 +457,7 @@ def write_tile_struct(f, struct_name, nout, tile_bytes, vrr=False):
     f.write("};\n\n")
 
 def write_prim_kernel(f, helper_name, outname, nout, repls, exprs, ratio_idx,
-                      same_center, need_coeff_ratios, nratios, Nmax, store_order):
+                      same_center, need_coeff_ratios, nratios, Nmax, store_order, extra=(), extra_decls=()):
     """
     One primitive shellpair's contribution to grid points g0 .. g0+nb-1, written once as a template:
     ACCUMULATE == false overwrites the output buffer (first primitive), true accumulates into it.
@@ -459,8 +467,9 @@ def write_prim_kernel(f, helper_name, outname, nout, repls, exprs, ratio_idx,
     Note: 'out' is deliberately NOT __restrict. Every output pointer below is derived from it,
     and GCC treats __restrict pointers derived from one __restrict pointer as possibly aliasing
     each other, which serializes the loads/stores and causes heavy spilling.
+    extra: further parameters (prim_kernel_args), extra_decls: their declarations (before the hoisted scalars)
     """
-    params, _ = prim_kernel_args(same_center, need_coeff_ratios)
+    params, _ = prim_kernel_args(same_center, need_coeff_ratios, extra)
     hoisted, stmts = schedule(repls, exprs, store_order)
 
     f.write("template <typename T, bool ACCUMULATE, int LD, int NB>\n")
@@ -484,7 +493,7 @@ def write_prim_kernel(f, helper_name, outname, nout, repls, exprs, ratio_idx,
         f.write("    const T tpi = T(0.5) / v_p[prim];\n")
     for c in multiples:
         f.write(f"    const T tpi_{c} = T({c}) * tpi;\n")
-    if 'htpi' in used:          # method 'shg': tpi/2
+    if 'htpi' in used:          # 'shg', 'frame_rotation': tpi/2
         f.write("    const T htpi = T(0.25) / v_p[prim];\n")
     if not same_center:
         for c in "xyz":
@@ -501,6 +510,8 @@ def write_prim_kernel(f, helper_name, outname, nout, repls, exprs, ratio_idx,
     for N in range(0, Nmax+1):
         if f"scaled_boys_{N}[g]" in used:
             f.write(f"    const T* __restrict scaled_boys_{N} = &v_scaled_boys[(prim*{(Nmax+1)}+{N})*gb_size + g0];\n")
+    for line in extra_decls:
+        f.write(f"    {line}\n")
     for s, e in hoisted:
         f.write(f"    const T {s} = {ccode_nopow(e)};\n")
 
@@ -519,29 +530,38 @@ def write_prim_kernel(f, helper_name, outname, nout, repls, exprs, ratio_idx,
     f.write("    } // for g\n")
     f.write(f"}} // {helper_name}\n\n")
 
-def write_prim_loop(f, helper_name, buffer, same_center, need_coeff_ratios, ld="0", ntile="0", g0="0", nb="gb_size", indent="    "):
+def write_prim_loop(f, helper_name, buffer, same_center, need_coeff_ratios, ld="0", ntile="0", g0="0", nb="gb_size", indent="    ",
+                    extra=()):
     """overwrite with the first primitive, accumulate the rest (no zeroing of the buffer needed)"""
-    _, args = prim_kernel_args(same_center, need_coeff_ratios)
+    _, args = prim_kernel_args(same_center, need_coeff_ratios, extra)
     a = ", ".join(args)
     f.write(f"{indent}// overwrite integrals for first primitive, accumulate otherwise\n")
     f.write(f"{indent}{helper_name}<T, false, {ld}, {ntile}>({buffer}, {a}, 0, {g0}, {nb}, gb_size);\n")
     f.write(f"{indent}for (int prim = 1; prim < nprim; ++prim)\n")
     f.write(f"{indent}    {helper_name}<T, true, {ld}, {ntile}>({buffer}, {a}, prim, {g0}, {nb}, gb_size);\n")
 
-def write_tiled_prims(f, helper_name, struct_name, nout, Nmax, nratios, same_center, need_coeff_ratios, finish_full, finish_small):
+def write_tiled_prims(f, helper_name, struct_name, nout, Nmax, nratios, same_center, need_coeff_ratios, finish_full, finish_small,
+                      extra=(), tile_decls=(), before_full=None, after_pad=None):
     """
     Tile loop: every tile is a full TB points (the last one overlaps the previous one and recomputes
     a few points, bit-identically), so the per-primitive body always has a compile-time trip count.
     Batches smaller than one tile copy each primitive's grid inputs into a padded tile instead.
-    finish_full(indent) / finish_small(indent) write the code that consumes the finished tile.
+    finish_full(indent) / finish_small(indent) write the code that consumes the finished tile;
+    tile_decls: lines after the tile's declaration; before_full(indent): code before the primitive loop of a
+    full tile; after_pad(indent): code after a primitive's inputs were padded (small batches)
     """
-    _, args = prim_kernel_args(same_center, need_coeff_ratios)
+    _, args = prim_kernel_args(same_center, need_coeff_ratios, extra)
     f.write(f"    const int TB = {struct_name}<T>::value;\n")
     f.write(f"    alignas(64) T tile[{nout}*TB];\n")
+    for line in tile_decls:
+        f.write(f"    {line}\n")
     f.write("    if (gb_size >= TB) {\n")
     f.write("        for (int t0 = 0; t0 < gb_size; t0 += TB) {\n")
     f.write("            const int g0 = t0 + TB <= gb_size ? t0 : gb_size - TB;   // last tile overlaps\n")
-    write_prim_loop(f, helper_name, "tile", same_center, need_coeff_ratios, ld="TB", ntile="TB", g0="g0", nb="TB", indent="            ")
+    if before_full:
+        before_full(f, "            ")
+    write_prim_loop(f, helper_name, "tile", same_center, need_coeff_ratios, ld="TB", ntile="TB", g0="g0", nb="TB", indent="            ",
+                    extra=extra)
     finish_full(f, "            ")
     f.write("        }\n")
     f.write("    } else {\n")
@@ -555,6 +575,8 @@ def write_tiled_prims(f, helper_name, struct_name, nout, Nmax, nratios, same_cen
     f.write(f"                pin[{Nmax + 2}*TB + g] = in ? v_PGy[prim*gb_size + g] : T(0);\n")
     f.write(f"                pin[{Nmax + 3}*TB + g] = in ? v_PGz[prim*gb_size + g] : T(0);\n")
     f.write("            }\n")
+    if after_pad:
+        after_pad(f, "            ")
     sub = {"v_scaled_boys": "pin", "v_p": "v_p + prim", "v_PGx": f"pin + {Nmax + 1}*TB", "v_PGy": f"pin + {Nmax + 2}*TB",
            "v_PGz": f"pin + {Nmax + 3}*TB", "v_PAx": "v_PAx + prim", "v_PAy": "v_PAy + prim", "v_PAz": "v_PAz + prim",
            "v_ratios": f"v_ratios + prim*{nratios}"}
@@ -570,7 +592,7 @@ def write_finish_step(f, helper_name, nbase, nout, hoisted, stmts, params=(), se
     The step after the primitive loop, for grid points g0 .. g0+n-1 (n = NB if NB > 0, else nb):
     accumulated values (leading dimension LDB, or gb_size for LDB == 0, already offset to g0) ->
     integrals (leading dimension gb_size). HRR kernels: the HRR step (params: AB for different
-    centers); method 'shg': the angular part (params: P - G, read from primitive 0 by setup lines).
+    centers); 'shg': the angular part (params: P - G, read from primitive 0 by setup lines).
     """
     used = set()
     for e in [e for _, e in hoisted] + [st[2] for st in stmts]:
@@ -612,9 +634,16 @@ def _check_tile_bytes(tile_bytes):
 #                                   #
 #####################################
 
-def write_vrr_kernel(f, func_name, func_proto_T, vLA, vLB, same_center, repls, exprs, store_order, tile_bytes):
+def used_names(repls, exprs):
+    """names of the symbols a body uses"""
+    return {s.name for e in [e for _, e in repls] + list(exprs) for s in e.free_symbols}
+
+def write_vrr_kernel(f, func_name, func_proto_T, vLA, vLB, same_center, repls, exprs, store_order, tile_bytes,
+                     extra=(), extra_decls=(), setup=()):
     """a VRR-type kernel (the per-primitive integrals summed straight into the outputs) into the open file f;
-    tiled for nprim >= SNK_TILE_MIN_NPRIM and output buffers larger than SNK_TILE_MIN_BYTES"""
+    tiled for nprim >= SNK_TILE_MIN_NPRIM and output buffers larger than SNK_TILE_MIN_BYTES. extra /
+    extra_decls: further parameters of the per-primitive helper and their declarations; setup: lines at the
+    start of both paths that define the extra arguments (frame-rotation kernels: the frame)"""
     nLA, nLB = len(vLA), len(vLB)
     Nmax = max(vLA) + max(vLB)
     need_coeff_ratios = nLA > 1 or nLB > 1
@@ -623,7 +652,7 @@ def write_vrr_kernel(f, func_name, func_proto_T, vLA, vLB, same_center, repls, e
     write_tile_struct(f, tile_name, nout, tile_bytes, vrr=True)
     ratio_idx = vrr_ratio_indices(vLA, vLB) if need_coeff_ratios else [None]*nout
     write_prim_kernel(f, helper_name, "integral", nout, repls, exprs, ratio_idx,
-                      same_center, need_coeff_ratios, nLA*nLB-1, Nmax, store_order)
+                      same_center, need_coeff_ratios, nLA*nLB-1, Nmax, store_order, extra, extra_decls)
     # the tiled path lives in its own (not inlined) function: its scratch arrays make a large, 64-byte
     # aligned stack frame (probed page by page with -fstack-clash-protection), which the untiled path for
     # few primitives should not pay for (~15 ns per call measured)
@@ -631,6 +660,8 @@ def write_vrr_kernel(f, func_name, func_proto_T, vLA, vLB, same_center, repls, e
     f.write(NOINLINE_MACRO + "\n")
     f.write("template <typename T>\n")
     f.write(f"SNK_NOINLINE static {prototypes(func_name + '_tiled', False, need_coeff_ratios, same_center)[1]}\n{{\n")
+    for line in setup:
+        f.write(f"    {line}\n")
     def copy_out(g0, n):
         def w(f, ind):
             f.write(f"{ind}for (int i = 0; i < {nout}; ++i) {{  // write the tile out\n")
@@ -641,7 +672,7 @@ def write_vrr_kernel(f, func_name, func_proto_T, vLA, vLB, same_center, repls, e
             f.write(f"{ind}}}\n")
         return w
     write_tiled_prims(f, helper_name, tile_name, nout, Nmax, nLA*nLB-1, same_center, need_coeff_ratios,
-                      copy_out("g0", "TB"), copy_out("0", "gb_size"))
+                      copy_out("g0", "TB"), copy_out("0", "gb_size"), extra)
     f.write(f"}} // {func_name}_tiled\n\n")
     f.write("template <typename T>\n")
     f.write(f"{func_proto_T} \n{{\n")
@@ -652,90 +683,185 @@ def write_vrr_kernel(f, func_name, func_proto_T, vLA, vLB, same_center, repls, e
     f.write(f"        {func_name}_tiled<T>(integrals, {', '.join(pargs)}, nprim, gb_size);\n")
     f.write("        return;\n")
     f.write("    }\n")
-    write_prim_loop(f, helper_name, "integrals", same_center, need_coeff_ratios)
+    for line in setup:
+        f.write(f"    {line}\n")
+    write_prim_loop(f, helper_name, "integrals", same_center, need_coeff_ratios, extra=extra)
     f.write(f"}} // {func_name}\n\n")
 
+def _check_kind(same_center, shg_, frame_rotation):
+    if shg_ and not same_center:
+        raise ValueError("codegen: shg=True is for same-center kernels.")
+    if frame_rotation and same_center:
+        raise ValueError("codegen: frame_rotation=True is for different-center kernels (A = B has no axis).")
+
 #####################################
 #                                   #
-#   Same center: method 'shg'       #
+#   Same center: 'shg' (shg.py)     #
 #                                   #
 #####################################
 
-def generate_shg(kind, MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order='auto', tile_bytes=16384,
-                 greedy_min_live=32, shg_min_nprim=2, fallback_method='auto'):
+def generate_vrr_shg(MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order='auto', tile_bytes=16384, greedy_min_live=32):
     """
-    Same-center VRR or HRR kernel with method 'shg' (see shg.py): the per-primitive body
-    accumulates the radial scalars of every (LA, LB) block in an on-stack tile, the finish step
-    turns them into the integrals with P - G. Same interface and outputs as the other methods
-    (an HRR kernel's base_integrals argument is not used).
-    VRR kernels also contain the recurrence kernel (fallback_method, as a static function) and use
-    it when called with fewer than SNK_SHG_MIN_NPRIM primitives (default shg_min_nprim = 2).
+    VRR_<MSA>_<MSB>_SAMECENTER_SHG: per primitive the radial scalars and the angular part in P - G (shg.py),
+    summed into the outputs like a VRR kernel
     """
-    _check_tile_bytes(tile_bytes)
     vLA, vLB = MULTISHELLS[MSA], MULTISHELLS[MSB]
-    hrr = (kind == "HRR")
+    repls, exprs = dag_cse(*shg.fused_dag(vLA, vLB))
+    if verbose:
+        print(f"VRR_{MSA}_{MSB}_SAMECENTER_SHG: {count_ops(repls, exprs)[0]} operations per primitive and grid point")
+    store_order = resolve_store_order(store_order, repls, exprs, greedy_min_live)
+    func_name = f"VRR_{MSA}_{MSB}_SAMECENTER_SHG"
+    with kernel_file(dname, func_name, False, len(vLA) > 1 or len(vLB) > 1, True) as (f, func_proto_T):
+        f.write("// solid-harmonic separation (shg.py), everything per primitive (fused)\n\n")
+        write_vrr_kernel(f, func_name, func_proto_T, vLA, vLB, True, repls, exprs, store_order, tile_bytes)
+
+def generate_hrr_shg(MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order='auto', tile_bytes=16384, greedy_min_live=32):
+    """
+    HRR_<MSA>_<MSB>_SAMECENTER_SHG (any LA, LB): the per-primitive body accumulates the radial scalars of
+    every (LA, LB) block in an on-stack tile, the finish step turns them into the integrals with P - G (of
+    primitive 0: the kernel assumes A = B). The base_integrals argument is not used.
+    """
+    vLA, vLB = MULTISHELLS[MSA], MULTISHELLS[MSB]
     nLA, nLB = len(vLA), len(vLB)
     Nmax = max(vLA) + max(vLB)
-    if verbose:
-        print(f"Automatic integral code generation, {MSA}-{MSB} (multi)shellpair, same center, method 'shg', "
-              f"{num_cartesian_integrals(vLA, vLB)} cartesian integrals.")
-
     (prim_repls, prim_exprs, ratio_idx), (fin_repls, fin_exprs) = shg_exprs(vLA, vLB)
     prim_order = resolve_store_order(store_order, prim_repls, prim_exprs, greedy_min_live)
     fin_order = resolve_store_order(store_order, fin_repls, fin_exprs, greedy_min_live)
     fin_hoisted, fin_stmts = schedule(fin_repls, fin_exprs, fin_order)
     if verbose:
-        print(f"  per primitive: {count_ops(prim_repls, prim_exprs)[0]} operations, finish: "
+        print(f"HRR_{MSA}_{MSB}_SAMECENTER_SHG: per primitive {count_ops(prim_repls, prim_exprs)[0]} operations, finish "
               f"{count_ops(fin_repls, fin_exprs)[0]} operations per grid point")
-
     need_coeff_ratios = (nLA > 1) or (nLB > 1)
-    func_name = f"{kind}_{MSA}_{MSB}_SAMECENTER"
+    func_name = f"HRR_{MSA}_{MSB}_SAMECENTER_SHG"
     helper_name, fin_name, tile_name = f"{func_name}_prim", f"{func_name}_fin", f"{func_name}_tile"
     nacc = len(prim_exprs)
-    _, pargs = prim_kernel_args(True, need_coeff_ratios)
-    call_args = ", ".join(["integrals"] + pargs + ["nprim", "gb_size"])
-    with kernel_file(dname, func_name, hrr, need_coeff_ratios, True) as (f, func_proto_T):
-        if not hrr:
-            # the recurrence kernel, for calls with few primitives
-            os_name = f"{func_name}_os"
-            repls, exprs = vrr_kernel_exprs(vLA, vLB, True, fallback_method)
-            write_vrr_kernel(f, os_name, "static " + prototypes(os_name, False, need_coeff_ratios, True)[1], vLA, vLB, True,
-                             repls, exprs, resolve_store_order(store_order, repls, exprs, greedy_min_live), tile_bytes)
+    with kernel_file(dname, func_name, True, need_coeff_ratios, True) as (f, func_proto_T):
         write_tile_struct(f, tile_name, nacc, tile_bytes)
         write_prim_kernel(f, helper_name, "acc", nacc, prim_repls, prim_exprs, ratio_idx,
                           True, need_coeff_ratios, nLA*nLB-1, Nmax, prim_order)
-        fin_used = {x.name for e in [e for _, e in fin_hoisted] + [st[2] for st in fin_stmts] for x in e.free_symbols}
+        fin_used = used_names(fin_hoisted, [st[2] for st in fin_stmts])
         write_finish_step(f, fin_name, nacc, len(fin_exprs), fin_hoisted, fin_stmts,
                           params=[f"const T* v_PG{c}" for c in "xyz"],
                           setup=[f"const T* __restrict PG{c} = &v_PG{c}[g0];   // primitive 0" if f"PG{c}[g]" in fin_used
                                  else f"(void)v_PG{c};" for c in "xyz"])
         f.write("template <typename T>\n")
-        if hrr:
-            f.write(f"{func_proto_T} \n{{\n")
-            f.write("    if (nprim < 1) return;\n")
-            f.write("    (void)base_integrals;  // not needed: the integrals are built from the accumulator tile\n")
-        else:
-            # own (not inlined) function: its tile makes a stack frame the fallback should not pay for
-            f.write(NOINLINE_MACRO)
-            f.write(f"SNK_NOINLINE static {prototypes(func_name + '_shg', False, need_coeff_ratios, True)[1]}\n{{\n")
+        f.write(f"{func_proto_T} \n{{\n")
+        f.write("    if (nprim < 1) return;\n")
+        f.write("    (void)base_integrals;  // not needed: the integrals are built from the accumulator tile\n")
         write_tiled_prims(f, helper_name, tile_name, nacc, Nmax, nLA*nLB-1, True, need_coeff_ratios,
                           lambda f, ind: f.write(f"{ind}{fin_name}<T, TB, TB>(integrals, tile, v_PGx, v_PGy, v_PGz, g0, TB, gb_size);\n"),
                           lambda f, ind: f.write(f"{ind}{fin_name}<T, TB, 0>(integrals, tile, v_PGx, v_PGy, v_PGz, 0, gb_size, gb_size);\n"))
-        if hrr:
-            f.write(f"}} // {func_name}\n\n")
-        else:
-            f.write(f"}} // {func_name}_shg\n\n")
-            f.write("#ifndef SNK_SHG_MIN_NPRIM\n")
-            f.write(f"#define SNK_SHG_MIN_NPRIM {shg_min_nprim}  // same-center VRR kernels: fewer primitives use the recurrence kernel\n")
-            f.write("#endif\n\n")
-            f.write("template <typename T>\n")
-            f.write(f"{func_proto_T} \n{{\n")
-            f.write("    if (nprim < 1) return;\n")
-            f.write(f"    if (nprim < SNK_SHG_MIN_NPRIM) {func_name}_os<T>({call_args});\n")
-            f.write(f"    else {func_name}_shg<T>({call_args});\n")
-            f.write(f"}} // {func_name}\n\n")
+        f.write(f"}} // {func_name}\n\n")
+
+#####################################
+#                                   #
+#   Different centers: frame        #
+#   rotation (frame.py)             #
+#                                   #
+#####################################
+
+SQRT_MACRO = ("#ifndef SNK_SQRT   // per-call setup only; no headers, so that the file can be included in a namespace\n"
+              "#if defined(__GNUC__) || defined(__clang__)\n#define SNK_SQRT(x) __builtin_sqrt(x)\n#else\n"
+              "#include <cmath>\n#define SNK_SQRT(x) std::sqrt(x)\n#endif\n#endif\n\n")
+
+def write_frame(f, func_name, members):
+    """the frame struct (per-call scalars) and its setup from AB (in double)"""
+    f.write(SQRT_MACRO)
+    f.write(f"template <typename T> struct {func_name}_frame {{   // per-call scalars: the pair frame, the back-rotation\n")
+    for m in sorted(members) or ["unused"]:
+        f.write(f"    T {m};\n")
+    f.write("};\n\n")
+    f.write("template <typename T>\n")
+    f.write(f"static inline void {func_name}_setup({func_name}_frame<T>& fr, T ABx, T ABy, T ABz)\n{{\n")
+    for line in frame.setup_lines(members) if members else ["(void)ABx; (void)ABy; (void)ABz;", "fr.unused = T(0);"]:
+        f.write(f"    {line}\n")
+    f.write("}\n\n")
+
+def frame_decls(names, ld):
+    """declarations of the frame-rotation inputs of a body: the tile's coords, frame members, per-primitive scalars"""
+    lines = [f"const T* __restrict f{c} = &coords[{i}*{ld}];" for i, c in enumerate("xyz") if f"f{c}[g]" in names]
+    lines += [f"const T {m} = fr.{m};" for m in sorted(n for n in names if frame.is_member(n))]
+    return lines + frame.prim_scalar_lines(names)
+
+def generate_fr(kind, MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order='auto', tile_bytes=16384, greedy_min_live=32):
+    """
+    <kind>_<MSA>_<MSB>_FR (frame.py), different centers: VRR fused (everything per primitive in the pair frame,
+    summed into the outputs), HRR tiled (per tile the coords of primitive 0, the accumulated 1-D values of every
+    primitive, then z-HRR, transverse expansion and back-rotation once per grid point; base_integrals not used)
+    """
+    vLA, vLB = MULTISHELLS[MSA], MULTISHELLS[MSB]
+    nLA, nLB = len(vLA), len(vLB)
+    Nmax = max(vLA) + max(vLB)
+    need_coeff_ratios = nLA > 1 or nLB > 1
+    func_name = f"{kind}_{MSA}_{MSB}_FR"
+    fr_t = f"{func_name}_frame<T>"
+    extra = [(f"const {fr_t}& fr", "fr")]
+    setup = [f"{fr_t} fr;", f"{func_name}_setup<T>(fr, ABx, ABy, ABz);"]
+    if kind == "VRR":
+        body = frame.fused_body(vLA, vLB)
+        repls, exprs = dag_cse(body.assignments, body.outputs)
+        if verbose:
+            print(f"{func_name}: {count_ops(repls, exprs)[0]} operations per primitive and grid point")
+        names = used_names(repls, exprs)
+        store_order = resolve_store_order(store_order, repls, exprs, greedy_min_live)
+        with kernel_file(dname, func_name, False, need_coeff_ratios, False) as (f, func_proto_T):
+            f.write("// frame rotation (frame.py): everything per primitive in the pair frame (AB along z), summed into the outputs\n\n")
+            write_frame(f, func_name, frame.members_of(names))
+            write_vrr_kernel(f, func_name, func_proto_T, vLA, vLB, False, repls, exprs, store_order, tile_bytes,
+                             extra, frame_decls(names, "ld"), setup)
+        return
+    tb = frame.tiled_bodies(vLA, vLB)
+    prim_repls, prim_exprs = dag_cse(tb['prim'].assignments, tb['prim'].outputs)
+    fin_repls, fin_exprs = dag_cse(tb['fin'].assignments, tb['fin'].outputs)
     if verbose:
-        print("Finished!")
+        print(f"{func_name}: per primitive {count_ops(prim_repls, prim_exprs)[0]} operations and {len(prim_exprs)} "
+              f"accumulated values, finish {count_ops(fin_repls, fin_exprs)[0]} operations per grid point")
+    prim_order = resolve_store_order(store_order, prim_repls, prim_exprs, greedy_min_live)
+    fin_order = resolve_store_order(store_order, fin_repls, fin_exprs, greedy_min_live)
+    fin_hoisted, fin_stmts = schedule(fin_repls, fin_exprs, fin_order)
+    coords = tb['coords'].outputs
+    pnames, fnames, cnames = used_names(prim_repls, prim_exprs), used_names(fin_repls, fin_exprs), used_names([], coords)
+    members = frame.members_of(pnames | fnames | cnames)
+    nacc = len(prim_exprs)
+    helper_name, fin_name, tile_name, coords_name = (f"{func_name}_{x}" for x in ("prim", "fin", "tile", "coords"))
+    pextra = [("const T* coords", "coords")] + extra
+    if "zy_pa0" in members:         # n.PA of primitive 0, for the per-primitive shift along AB
+        setup = setup + ["fr.zy_pa0 = fr.zy_n0*v_PAx[0] + fr.zy_n1*v_PAy[0] + fr.zy_n2*v_PAz[0];"]
+    pg = {frame.PG[i]: Symbol(f"pg{c}[g]") for i, c in enumerate("xyz")}
+    with kernel_file(dname, func_name, True, need_coeff_ratios, False) as (f, func_proto_T):
+        f.write("// frame rotation (frame.py): per primitive the 1-D recurrence along AB in the pair frame, summed in a tile;\n"
+                "// z-HRR, transverse expansion and back-rotation once per grid point\n\n")
+        write_frame(f, func_name, members)
+        write_tile_struct(f, tile_name, nacc + 3, tile_bytes)
+        f.write("// G' - P' of primitive 0 in the pair frame at the TB points of a tile (the components across AB are the\n"
+                "// same for every primitive, the one along AB is shifted per primitive)\n")
+        f.write("template <typename T>\n")
+        f.write(f"static inline void {coords_name}(T* coords, const {fr_t}& fr, const T* pgx, const T* pgy, const T* pgz)\n{{\n")
+        f.write(f"    const int TB = {tile_name}<T>::value;\n")
+        for m in sorted(n for n in cnames if frame.is_member(n)):
+            f.write(f"    const T {m} = fr.{m};\n")
+        f.write("    #pragma omp simd\n    for (int g = 0; g < TB; ++g) {\n")
+        for i, e in enumerate(coords):
+            f.write(f"        coords[{i}*TB + g] = {ccode_nopow(e.xreplace(pg))};\n")
+        f.write("    }\n}\n\n")
+        write_prim_kernel(f, helper_name, "acc", nacc, prim_repls, prim_exprs, tb['ratio'], False, need_coeff_ratios,
+                          nLA*nLB-1, Nmax, prim_order, pextra, frame_decls(pnames, "ld"))
+        write_finish_step(f, fin_name, nacc, len(fin_exprs), fin_hoisted, fin_stmts,
+                          params=["const T* coords", f"const {fr_t}& fr"], setup=frame_decls(fnames, "ldb"))
+        f.write("template <typename T>\n")
+        f.write(f"{func_proto_T} \n{{\n")
+        f.write("    if (nprim < 1) return;\n")
+        f.write("    (void)base_integrals;  // the accumulated values live in the on-stack tile\n")
+        for line in setup:
+            f.write(f"    {line}\n")
+        write_tiled_prims(f, helper_name, tile_name, nacc + 3, Nmax, nLA*nLB-1, False, need_coeff_ratios,
+                          lambda f, ind: f.write(f"{ind}{fin_name}<T, TB, TB>(integrals, tile, coords, fr, g0, TB, gb_size);\n"),
+                          lambda f, ind: f.write(f"{ind}{fin_name}<T, TB, 0>(integrals, tile, coords, fr, 0, gb_size, gb_size);\n"),
+                          pextra, tile_decls=[f"T* coords = tile + {nacc}*TB;   // G' - P' of primitive 0"],
+                          before_full=lambda f, ind: f.write(f"{ind}{coords_name}<T>(coords, fr, v_PGx + g0, v_PGy + g0, v_PGz + g0);\n"),
+                          after_pad=lambda f, ind: f.write(f"{ind}if (prim == 0) {coords_name}<T>(coords, fr, pin + {Nmax + 1}*TB, "
+                                                           f"pin + {Nmax + 2}*TB, pin + {Nmax + 3}*TB);\n"))
+        f.write(f"}} // {func_name}\n\n")
 
 #####################################
 #                                   #
@@ -744,12 +870,18 @@ def generate_shg(kind, MSA, MSB, dname="SNK_CODEGEN", verbose=False, store_order
 #####################################
 
 def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, method='auto', store_order='auto',
-                 tile_bytes=16384, greedy_min_live=32, shg_min_nprim=2):
-    """VRR_<MSA>_<MSB>[_SAMECENTER]: every primitive's integrals summed into the outputs (see the comments above)"""
+                 tile_bytes=16384, greedy_min_live=32, shg=False, frame_rotation=False):
+    """
+    VRR_<MSA>_<MSB>[_SAMECENTER]: every primitive's integrals summed into the outputs (see the comments above);
+    shg=True (same center): VRR_<MSA>_<MSB>_SAMECENTER_SHG; frame_rotation=True (different centers):
+    VRR_<MSA>_<MSB>_FR
+    """
     _check_tile_bytes(tile_bytes)
-    if same_center and method in ('shg', 'auto'):
-        return generate_shg("VRR", MSA, MSB, dname, verbose, store_order, tile_bytes, greedy_min_live,
-                            shg_min_nprim, fallback_method='auto')
+    _check_kind(same_center, shg, frame_rotation)
+    if shg:
+        return generate_vrr_shg(MSA, MSB, dname, verbose, store_order, tile_bytes, greedy_min_live)
+    if frame_rotation:
+        return generate_fr("VRR", MSA, MSB, dname, verbose, store_order, tile_bytes, greedy_min_live)
     vLA, vLB = MULTISHELLS[MSA], MULTISHELLS[MSB]
     if verbose:
         sc_str = "same center," if same_center else ""
@@ -771,9 +903,18 @@ def generate_vrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
 #####################################
 
 def generate_hrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, method='auto', store_order='auto',
-                 hrr_method='auto', tile_bytes=16384, greedy_min_live=32):
-    """HRR_<MSA>_<MSB>[_SAMECENTER]: base integrals summed over the primitives in a tile, then the HRR step"""
+                 hrr_method='auto', tile_bytes=16384, greedy_min_live=32, shg=False, frame_rotation=False):
+    """
+    HRR_<MSA>_<MSB>[_SAMECENTER] (LA, LB > 0): base integrals summed over the primitives in a tile, then the
+    HRR step; shg=True (same center): HRR_<MSA>_<MSB>_SAMECENTER_SHG; frame_rotation=True (different
+    centers): HRR_<MSA>_<MSB>_FR (both for any LA, LB)
+    """
     _check_tile_bytes(tile_bytes)
+    _check_kind(same_center, shg, frame_rotation)
+    if shg:
+        return generate_hrr_shg(MSA, MSB, dname, verbose, store_order, tile_bytes, greedy_min_live)
+    if frame_rotation:
+        return generate_fr("HRR", MSA, MSB, dname, verbose, store_order, tile_bytes, greedy_min_live)
     vLA, vLB = MULTISHELLS[MSA], MULTISHELLS[MSB]
     nLA, nLB = len(vLA), len(vLB)
     LAmax, LBmax = max(vLA), max(vLB)
@@ -781,8 +922,6 @@ def generate_hrr(MSA, MSB, same_center, dname="SNK_CODEGEN", verbose=False, meth
         if verbose:
             print(f"Skipping this {MSA}-{MSB} (multi)shellpair, no HRRs to do!")
         return
-    if same_center and method in ('shg', 'auto'):
-        return generate_shg("HRR", MSA, MSB, dname, verbose, store_order, tile_bytes, greedy_min_live)
     Nmax = LAmax + LBmax
     if verbose:
         sc_str = "same center," if same_center else ""

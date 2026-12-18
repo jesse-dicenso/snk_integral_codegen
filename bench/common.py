@@ -46,11 +46,13 @@ import multishells
 multishells.MULTISHELLS.update({k: tuple(v) for k, v in spec["extra"].items()})
 import codegen
 for kind, A, B, sc, kw in spec["kernels"]:
-    f = {"VRR": codegen.generate_vrr, "HRR": codegen.generate_hrr}[kind]
-    accepted = inspect.signature(f).parameters   # e.g. hrr_method only exists for generate_hrr
-    if kw.get("method") == "shg" and not sc:      # 'shg' is a same-center method: defaults elsewhere
-        kw = {k: v for k, v in kw.items() if k != "method"}
-    f(A, B, sc, out_dir, False, **{k: v for k, v in kw.items() if k in accepted})
+    base, _, alt = kind.partition("_")            # VRR, HRR, VRR_FR, HRR_FR, VRR_SHG, HRR_SHG
+    f = {"VRR": codegen.generate_vrr, "HRR": codegen.generate_hrr}[base]
+    accepted = inspect.signature(f).parameters   # e.g. hrr_method only exists for generate_hrr (and older generators)
+    kw = {k: v for k, v in kw.items() if k in accepted}
+    if alt:
+        kw[{"FR": "frame_rotation", "SHG": "shg"}[alt]] = True
+    f(A, B, sc, out_dir, False, **kw)
 '''
 
 def generate_command(gen_dir, out_dir, kernels, kwargs):
@@ -64,21 +66,35 @@ def generate_async(gen_dir, out_dir, kernels, kwargs):
     os.makedirs(out_dir, exist_ok=True)
     return subprocess.Popen(generate_command(gen_dir, out_dir, kernels, kwargs))
 
+#   kernel kinds: VRR, HRR (both centers), VRR_FR, HRR_FR (frame rotation, different centers), VRR_SHG, HRR_SHG
+#   (solid-harmonic separation, same center)
+
 def kernel_name(kind, A, B, sc):
-    return f"{kind}_{A}_{B}" + ("_SAMECENTER" if sc else "")
+    base, _, alt = kind.partition("_")
+    return f"{base}_{A}_{B}" + ("_SAMECENTER" if sc else "") + (f"_{alt}" if alt else "")
+
+def hrr_signature(kind):
+    """kernels with the HRR argument list (base_integrals after integrals)"""
+    return kind.startswith("HRR")
 
 def kernel_sizes(kind, A, B, sc):
     """(number of cartesian integrals, number of HRR base integrals (0 for VRR), Nmax, number of ratios)"""
     vLA, vLB = multishell(A), multishell(B)
     nci = sum((x+1)*(x+2)*(y+1)*(y+2)//4 for x in vLA for y in vLB)
     nbase = 0
-    if kind == "HRR":
+    if kind == "HRR":                   # the OS HRR kernels' base integrals (the others do not use the buffer)
         nbase = sum(sum((L+1)*(L+2)//2 for L in ([x+y] if sc else range(max(x, y), x+y+1)))
                     for x in vLA for y in vLB)
     return nci, nbase, max(vLA) + max(vLB), len(vLA)*len(vLB) - 1
 
-def has_hrr(kind, A, B):
-    return kind == "VRR" or (max(multishell(A)) > 0 and max(multishell(B)) > 0)
+def has_hrr(kind, A, B, sc=None):
+    """whether the kernel exists: OS HRR kernels need LA, LB > 0; FR kernels different centers, SHG kernels the same
+    center (sc None: not checked)"""
+    if kind.endswith("_FR") and sc:
+        return False
+    if kind.endswith("_SHG") and sc is not None and not sc:
+        return False
+    return kind != "HRR" or (max(multishell(A)) > 0 and max(multishell(B)) > 0)
 
 def parse_kernels(text):
     """'VRR:D:D:0,HRR:G:F:0' -> [('VRR','D','D',False), ('HRR','G','F',False)]"""
@@ -93,7 +109,7 @@ def kernel_call(ns, kind, A, B, sc, out, base, inputs="in."):
     nrat = kernel_sizes(kind, A, B, sc)[3]
     i = inputs
     s = f"{ns}::{kernel_name(kind, A, B, sc)}<T>({out}.data(), "
-    if kind == "HRR":
+    if hrr_signature(kind):
         s += f"{base}.data(), "
     s += f"{i}boys.data(), {i}p.data(), {i}PGx.data(), {i}PGy.data(), {i}PGz.data(), "
     if not sc:

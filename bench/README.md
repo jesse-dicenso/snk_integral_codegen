@@ -23,11 +23,19 @@ interface. What they do differently:
   `--check` verifies them exactly; a pair without a stored plan keeps the recurrences above.
 * **Cost-model selection** (`method='auto'`, `hrr_method='auto'`): every applicable candidate is built and the
   one with the fewest operations per grid point (`codegen.count_ops`) is kept.
-* **Same-center kernels** (`method='shg'`, the default for A = B): P − G is the same for every primitive, so
-  each integral separates into a few exponent-dependent scalars per primitive (accumulated) and a polynomial
-  in P − G evaluated once per grid point (`shg.py`, the closed form of the same-center OS recurrence; the
-  solid-harmonic idea of Golze et al., J. Chem. Phys. 146, 034105 (2017)). Same-center VRR kernels also
-  contain the recurrence and use it below `SNK_SHG_MIN_NPRIM` primitives.
+* **Same-center SHG kernels** (`shg=True`): P − G is the same for every primitive, so each integral separates
+  into a few exponent-dependent scalars per primitive and a polynomial in P − G (`shg.py`, the closed form of the
+  same-center OS recurrence; the solid-harmonic idea of Golze et al., J. Chem. Phys. 146, 034105 (2017)).
+  `VRR_*_SAMECENTER_SHG`: both parts per primitive, summed into the outputs; `HRR_*_SAMECENTER_SHG`: the scalars
+  summed in a tile, the polynomial once per grid point (any LA, LB). The same-center `VRR_*` / `HRR_*` kernels are
+  the recurrence (the HRR step is a relabeling for A = B).
+* **Frame-rotation kernels** (`frame_rotation=True`, different centers, `frame.py`): in the pair frame with AB
+  along z the offset of a grid point across AB is the same for every primitive, so per primitive only a 1-D
+  recurrence along AB is needed; the transverse expansion, the HRR along AB and the back-rotation to the
+  molecule's Cartesian functions follow. `VRR_*_FR`: all of it per primitive (fused); `HRR_*_FR`: the 1-D values
+  summed in a tile, the rest once per grid point (any LA, LB). See `FRAME_ROTATION_REPORT.md`.
+* **One algorithm per kernel**: no kernel switches algorithm by nprim; the host chooses the kernel per case
+  (`../switch_gen.py`).
 * **Grid tiling** (`tile_bytes`, default 16384): the primitives of a tile of TB grid points are accumulated in
   a contiguous on-stack tile (at most `SNK_TILE_BYTES`, L1-resident, compile-time strides) that is written
   out once (VRR) or turned into the integrals by the step after the primitive loop (HRR, `shg`). Every tile
@@ -52,7 +60,8 @@ are always used where cheaper).
   (`grid_c16_50-194.txt`: the (50,194) grid of the C16 alkane, 372,092 points; first line the number of
   points, then `x y z w`), integrals per second per (LA, LB, nprim, precision, center, kernel).
   * Pairs: LA >= LB without S|S, LA + LB <= 8 (different centers) and <= 12 (same center), with the SP and SS
-    multishells. Kernels of this generator and of the original one (`ORIG_VRR`, `ORIG_HRR`).
+    multishells (116 pairs). Kernels of this generator (`VRR`, `HRR`, `VRR_FR`, `HRR_FR` for different centers,
+    `VRR_SHG`, `HRR_SHG` for the same center) and of the original one (`ORIG_VRR`, `ORIG_HRR`): 608 kernels.
   * One shell pair for every kernel (`grid_harness.h`: a mid-chain carbon and one of its hydrogens; nprim = 1,
     2, 10, 30 as 1x1, 2x1, 5x2, 5x6 primitives), physical inputs.
   * Only the kernel calls are timed; the Boys values and P − G of a few batches (at most 512 KB) are computed
@@ -65,9 +74,9 @@ are always used where cheaper).
     near the pair. Limit: 1e-11 (FP64) / 1e-4 (FP32) of the largest integral, or 10x the original kernel's
     error in the same precision. Kernels that fail are left out of the CSVs.
   * integrals/s = nprim x (Cartesian integrals of the pair) x (grid points) / time.
-  * Results: `results/zen5/<run>/gb<N>/`: `run1.csv`–`run4.csv`, `average.csv`, `check.csv`, `fastest.csv`;
+  * Results: `results/zen5/frame_rotation/gb<N>/`: `run1.csv`–`run4.csv`, `average.csv`, `check.csv`, `fastest.csv`;
     `grid_table.py` draws the tables (PNG, not in the repository).
-* **`sweep.py`**: every kernel with LA + LB <= `--lmax`, all variants of a kernel linked into one binary,
+* **`sweep.py`**: every kernel (`--kinds`) with LA + LB <= `--lmax`, all variants of a kernel linked into one binary,
   timed on 128,064 points in 192-point sub-batches (distinct inputs per sub-batch, streamed from memory),
   5 repeats with different code / data layouts, pinned to one core; accuracy on one batch against a long
   double reference on consistent random and on physical inputs. `summarize.py` reports speedups.
@@ -81,9 +90,11 @@ original and round 1 generators are read from the repository history). From the 
 
 ```bash
 python bench/regress.py --cxx g++          # correctness: every setting against the original generator
-python shg.py                              # exact check of the 'shg' formula (rational arithmetic)
+python shg.py                              # exact check of the SHG forms (rational arithmetic)
+python frame.py --check                    # exact check of the frame-rotation bodies (50 digits)
 python pathsearch.py --check               # exact check of the stored plans
 python bench/opcount.py --kernels VRR:F:F:0,HRR:G:F:0,VRR:G:G:1 --methods dag,hgp,shg,auto
+python bench/opcount.py --table counts.json  # every kernel type of every grid-suite pair
 python bench/grid_suite.py                 # generate, build, check, time, CSVs (work dir bench/grid_work/fr)
 python bench/grid_table.py                 # tables next to every average.csv
 python bench/grid_suite.py --kernels D:SP:0,G:G:1 --work /tmp/w --results /tmp/r    # a few pairs
@@ -100,5 +111,5 @@ python switch_gen.py -o switch_case.C --gb 192   # kernel-id function and switch
 | `grid_suite.py`, `grid_harness.h`, `grid_table.py` | Every kernel on the C16 grid: integrals per second, fastest kernel per case, tables |
 | `sweep.py`, `summarize.py` | Layout-randomized pinned timing of every kernel and variant; speedup / accuracy tables |
 | `regress.py` | Correctness check against the original generator |
-| `opcount.py` | Operation counts per method |
+| `opcount.py` | Operation counts per method; `--table`: every kernel type of every grid-suite pair |
 | `../switch_gen.py` | Kernel-id function and switch bodies for the host's kernel dispatch |

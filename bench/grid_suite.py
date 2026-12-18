@@ -6,8 +6,9 @@
 #   python bench/grid_suite.py --kernels D:SP:0,G:G:1 --work /tmp/w --results /tmp/r     a few pairs
 #
 #   Phases (--phases, each cached in the work directory where possible):
-#     gen    generate the kernels: VRR / HRR (working tree) and ORIG_VRR / ORIG_HRR (original generator,
-#            common.ORIGINAL_COMMIT), one subprocess per kernel
+#     gen    generate the kernels: VRR / HRR, VRR_FR / HRR_FR (frame rotation, different centers), VRR_SHG / HRR_SHG
+#            (solid-harmonic separation, same center) of the working tree and ORIG_VRR / ORIG_HRR (original
+#            generator, common.ORIGINAL_COMMIT), one subprocess per kernel
 #     build  compile one translation unit per kernel, link one executable per (pair, center, instance);
 #            instances differ in code padding, heap and stack offsets
 #     check  every kernel against ORIG_VRR in long double on the first grid batch and on one near the pair
@@ -42,7 +43,8 @@ HARNESS_FLAGS = "-std=c++14 -O3 -march=native"     # no -ffast-math: the checks 
 REF_FLAGS = "-std=c++14 -O1"                        # long double reference of the checks
 LETTERS = "SPDFGHIJKLMNO"
 # kernel type in the results -> (sweep.py variant, generator kind)
-TYPES = {"VRR": ("ng", "VRR"), "HRR": ("ng", "HRR"), "ORIG_VRR": ("orig", "VRR"), "ORIG_HRR": ("orig", "HRR")}
+TYPES = {"VRR": ("ng", "VRR"), "HRR": ("ng", "HRR"), "VRR_FR": ("ng", "VRR_FR"), "HRR_FR": ("ng", "HRR_FR"),
+         "VRR_SHG": ("ng", "VRR_SHG"), "HRR_SHG": ("ng", "HRR_SHG"), "ORIG_VRR": ("orig", "VRR"), "ORIG_HRR": ("orig", "HRR")}
 KEYS = ["LA", "LB", "nprim", "precision", "center", "kernel"]
 CENTER = {False: "different", True: "same"}
 
@@ -60,7 +62,7 @@ def all_pairs(lmax, same):
 def entries(pair):
     """[(type, (kind, A, B, same))] of the kernels of a pair"""
     A, B, sc = pair
-    return [(t, (kind, A, B, sc)) for t, (_, kind) in TYPES.items() if has_hrr(kind, A, B)]
+    return [(t, (kind, A, B, sc)) for t, (_, kind) in TYPES.items() if has_hrr(kind, A, B, sc)]
 
 def pair_name(pair):
     return f"{pair[0]}_{pair[1]}" + ("_SAMECENTER" if pair[2] else "")

@@ -123,9 +123,20 @@ def finish_dag(vLA, vLB, acc=None):
         outputs.append(U(b, offsets[b], lax + lbx, lay + lby, laz + lbz))
     return assignments, outputs
 
+def fused_dag(vLA, vLB):
+    """
+    (assignments, outputs) of the fused form: the radial scalars of one primitive (one node each) and the
+    angular part on them, i.e. the primitive's integrals in vrr_targets_multishell() order (ratios not applied)
+    """
+    prim, _, _ = prim_targets(vLA, vLB)
+    nodes = [(Symbol(f"q_{k}"), e) for k, e in enumerate(prim)]
+    assignments, outputs = finish_dag(vLA, vLB, acc=lambda k: nodes[k][0])
+    return nodes + assignments, outputs
+
 def check_against_os(vLA, vLB, trials=2, seed=1, unrolled=False):
     """
-    Exact check (rational arithmetic) that the shg form equals the same-center OS recurrence
+    Exact check (rational arithmetic) that the shg form (tiled: accumulators + finish; and fused) equals the
+    same-center OS recurrence
     (recurrences.build_VRR_dag, or the unrolled do_VRR_multishell) for random scaled_boys, tpi, PG
     and one primitive. Returns the number of integrals checked; raises AssertionError on a mismatch.
     """
@@ -138,6 +149,7 @@ def check_against_os(vLA, vLB, trials=2, seed=1, unrolled=False):
         ref_nodes, ref = build_VRR_dag(vrr_targets_multishell(vLA, vLB), True)
     prim, ratio_idx, _ = prim_targets(vLA, vLB)
     assignments, outputs = finish_dag(vLA, vLB)
+    fused_nodes, fused_out = fused_dag(vLA, vLB)
     Nmax = max(vLA) + max(vLB)
     for _ in range(trials):
         tpi = Rational(rng.randint(1, 97), rng.randint(1, 97))
@@ -149,15 +161,19 @@ def check_against_os(vLA, vLB, trials=2, seed=1, unrolled=False):
             val[Symbol(f"PG{c}[g]")] = Rational(rng.randint(-99, 99), rng.randint(1, 99))
         for s, e in ref_nodes:
             val[s] = e.xreplace(val)
+        fval = dict(val)                # the fused form: from the inputs only
+        for s, e in fused_nodes:
+            fval[s] = e.xreplace(fval)
         # a random contraction ratio per block (the last block's is 1), so that mixed-up blocks fail
         ratio = [Rational(rng.randint(1, 97), rng.randint(1, 97)) for _ in range(len(vLA) * len(vLB) - 1)] + [Rational(1)]
         for k, e in enumerate(prim):
             val[Symbol(f"base_integral_{k}[g]")] = e.xreplace(val) * ratio[-1 if ratio_idx[k] is None else ratio_idx[k]]
         for s, e in assignments:
             val[s] = e.xreplace(val)
-        for i, (o, r, b) in enumerate(zip(outputs, ref, vrr_target_blocks(vLA, vLB))):
+        for i, (o, fo, r, b) in enumerate(zip(outputs, fused_out, ref, vrr_target_blocks(vLA, vLB))):
             got, want = o.xreplace(val), r.xreplace(val) * ratio[b]
             assert got == want, (vLA, vLB, i, got, want)
+            assert fo.xreplace(fval) * ratio[b] == want, (vLA, vLB, i, "fused")
     return len(outputs)
 
 if __name__ == "__main__":
@@ -171,4 +187,4 @@ if __name__ == "__main__":
     n = 0
     for vLA, vLB in pairs:
         n += check_against_os(vLA, vLB)
-    print(f"shg: all {n} integrals of {len(pairs)} (multi)shell pairs agree exactly with the OS recurrence")
+    print(f"shg: all {n} integrals of {len(pairs)} (multi)shell pairs agree exactly with the OS recurrence (tiled and fused)")

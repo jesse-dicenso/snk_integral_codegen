@@ -3,9 +3,12 @@
 #
 #   python bench/regress.py --cxx g++
 #
-#   86 cases (43 kernels x float/double) x 12 generator settings: VRR/HRR, same/different center,
-#   S..G shells and the SP / SPD / SS multishells (with contraction coefficient ratios), nprim = 3.
-#   Output buffers are pre-filled with NaN so unwritten entries fail. Exit code = number of failures.
+#   Every kernel of the lists below, float and double, nprim = 1 and 3, against the original generator's VRR
+#   kernel of the pair: VRR / HRR kernels (S..G shells, the SP / SPD / SS multishells with contraction
+#   coefficient ratios, both centers) with 9 generator settings, the frame-rotation (VRR_FR, HRR_FR) and
+#   solid-harmonic (VRR_SHG, HRR_SHG) kernels with the 5 settings that apply to them. The frame-rotation
+#   kernels get geometrically consistent inputs (P - A parallel to AB). Output buffers are pre-filled with NaN
+#   so unwritten entries fail. Exit code = number of failures.
 #   (bench/grid_suite.py checks every kernel up to LA + LB = 8 / 12 against a long double reference.)
 #
 
@@ -18,36 +21,43 @@ import tempfile
 
 from common import REPO_DIR, CPP_INPUTS, export_original_generator, generate_async, kernel_name, kernel_sizes, has_hrr, kernel_call
 
-KERNELS = [("VRR", a, b, bool(sc)) for a, b, sc in [
-               ("S","S",0), ("P","S",0), ("S","P",0), ("P","P",0), ("D","P",0), ("P","D",0), ("D","D",0),
-               ("F","P",0), ("D","F",0), ("G","D",0), ("D","G",0), ("SP","SP",0), ("SPD","P",0), ("P","SPD",0),
-               ("SPD","SPD",0), ("D","P",1), ("P","D",1), ("SP","SP",1), ("D","D",1), ("SPD","SP",1),
-               ("P","SS",0), ("SP","SS",0), ("D","SS",0), ("G","SS",0), ("P","SS",1), ("SP","SS",1), ("D","SS",1),
-               ("F","SS",1)]] + \
-          [("HRR", a, b, bool(sc)) for a, b, sc in [
-               ("P","P",0), ("D","P",0), ("P","D",0), ("F","D",0), ("D","F",0), ("G","F",0), ("F","G",0),
-               ("SP","P",0), ("SPD","SP",0), ("P","SPD",0), ("SPD","SPD",0), ("D","D",1), ("SP","SP",1),
-               ("P","SPD",1), ("SPD","D",1)]]
+def _k(kind, pairs):
+    return [(kind, a, b, bool(sc)) for a, b, sc in pairs]
+
+FR_PAIRS = [("P","S",0), ("S","P",0), ("P","P",0), ("D","P",0), ("P","D",0), ("D","D",0), ("F","P",0), ("D","F",0),
+            ("G","D",0), ("D","G",0), ("SP","SP",0), ("SPD","P",0), ("P","SPD",0), ("SPD","SPD",0), ("P","SS",0),
+            ("SP","SS",0), ("D","SS",0), ("G","SS",0)]
+KERNELS = _k("VRR", [("S","S",0), ("P","S",0), ("S","P",0), ("P","P",0), ("D","P",0), ("P","D",0), ("D","D",0),
+                     ("F","P",0), ("D","F",0), ("G","D",0), ("D","G",0), ("SP","SP",0), ("SPD","P",0), ("P","SPD",0),
+                     ("SPD","SPD",0), ("D","P",1), ("P","D",1), ("SP","SP",1), ("D","D",1), ("SPD","SP",1),
+                     ("P","SS",0), ("SP","SS",0), ("D","SS",0), ("G","SS",0), ("P","SS",1), ("SP","SS",1), ("D","SS",1),
+                     ("F","SS",1)]) + \
+          _k("HRR", [("P","P",0), ("D","P",0), ("P","D",0), ("F","D",0), ("D","F",0), ("G","F",0), ("F","G",0),
+                     ("SP","P",0), ("SPD","SP",0), ("P","SPD",0), ("SPD","SPD",0), ("D","D",1), ("SP","SP",1),
+                     ("P","SPD",1), ("SPD","D",1), ("G","F",1)]) + \
+          _k("VRR_SHG", [("D","P",1), ("P","D",1), ("SP","SP",1), ("D","D",1), ("SPD","SP",1), ("P","SS",1), ("SP","SS",1),
+                         ("D","SS",1), ("F","SS",1), ("G","F",1)]) + \
+          _k("HRR_SHG", [("D","D",1), ("SP","SP",1), ("P","SPD",1), ("SPD","D",1), ("D","S",1), ("P","SS",1), ("G","S",1),
+                         ("G","F",1)]) + \
+          _k("VRR_FR", FR_PAIRS) + _k("HRR_FR", FR_PAIRS + [("F","D",0), ("G","F",0), ("F","G",0), ("SP","P",0), ("SPD","SP",0)])
 
 # kwargs a generator function does not take (hrr_method for VRR kernels) are dropped (common.py).
-# Tests run with nprim = 3 and gb_size = 37: tiled VRR kernels take the tiled path, tiles of up to
-# 64 points cover the small-batch path, 'ng_tile_min' (8 / 16 point tiles) the full-tile path with an
+# nprim = 1 and 3, gb_size = 37: VRR kernels take the untiled path (nprim = 1) and the tiled one (nprim = 3), tiles
+# of up to 64 points cover the small-batch path, 'ng_tile_min' (8 / 16 point tiles) the full-tile path with an
 # overlapping last tile.
 VARIANTS = {"ng_default": {},
             "ng_end": {"store_order": "end"},
+            "ng_greedy": {"store_order": "greedy", "hrr_method": "dag"},
+            "ng_tile_min": {"tile_bytes": 64, "method": "dag"},
+            "ng_tile32k": {"tile_bytes": 32768},
             "ng_cse": {"method": "cse", "hrr_method": "cse"},
             "ng_dag": {"method": "dag", "hrr_method": "dag"},
             "ng_hgp_end": {"method": "hgp", "store_order": "end", "hrr_method": "dag"},
-            "ng_tile_min": {"tile_bytes": 64, "method": "dag"},
-            "ng_tile_min_hgp": {"tile_bytes": 64, "method": "hgp"},
-            "ng_tile32k": {"tile_bytes": 32768},
-            "ng_greedy": {"store_order": "greedy", "hrr_method": "dag"},
-            "ng_shg": {"method": "shg"},                      # same-center kernels only (defaults elsewhere)
-            "ng_shg_tile_min": {"method": "shg", "tile_bytes": 64},
-            "ng_shg_fallback": {"shg_min_nprim": 4}}          # same-center VRR: nprim = 3 takes the recurrence kernel
+            "ng_tile_min_hgp": {"tile_bytes": 64, "method": "hgp"}}
+ALT_VARIANTS = ("ng_default", "ng_end", "ng_greedy", "ng_tile_min", "ng_tile32k")    # FR / SHG kernels: method does not apply
 
-# The original generator emits `PBx = PAx + ABx` without declaring PAx when LAmax == 0, so these
-# do not compile; they are checked against the new generator's unrolled 'cse' path instead.
+# The original generator emits `PBx = PAx + ABx` without declaring PAx when LAmax == 0, so these do not
+# compile; their pairs are checked against the new generator's unrolled 'cse' VRR kernel instead.
 BROKEN_ORIGINAL = {("VRR", "S", "P", False)}
 
 def main():
@@ -59,17 +69,20 @@ def main():
 
     work = args.out or tempfile.mkdtemp(prefix="snk_regress_")
     print(f"work dir: {work}", flush=True)
-    kernels = [k for k in KERNELS if has_hrr(k[0], k[1], k[2])]
+    kernels = [k for k in KERNELS if has_hrr(*k)]
+    refs = sorted({("VRR",) + k[1:] for k in kernels})
+    units = {v: [k for k in kernels if v in ALT_VARIANTS or k[0] in ("VRR", "HRR")] for v in VARIANTS}
+    units["ng_cse"] = sorted(set(units["ng_cse"]) | BROKEN_ORIGINAL)
+    units["orig"] = [k for k in refs if k not in BROKEN_ORIGINAL]
     orig_gen = export_original_generator(os.path.join(work, "_orig_generator"))
-    procs = [generate_async(orig_gen, os.path.join(work, "orig"), [k for k in kernels if k not in BROKEN_ORIGINAL], {})]
+    procs = [generate_async(orig_gen, os.path.join(work, "orig"), units["orig"], {})]
     for v, kw in VARIANTS.items():
-        procs.append(generate_async(REPO_DIR, os.path.join(work, v), kernels, kw))
+        procs.append(generate_async(REPO_DIR, os.path.join(work, v), units[v], kw))
     if any(p.wait() != 0 for p in procs):
         sys.exit("regress.py: kernel generation failed")
 
     # one translation unit per variant (compiled in parallel; the kernels are instantiated explicitly
     # for float and double), the tests see their declarations
-    units = {v: [k for k in kernels if not (v == "orig" and k in BROKEN_ORIGINAL)] for v in ["orig"] + list(VARIANTS)}
     tus = []
     for v, ks in units.items():
         tu = os.path.join(work, f"tu_{v}.cpp")
@@ -91,7 +104,7 @@ template <typename T> void check(const char* name, const char* var, const std::v
   for (size_t i = 0; i < ref.size(); ++i) { if (!std::isfinite(out[i])) finite = false; e = std::max(e, (double)std::fabs(out[i] - ref[i])); mx = std::max(mx, (double)std::fabs(ref[i])); }
   bool ok = finite && (e <= tol*mx);
   if (!ok) ++nfail;
-  std::printf("%-4s %-24s %-6s %-14s relerr %.2e%s\n", ok ? "ok" : "FAIL", name, sizeof(T) == 8 ? "double" : "float", var, mx > 0 ? e/mx : e, ok ? "" : "  <<<");
+  std::printf("%-4s %-30s %-6s %-16s relerr %.2e%s\n", ok ? "ok" : "FAIL", name, sizeof(T) == 8 ? "double" : "float", var, mx > 0 ? e/mx : e, ok ? "" : "  <<<");
 }
 ''')
         tests = []
@@ -99,19 +112,25 @@ template <typename T> void check(const char* name, const char* var, const std::v
             for k in kernels:
                 kind, A, B, sc = k
                 fn = kernel_name(*k)
-                nci, nbase, Nmax, nrat = kernel_sizes(*k)
-                ref_ns = "ng_cse" if k in BROKEN_ORIGINAL else "orig"
-                tests.append(f"test_{T}_{fn}")
-                f.write(f"void test_{T}_{fn}() {{\n  typedef {T} T; const int nprim = 3, gb = 37;  // odd gb_size exercises the SIMD remainder\n")
-                f.write(f"  Inputs<T> in = make_inputs<T>(nprim, gb, {Nmax}, {nrat}, 7, {'true' if sc else 'false'});\n")
-                f.write(f"  std::vector<T> ref((size_t){nci}*gb, T(NAN)), out((size_t){nci}*gb, T(NAN));\n")
-                f.write(f"  std::vector<T> bref((size_t){max(nbase, 1)}*gb, T(NAN)), bout((size_t){max(nbase, 1)}*gb, T(NAN));\n")
-                f.write(f"  {kernel_call(ref_ns, kind, A, B, sc, 'ref', 'bref')};\n")
-                for v in VARIANTS:
-                    f.write("  std::fill(out.begin(), out.end(), T(NAN)); std::fill(bout.begin(), bout.end(), T(NAN));\n")
-                    f.write(f"  {kernel_call(v, kind, A, B, sc, 'out', 'bout')};\n")
-                    f.write(f'  check<T>("{fn}", "{v}", ref, out, {tol});\n')
-                f.write("}\n")
+                nci, _, Nmax, nrat = kernel_sizes(*k)
+                nbase = kernel_sizes("HRR", A, B, sc)[1]
+                ref = ("VRR", A, B, sc)
+                ref_ns = "ng_cse" if ref in BROKEN_ORIGINAL else "orig"
+                inputs = "make_consistent_inputs" if kind.endswith("_FR") else "make_inputs"
+                for nprim in (1, 3):
+                    tests.append(f"test_{T}_{fn}_{nprim}")
+                    f.write(f"void test_{T}_{fn}_{nprim}() {{\n  typedef {T} T; const int nprim = {nprim}, gb = 37;  // odd gb_size exercises the SIMD remainder\n")
+                    f.write(f"  Inputs<T> in = {inputs}<T>(nprim, gb, {Nmax}, {nrat}, 7, {'true' if sc else 'false'});\n")
+                    f.write(f"  std::vector<T> ref((size_t){nci}*gb, T(NAN)), out((size_t){nci}*gb, T(NAN));\n")
+                    f.write(f"  std::vector<T> bref(1), bout((size_t){max(nbase, 1)}*gb, T(NAN));\n")
+                    f.write(f"  {kernel_call(ref_ns, *ref, 'ref', 'bref')};\n")
+                    for v in VARIANTS:
+                        if k not in units[v]:
+                            continue
+                        f.write("  std::fill(out.begin(), out.end(), T(NAN)); std::fill(bout.begin(), bout.end(), T(NAN));\n")
+                        f.write(f"  {kernel_call(v, kind, A, B, sc, 'out', 'bout')};\n")
+                        f.write(f'  check<T>("{fn} n={nprim}", "{v}", ref, out, {tol});\n')
+                    f.write("}\n")
         f.write("int main() {\n")
         for t in tests:
             f.write(f"  {t}();\n")

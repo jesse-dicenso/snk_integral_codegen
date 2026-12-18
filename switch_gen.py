@@ -3,23 +3,26 @@
 #
 #   python switch_gen.py -o switch_case.C [--gb 192]
 #       the kernel-id function snk_kernel_id() with the selection rules for batches of --gb points, then the
-#       switch body (VRR and HRR cases)
+#       switch body
 #
 #   Kernel id (uint32_t), from bit 0:
 #     bits  0-1   multishell flags: bit 0 = shell B is a multishell (SP, SS), bit 1 = shell A
 #     bit   2     1 = HRR kernel, 0 = VRR kernel
-#     bit   3     (not used yet)
+#     bit   3     1 = the second algorithm: frame rotation (*_FR) for different centers, the solid-harmonic
+#                 separation (*_SAMECENTER_SHG) for the same center; 0 = the Obara-Saika kernels
 #     bit   4     1 = same center, 0 = different centers
 #     bits  5-17  L mask of shell B: bit L set for every L in the (multi)shell (S = 1, P = 10, SP = 11, ...;
 #                 SS is the S mask with its multishell flag)
 #     bits 18-30  L mask of shell A
 #   LA >= LB (the highest L of each multishell). The switch has one case per (pair, center, kernel) for
-#   different centers with LA + LB <= --lmax-diff and the same center with LA + LB <= --lmax-same; a pair
-#   without an HRR kernel (LB = 0) takes the VRR kernel for both values of the HRR bit. S|S-type pairs (S|S, S|SS, SS|S, SS|SS: contract_SS) have a label for every value of the
-#   flag bits and the general kernel is the default; their calls are left to the host (placeholder comments). snk_kernel_id() returns UINT32_MAX for shells and pairs without a case.
+#   different centers with LA + LB <= --lmax-diff and the same center with LA + LB <= --lmax-same: VRR, HRR,
+#   VRR_FR / VRR_SHG and HRR_FR / HRR_SHG; a pair without an OS HRR kernel (LB = 0) takes the VRR kernel for both
+#   values of the HRR bit when bit 3 is clear. S|S-type pairs (S|S, S|SS, SS|S, SS|SS: contract_SS) have a label
+#   for every value of the flag bits and the general kernel is the default; their calls are left to the host
+#   (placeholder comments). snk_kernel_id() returns UINT32_MAX for shells and pairs without a case.
 #
-#   The HRR cases size the base buffer with resize(): the kernels overwrite it (assign on the first
-#   primitive), and with the default tiling they keep the base integrals on the stack and do not use it.
+#   The OS HRR cases size the base buffer with resize() (the kernels keep their base integrals on the stack and
+#   do not use it); the FR / SHG HRR kernels take the argument too but never use it.
 #
 
 import argparse
@@ -81,18 +84,22 @@ def pairs(lmax_diff, lmax_same):
 def has_hrr(A, B):
     return lmax(A) > 0 and lmax(B) > 0
 
+def kernel_name(prefix, kind, A, B, same):
+    base, _, alt = kind.partition("_")          # VRR, HRR, VRR_FR, HRR_FR, VRR_SHG, HRR_SHG
+    return f"{prefix}{base}_{A}_{B}" + ("_SAMECENTER" if same else "") + (f"_{alt}" if alt else "")
+
 def call(prefix, kind, A, B, same, nbase=None):
-    args = ["integrals"] + (["m_base_integrals.data()"] if kind == "HRR" else []) + ["boys", "zeta", "PGx", "PGy", "PGz"]
+    hrr = kind.startswith("HRR")
+    args = ["integrals"] + (["m_base_integrals.data()"] if hrr else []) + ["boys", "zeta", "PGx", "PGy", "PGz"]
     if not same:
         args += ["PAx", "PAy", "PAz", "ABx", "ABy", "ABz"]
     if A in MULTI or B in MULTI:
         args.append("lcrs")
     args += ["nprim", "gb_size"]
-    name = f"{prefix}{kind}_{A}_{B}" + ("_SAMECENTER" if same else "")
     lines = []
     if kind == "HRR":
         lines.append(f"m_base_integrals.resize({nbase}*gb_size);")
-    lines.append(f"{name}<T>({', '.join(args)});")
+    lines.append(f"{kernel_name(prefix, kind, A, B, same)}<T>({', '.join(args)});" + ("   // base_integrals not used" if hrr and kind != "HRR" else ""))
     return lines
 
 def switch_cases(lmax_diff=8, lmax_same=12, prefix="OS_", bits=BITS, nbits=NBITS):
@@ -103,22 +110,26 @@ def switch_cases(lmax_diff=8, lmax_same=12, prefix="OS_", bits=BITS, nbits=NBITS
     text = ["switch (KERNEL_ID) {", "    // S-S"]
     for same in (False, True):
         where = "same centers" if same else "different centers"
-        for h in (False, True):
-            for A in ("S", "SS"):
-                for B in ("S", "SS"):
-                    text.append(f"    case {lit(kernel_id(A, B, same, h, False, bits))} : // {A}-{B}, {where}, {'HRR' if h else 'VRR'}")
+        for alt in (False, True):
+            for h in (False, True):
+                for A in ("S", "SS"):
+                    for B in ("S", "SS"):
+                        kind = ("HRR" if h else "VRR") + (("_SHG" if same else "_FR") if alt else "")
+                        text.append(f"    case {lit(kernel_id(A, B, same, h, alt, bits))} : // {A}-{B}, {where}, {kind}")
     text += ["        // contract_SS (not generated): insert the call here", "        break;", ""]
     for A, B, centers in pairs(lmax_diff, lmax_same):
         text.append(f"    // {A}-{B}")
         for same in centers:
             where = "same centers" if same else "different centers"
-            kinds = [("VRR", [False] if has_hrr(A, B) else [False, True])]
+            alt = "_SHG" if same else "_FR"
+            kinds = [("VRR", False, [False] if has_hrr(A, B) else [False, True])]
             if has_hrr(A, B):
-                kinds.append(("HRR", [True]))
-            for kind, hrr_bits in kinds:
-                ids = [kernel_id(A, B, same, h, False, bits) for h in hrr_bits]
+                kinds.append(("HRR", False, [True]))
+            kinds += [("VRR" + alt, True, [False]), ("HRR" + alt, True, [True])]
+            for kind, a, hrr_bits in kinds:
+                ids = [kernel_id(A, B, same, h, a, bits) for h in hrr_bits]
                 comments = [f"{where}, {kind}" + (" (VRR/HRR bit ignored)" if len(hrr_bits) > 1 else "") for _ in ids]
-                body = call(prefix, "VRR" if kind == "VRR" else kind, A, B, same, n_hrr_base(A, B, same))
+                body = call(prefix, kind, A, B, same, n_hrr_base(A, B, same))
                 groups.append((ids, (kind, A, B, same), body))
                 for i, c in zip(ids, comments):
                     text.append(f"    case {lit(i)} : // {c}")
