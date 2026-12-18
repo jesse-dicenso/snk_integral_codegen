@@ -195,21 +195,17 @@ inline std::size_t near_batch(const Grid& g, const ShellPair& sp, int gb) {
 }
 
 // reference: the original VRR kernel in long double (Case::reference, compiled without fast-math) on inputs
-// from unrounded Boys values; PURE kernels are compared with its exact transform. An FP64 reference is not
-// enough there: far from the pair the pure integrals are many orders of magnitude smaller than the
-// cartesian ones, so the transform cancels. "ORIG_VRR+T" is the original kernel in precision T followed
-// by the exact transform: what a host gets without the PURE kernel, the yardstick for its error.
+// from unrounded Boys values.
 template <typename Case, typename T> void check(const Grid& g, const Boys& bf, int nprim, int gb, const char* tname) {
   const ShellPair sp(nprim, Case::NLA, Case::NLB, Case::SAME);
   const std::size_t where[2] = {0, near_batch(g, sp, gb)};
   Inputs<long double> inl(sp, Case::NMAX, gb, 1); Inputs<T> in(sp, Case::NMAX, gb, 1);
-  const std::size_t nc = (std::size_t)Case::NCI*gb, np = (std::size_t)Case::NPURE*gb, nba = (std::size_t)std::max(Case::NBASE, 1)*gb;
+  const std::size_t nc = (std::size_t)Case::NCI*gb, nba = (std::size_t)std::max(Case::NBASE, 1)*gb;
   Buf<T> out(nc), base(nba);
-  std::vector<long double> rl(nc), rp(np), ol(nc), op(np);
+  std::vector<long double> rl(nc), ol(nc);
   for (int w = 0; w < 2; ++w) {
     inl.fill(sp, bf, g, where[w]); in.fill(sp, bf, g, where[w]);
     Case::reference(rl.data(), inl.ptrs(0), nprim, gb);
-    Case::to_pure(rl.data(), rp.data(), gb);
     auto report = [&](const char* name, const long double* o, const std::vector<long double>& r) {
       long double e = 0, m = 0; bool finite = true;
       for (std::size_t i = 0; i < r.size(); ++i) {
@@ -224,8 +220,7 @@ template <typename Case, typename T> void check(const Grid& g, const Boys& bf, i
       for (std::size_t i = 0; i < nba; ++i) base[i] = std::numeric_limits<T>::quiet_NaN();
       Case::template call<T>(k, out.ptr, base.ptr, in.ptrs(0), nprim, gb);
       for (std::size_t i = 0; i < nc; ++i) ol[i] = out[i];
-      report(Case::name(k), ol.data(), Case::is_pure(k) ? rp : rl);
-      if (k == Case::REF) { Case::to_pure(ol.data(), op.data(), gb); report("ORIG_VRR+T", op.data(), rp); }
+      report(Case::name(k), ol.data(), rl);
     }
   }
 }

@@ -1,5 +1,5 @@
 #
-#   Searched recursion paths for the VRR and HRR kernels (option path_search; EXPERIMENTAL, round 4)
+#   Searched recursion paths for the VRR and HRR kernels (stored plans in paths/; EXPERIMENTAL, round 4)
 #
 #   The integrals of a different-center shell pair form an AND/OR graph (recurrences.rr_rules):
 #   every intermediate can be built by an OS step on A or on B or by an HRR step, at any auxiliary
@@ -15,8 +15,8 @@
 #   the smallest worst-case excess over HRR_NPRIMS). Seeds reproduce today's kernels ('dag', 'hgp':
 #   VRR kernels; 'hrrk': HRR kernels); a local search with exact incremental cost (reference counts)
 #   and iterated perturbation improves them; an exact ILP (scipy.optimize.milp) checks small kernels.
-#   Searched plans are stored in paths/ (generation reads them; a missing plan is searched on the fly,
-#   deterministically).
+#   Searched plans are stored in paths/; generation reads them (a pair without a plan keeps the
+#   recurrences of codegen.py).
 #
 #   python pathsearch.py --search [--kernels G:G,SP:SP] [--ilp-lmax 4]   search, store, compare
 #   python pathsearch.py --check [--kernels ...]                          exact check of the stored plans
@@ -370,10 +370,10 @@ def get_plan(family, vLA, vLB, search_missing=True):
                     "policy": {_dec(v): _dec(k) for v, k in data["policy"]}}
     return search(vLA, vLB, family) if search_missing else None
 
-def plan_dag(family, vLA, vLB, search_missing=True):
+def plan_dag(family, vLA, vLB, search_missing=False):
     """
     build_RR_dag of the kernel's plan: (pre assignments, acc, post assignments, outputs); None if
-    no plan is stored and search_missing is False
+    no plan is stored (unless search_missing: then a new search, as --search does)
     """
     vLA, vLB = tuple(vLA), tuple(vLB)
     plan = get_plan(family, vLA, vLB, search_missing)
@@ -396,7 +396,10 @@ def check_plan(family, vLA, vLB, trials=2, seed=3):
     vLA, vLB = tuple(vLA), tuple(vLB)
     targets = R.vrr_targets_multishell(vLA, vLB)
     ref_nodes, ref_out = R.build_VRR_dag(targets, False)
-    pre_a, acc, post_a, outputs = plan_dag(family, vLA, vLB)
+    plan = plan_dag(family, vLA, vLB)
+    if plan is None:
+        return None
+    pre_a, acc, post_a, outputs = plan
     Nmax = max(vLA) + max(vLB)
     rnd = lambda: Rational(rng.randint(-99, 99), rng.randint(1, 99))
     blocks = [t[1] for t in R.rr_targets(vLA, vLB)]
@@ -461,8 +464,7 @@ def main():
                         opt, _, st = ilp(g, n, 120)
                         line.append(f"n={n}: model {Search(g, n, plan['policy']).total:.0f} vs ILP {opt}{'' if st == 0 else ' (limit)'}")
             if args.check:
-                check_plan(family, vLA, vLB)
-                line.append("exact")
+                line.append("no stored plan" if check_plan(family, vLA, vLB) is None else "exact")
             print("  ".join(line), flush=True)
 
 if __name__ == "__main__":

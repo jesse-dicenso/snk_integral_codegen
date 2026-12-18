@@ -2,12 +2,12 @@
 #   Every kernel on a real molecular grid: integrals per second per (LA, LB, nprim, precision, center,
 #   kernel type), to choose the fastest kernel of each case (EXPERIMENTAL, see bench/README.md).
 #
-#   python bench/grid_suite.py                        everything, into bench/results/zen5/grid_c16/gb<N>/
+#   python bench/grid_suite.py                        everything, into bench/results/zen5/frame_rotation/gb<N>/
 #   python bench/grid_suite.py --kernels D:SP:0,G:G:1 --work /tmp/w --results /tmp/r     a few pairs
 #
 #   Phases (--phases, each cached in the work directory where possible):
-#     gen    generate the kernels: VRR / HRR / PURE (working tree) and ORIG_VRR / ORIG_HRR (original
-#            generator, common.ORIGINAL_COMMIT), one subprocess per kernel
+#     gen    generate the kernels: VRR / HRR (working tree) and ORIG_VRR / ORIG_HRR (original generator,
+#            common.ORIGINAL_COMMIT), one subprocess per kernel
 #     build  compile one translation unit per kernel, link one executable per (pair, center, instance);
 #            instances differ in code padding, heap and stack offsets
 #     check  every kernel against ORIG_VRR in long double on the first grid batch and on one near the pair
@@ -20,7 +20,6 @@
 #   check and run merge their rows into the work directory's check.tsv / times_<i>.tsv (the pairs run replace
 #   their old rows), so a few pairs can be added with --kernels and csv then writes every pair.
 #   integrals/s = nprim * (cartesian integrals of the pair) * (grid points) / (time in the kernel calls).
-#   PURE kernels are given the cartesian count too, so all kernels of a pair compare by time.
 #
 
 import argparse
@@ -34,7 +33,7 @@ import subprocess
 import sys
 import time
 
-from common import BENCH_DIR, REPO_DIR, generate_command, has_hrr, kernel_name, kernel_sizes, multishell, pure_transform_cpp
+from common import BENCH_DIR, REPO_DIR, generate_command, has_hrr, kernel_name, kernel_sizes, multishell
 from sweep import DEFAULT_FLAGS, call_expr, file_hash, padding_objects, run_pool, variant_src_dir, write_if_changed
 
 GRID = os.path.join(BENCH_DIR, "grid_c16_50-194.txt")
@@ -43,8 +42,7 @@ HARNESS_FLAGS = "-std=c++14 -O3 -march=native"     # no -ffast-math: the checks 
 REF_FLAGS = "-std=c++14 -O1"                        # long double reference of the checks
 LETTERS = "SPDFGHIJKLMNO"
 # kernel type in the results -> (sweep.py variant, generator kind)
-TYPES = {"VRR": ("ng", "VRR"), "HRR": ("ng", "HRR"), "PURE": ("pure", "PURE"),
-         "ORIG_VRR": ("orig", "VRR"), "ORIG_HRR": ("orig", "HRR")}
+TYPES = {"VRR": ("ng", "VRR"), "HRR": ("ng", "HRR"), "ORIG_VRR": ("orig", "VRR"), "ORIG_HRR": ("orig", "HRR")}
 KEYS = ["LA", "LB", "nprim", "precision", "center", "kernel"]
 CENTER = {False: "different", True: "same"}
 
@@ -75,7 +73,7 @@ def cost(kernel):
 
 def source_dir(work, variant):
     gdir, sdir = variant_src_dir(work, variant)
-    if variant == "ng" or variant == "pure":      # the stored recursion plans are generator input as well
+    if variant != "orig":                         # the stored recursion plans are generator input as well
         plans = [open(p, "rb").read() for p in sorted(glob.glob(os.path.join(REPO_DIR, "paths", "*.json")))]
         sdir += "-" + file_hash(*plans)
     return gdir, sdir
@@ -104,22 +102,19 @@ def case_source(work, pair):
     for t, k in ents:
         v, f = TYPES[t][0], kernel_name(*k)
         s.append(f'namespace {v} {{\n#include "{os.path.join(source_dir(work, v)[1], f + ".h")}"\n}}\n#undef SNK_{f}')
-    s.append(pure_transform_cpp(A, B, "to_pure_h"))
     names = [t for t, _ in ents]
     s.append("void ref_call(long double* out, const Ptrs<long double>& in, int nprim, int gb);")
     s.append("struct Case {")
-    s.append(f"  static const int NK = {len(ents)}, REF = {names.index('ORIG_VRR')}, NMAX = {Nmax}, NCI = {nci}, "
-             f"NPURE = {kernel_sizes('PURE', A, B, sc)[0]}, NBASE = {nbase}, NLA = {len(multishell(A))}, NLB = {len(multishell(B))};")
+    s.append(f"  static const int NK = {len(ents)}, NMAX = {Nmax}, NCI = {nci}, "
+             f"NBASE = {nbase}, NLA = {len(multishell(A))}, NLB = {len(multishell(B))};")
     s.append(f"  static const bool SAME = {'true' if sc else 'false'};")
     s.append("  static const char* name(int k) { static const char* n[] = {" + ", ".join(f'"{n}"' for n in names) + "}; return n[k]; }")
-    s.append(f"  static bool is_pure(int k) {{ return k == {names.index('PURE')}; }}")
-    s.append("  static void to_pure(const long double* c, long double* p, int gb) { to_pure_h(c, p, gb); }")
     s.append("  static void reference(long double* out, const Ptrs<long double>& in, int nprim, int gb) { ref_call(out, in, nprim, gb); }")
     s.append("  template <typename T> static void call(int k, T* out, T* base, const Ptrs<T>& in, int nprim, int gb) {\n    switch (k) {")
     for i, (t, k) in enumerate(ents):
         s.append(f"      case {i}: {call_expr(TYPES[t][0], k, 'out', 'base', 'in', ptrs=True)}; break;")
     s.append("    }\n  }\n};")
-    s.append("const int Case::NK, Case::REF, Case::NMAX, Case::NCI, Case::NPURE, Case::NBASE, Case::NLA, Case::NLB; const bool Case::SAME;")
+    s.append("const int Case::NK, Case::NMAX, Case::NCI, Case::NBASE, Case::NLA, Case::NLB; const bool Case::SAME;")
     s.append("int main(int argc, char** argv) { return grid_main<Case>(argc, argv); }")
     return "\n".join(s) + "\n"
 
@@ -209,8 +204,8 @@ def phase_check(work, exes, args):
     err = {tuple(r[:8]): float(r[8]) for r in rows}
     bad, out = 0, []
     for r in rows:
-        # at most 10x the error of the original kernel in the same precision (PURE: with the exact transform)
-        orig = err[tuple(r[:6] + ["ORIG_VRR+T" if r[6] in ("PURE", "ORIG_VRR+T") else "ORIG_VRR", r[7]])]
+        # at most 10x the error of the original kernel in the same precision
+        orig = err[tuple(r[:6] + ["ORIG_VRR", r[7]])]
         limit = max(1e-11 if r[3] == "FP64" else 1e-4, 10 * orig)
         ok = float(r[8]) <= limit
         out.append(r + [f"{limit:.1e}", "yes" if ok else "NO"])
@@ -256,19 +251,16 @@ def write_csv(path, header, rows):
 
 def fastest_rows(avg):
     """
-    avg: {key (KEYS): (mean, sd)}. Two winners per case: 'pure' among all kernels (allowed if every shell
-    with L > 1 of the pair is pure), 'cartesian' among the kernels with cartesian outputs. margin = fastest /
-    runner-up - 1; clear: the difference exceeds the two standard deviations added in quadrature
+    avg: {key (KEYS): (mean, sd)}. The fastest kernel per case; margin = fastest / runner-up - 1; clear: the
+    difference exceeds the two standard deviations added in quadrature
     """
     cases = {}
     for k, v in avg.items():
         cases.setdefault(k[:5], []).append((v[0], v[1], k[5]))
     out = []
     for case, ks in cases.items():
-        for shells in ("pure", "cartesian"):
-            c = sorted([x for x in ks if shells == "pure" or x[2] != "PURE"], reverse=True)
-            (m1, s1, n1), (m2, s2, n2) = c[0], c[1]
-            out.append(list(case) + [shells, n1, f"{m1:.6g}", n2, f"{m1 / m2 - 1:.3f}", "yes" if m1 - m2 > (s1*s1 + s2*s2) ** 0.5 else "no"])
+        (m1, s1, n1), (m2, s2, n2) = sorted(ks, reverse=True)[:2]
+        out.append(list(case) + [n1, f"{m1:.6g}", n2, f"{m1 / m2 - 1:.3f}", "yes" if m1 - m2 > (s1*s1 + s2*s2) ** 0.5 else "no"])
     return out
 
 def phase_csv(work, pairs, args):
@@ -299,7 +291,7 @@ def phase_csv(work, pairs, args):
         avg = {k: (statistics.mean(d[k] for d in ips), statistics.stdev(d[k] for d in ips) if ninst > 1 else 0.0) for k in keys}
         write_csv(os.path.join(rdir, "average.csv"), KEYS + ["integrals_per_second_mean", "integrals_per_second_sd"],
                   [list(k) + [f"{avg[k][0]:.6g}", f"{avg[k][1]:.3g}"] for k in keys])
-        write_csv(os.path.join(rdir, "fastest.csv"), KEYS[:5] + ["shells", "fastest", "integrals_per_second", "runner_up", "margin", "clear"],
+        write_csv(os.path.join(rdir, "fastest.csv"), KEYS[:5] + ["fastest", "integrals_per_second", "runner_up", "margin", "clear"],
                   fastest_rows(avg))
         cols = ["LA", "LB", "nprim", "precision", "center", "kernel", "batch", "error", "max_ref", "limit", "ok"]
         write_csv(os.path.join(rdir, "check.csv"), cols, [[r[c] for c in cols] for r in checks if r["gb"] == gb])
@@ -319,8 +311,8 @@ def main():
     ap.add_argument("--grid", default=GRID)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 4))
     ap.add_argument("--phases", default="gen,build,check,run,csv")
-    ap.add_argument("--work", default=os.path.join(BENCH_DIR, "grid_work"), help="work directory (sources, objects, raw timings)")
-    ap.add_argument("--results", default=os.path.join(BENCH_DIR, "results", "zen5", "grid_c16"))
+    ap.add_argument("--work", default=os.path.join(BENCH_DIR, "grid_work", "fr"), help="work directory (sources, objects, raw timings)")
+    ap.add_argument("--results", default=os.path.join(BENCH_DIR, "results", "zen5", "frame_rotation"))
     args = ap.parse_args()
     args.work, args.results, args.grid = map(os.path.abspath, (args.work, args.results, args.grid))
     if args.kernels:

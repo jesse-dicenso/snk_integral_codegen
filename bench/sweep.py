@@ -31,43 +31,21 @@ import subprocess
 import sys
 import time
 
-from common import (GENERATOR_FILES, REPO_DIR, export_generator, generate_command, has_hrr, kernel_name, kernel_sizes,
-                    pure_transform_cpp)
+from common import GENERATOR_FILES, REPO_DIR, export_generator, generate_command, kernel_name, kernel_sizes
 
 # variant -> (generator source: git commit or None for the working tree, generator kwargs)
 VARIANTS = {
     "orig":       ("f15df00", {}),                                       # original generator (main)
-    "ng1":        ("6443db9", {}),                                       # round 1 (recurrence DAG)
-    "ng2":        ("06e78a7", {}),                                       # round 2 (as committed)
-    "ng3":        ("5333338", {}),                                       # round 3 (as committed)
+    "ng1":        ("6443db9", {}),                                       # round 1 (recurrence DAG): the accuracy reference
     "ng":         (None, {}),                                            # working tree, defaults
-    "ng_alg":     (None, {"store_order": "end", "tile_bytes": None}),    # round 2 recurrences only
-    "ng_untiled": (None, {"tile_bytes": None}),                          # + statement order, no tiling
-    "ng_greedy":  (None, {"store_order": "greedy"}),                     # greedy order for every body
-    "ng_shg":     (None, {"method": "shg"}),                             # same-center kernels: method 'shg'
-    "ng_path":    (None, {"path_search": True}),                         # searched recursion paths (round 4)
-    "ng_nopath":  (None, {"path_search": False}),                        # round 3 paths (round 4 default: stored plans)
-    "ng_hrrorder": (None, {"hrr_store_order": "auto"}),                  # HRR step ordered by the store_order rule
     "ng_end":     (None, {"store_order": "end"}),
-    "ng_asap":    (None, {"store_order": "asap"}),
+    "ng_greedy":  (None, {"store_order": "greedy"}),                     # greedy order for every body
     "ng_cse":     (None, {"method": "cse"}),
     "ng_dag":     (None, {"method": "dag"}),
+    "ng_hgp":     (None, {"method": "hgp"}),
     "ng_tile8k":  (None, {"tile_bytes": 8192}),
     "ng_tile32k": (None, {"tile_bytes": 32768}),
-    # PURE kernels (round 5, --kinds PURE); their binaries also time the Cartesian VRR / HRR kernels of
-    # --cart-variants on the same pair
-    "pure":       (None, {}),                                            # defaults
-    "pure_ops":   (None, {"frame": "ops"}),                              # frames chosen by operation count only
-    "pure_r5":    (None, {"method": "hgp,path"}),                        # the round 5 prototype's structures (no 'sep')
-    "pure_hgp":   (None, {"method": "hgp"}),
-    "pure_sep":   (None, {"method": "sep"}),
-    "pure_orig":  (None, {"frame": "orig"}),
-    "pure_z":     (None, {"frame": "z"}),
-    "pure_zy":    (None, {"frame": "zy"}),
 }
-
-def is_pure_variant(v):
-    return v.startswith("pure")
 
 SHELLS = "SPDFGHIJK"   # multishells.py naming: J = 7, K = 8
 
@@ -126,7 +104,7 @@ template <typename T> Inputs<T> make_inputs(int nprim, int gb, int Nmax, int nra
   in.ABx = T(0.7); in.ABy = T(-0.4); in.ABz = T(0.3);
   return in;
 }
-// as make_inputs, but geometrically consistent (PURE kernels): P - A = -t AB per primitive, P - G of
+// as make_inputs, but geometrically consistent (frame-rotation kernels): P - A = -t AB per primitive, P - G of
 // primitive k = P - G of primitive 0 + (P_k - P_0)
 template <typename T> Inputs<T> make_consistent_inputs(int nprim, int gb, int Nmax, int nrat, unsigned seed, bool same_center = false) {
   Inputs<T> in = make_inputs<T>(nprim, gb, Nmax, nrat, seed, same_center);
@@ -215,8 +193,6 @@ def all_kernels(lmax, kinds, centers):
                 for LB in range(lmax + 1 - LA):
                     if kind == "HRR" and (LA == 0 or LB == 0):
                         continue
-                    if kind == "PURE" and LA + LB == 0:
-                        continue
                     out.append((kind, SHELLS[LA], SHELLS[LB], sc))
     return out
 
@@ -285,27 +261,9 @@ def run_pool(tasks, jobs, label):
             if done % 25 == 0 or done == len(tasks):
                 print(f"  {label}: {done}/{len(tasks)} ({time.time() - t0:.0f} s)", flush=True)
 
-def companions(kernel):
-    """the Cartesian kernels timed with a PURE kernel (VRR, and HRR if the pair has an HRR)"""
-    _, A, B, sc = kernel
-    return [(kind, A, B, sc) for kind in ("VRR", "HRR") if has_hrr(kind, A, B)]
-
-def gen_pairs(variants, cart_variants, ref_variant, kernels):
-    """{variant: [kernels]} to generate: VRR / HRR kernels with the Cartesian variants and the reference,
-    PURE kernels with the pure variants, plus their Cartesian companions and reference VRR kernel"""
-    out = {}
-    for k in kernels:
-        if k[0] == "PURE":
-            for v in variants:
-                if is_pure_variant(v):
-                    out.setdefault(v, []).append(k)
-            for cv in cart_variants:
-                out.setdefault(cv, []).extend(companions(k))
-            out.setdefault(ref_variant, []).append(("VRR",) + k[1:])
-        else:
-            for v in [v for v in variants if not is_pure_variant(v)] + [ref_variant]:
-                out.setdefault(v, []).append(k)
-    return {v: sorted(set(ks)) for v, ks in out.items()}
+def gen_pairs(variants, ref_variant, kernels):
+    """{variant: [kernels]} to generate: every kernel with every variant and the reference"""
+    return {v: sorted(set(kernels)) for v in list(variants) + [ref_variant]}
 
 def phase_gen(work, pairs, jobs):
     tasks = []
@@ -327,8 +285,7 @@ def phase_gen(work, pairs, jobs):
     for v, kernels in pairs.items():
         sdir = variant_src_dir(work, v)[1]
         for k in kernels:
-            if k[0] != "PURE":
-                fix_undeclared_PA(os.path.join(sdir, kernel_name(*k) + ".C"))
+            fix_undeclared_PA(os.path.join(sdir, kernel_name(*k) + ".C"))
 
 def fix_undeclared_PA(path):
     """
@@ -354,23 +311,20 @@ def write_if_changed(path, text):
         f.write(text)
     return True
 
-def phase_build(work, variants, kernels, cxx, flags, ref_variant, jobs, cart_variants=()):
+def phase_build(work, variants, kernels, cxx, flags, ref_variant, jobs):
     tag = f"{os.path.basename(cxx)}-{file_hash(cxx, flags, REF_FLAGS)}"
     bdir = os.path.join(work, "build", tag)
     os.makedirs(bdir, exist_ok=True)
     write_if_changed(os.path.join(bdir, "flags.txt"), f"{cxx} {flags}\nref: {cxx} {REF_FLAGS}\n")
     write_if_changed(os.path.join(work, "sweep_inputs.h"), INPUTS_H)
-    srcdirs = {v: variant_src_dir(work, v)[1] for v in set(variants) | {ref_variant} | set(cart_variants)}
+    srcdirs = {v: variant_src_dir(work, v)[1] for v in set(variants) | {ref_variant}}
     compile_tasks, link_tasks, exes = [], [], []
     for k in sorted(kernels, key=cost_order):
         fn = kernel_name(*k)
         kind, A, B, sc = k
         nci, nbase, Nmax, nrat = kernel_sizes(*k)
         objs = []
-        if kind == "PURE":
-            entries = [(v, k) for v in variants if is_pure_variant(v)] + [(cv, c) for cv in cart_variants for c in companions(k)]
-        else:
-            entries = [(v, k) for v in variants if not is_pure_variant(v)]
+        entries = [(v, k) for v in variants]
         # one TU per variant (namespace-wrapped so the variants can be linked together)
         for v, kk in entries:
             src = os.path.join(srcdirs[v], kernel_name(*kk) + ".C")
@@ -380,22 +334,12 @@ def phase_build(work, variants, kernels, cxx, flags, ref_variant, jobs, cart_var
             objs.append(obj)
             if not (os.path.exists(obj) and os.path.getmtime(obj) >= max(os.path.getmtime(src), os.path.getmtime(cpp))):
                 compile_tasks.append((f"{v} {fn}", [cxx] + flags.split() + ["-c", cpp, "-o", obj], None))
-        # long double reference (PURE kernels: the reference VRR kernel, transformed exactly)
-        if kind == "PURE":
-            kv = ("VRR",) + k[1:]
-            src = os.path.join(srcdirs[ref_variant], kernel_name(*kv) + ".C")
-            cpp = os.path.join(bdir, f"ref__{fn}.cpp")
-            write_if_changed(cpp, f'#include "{work}/sweep_inputs.h"\nnamespace ref {{\n#include "{src}"\n}}\n'
-                                  + pure_transform_cpp(A, B, "to_pure") +
-                                  f"typedef long double T;\n"
-                                  f"void ref_call(Inputs<T>& in, T* out, T* pout, int nprim, int gb) {{ {call_expr('ref', kv, 'out', 'base', 'in')}; "
-                                  f"to_pure(out, pout, gb); }}\n")
-        else:
-            src = os.path.join(srcdirs[ref_variant], fn + ".C")
-            cpp = os.path.join(bdir, f"ref__{fn}.cpp")
-            write_if_changed(cpp, f'#include "{work}/sweep_inputs.h"\nnamespace ref {{\n#include "{src}"\n}}\n'
-                                  f"typedef long double T;\n"
-                                  f"void ref_call(Inputs<T>& in, T* out, T* base, int nprim, int gb) {{ {call_expr('ref', k, 'out', 'base', 'in')}; }}\n")
+        # long double reference
+        src = os.path.join(srcdirs[ref_variant], fn + ".C")
+        cpp = os.path.join(bdir, f"ref__{fn}.cpp")
+        write_if_changed(cpp, f'#include "{work}/sweep_inputs.h"\nnamespace ref {{\n#include "{src}"\n}}\n'
+                              f"typedef long double T;\n"
+                              f"void ref_call(Inputs<T>& in, T* out, T* base, int nprim, int gb) {{ {call_expr('ref', k, 'out', 'base', 'in')}; }}\n")
         obj = cpp[:-4] + ".o"
         objs.append(obj)
         if not (os.path.exists(obj) and os.path.getmtime(obj) >= max(os.path.getmtime(src), os.path.getmtime(cpp))):
@@ -415,16 +359,10 @@ def phase_build(work, variants, kernels, cxx, flags, ref_variant, jobs, cart_var
     return tag, exes
 
 def harness_source(work, kernel, entries, srcdirs):
-    """
-    timing / accuracy harness of one kernel. entries: [(variant, kernel)], usually the kernel itself
-    with every variant; a PURE kernel also has its Cartesian companions (named '<variant>:VRR' / ':HRR'
-    in the results), checked against the Cartesian reference, the PURE variants against its exact
-    transform to pure functions
-    """
+    """timing / accuracy harness of one kernel. entries: [(variant, kernel)], the kernel with every variant"""
     kind, A, B, sc = kernel
     fn = kernel_name(*kernel)
-    npure = kernel_sizes(*kernel)[0] if kind == "PURE" else 0
-    nci = kernel_sizes("VRR", A, B, sc)[0] if kind == "PURE" else kernel_sizes(*kernel)[0]
+    nci = kernel_sizes(*kernel)[0]
     nbase = max([kernel_sizes(*kk)[1] for _, kk in entries] + [0])
     Nmax, nrat = kernel_sizes(*kernel)[2:]
     nv = len(entries)
@@ -434,14 +372,8 @@ def harness_source(work, kernel, entries, srcdirs):
     for v, kk in entries:
         f = kernel_name(*kk)
         s.append(f'namespace {v} {{\n#include "{os.path.join(srcdirs[v], f + ".h")}"\n}}\n#undef SNK_{f}')
-    s.append("void ref_call(Inputs<long double>& in, long double* out, long double* pout, int nprim, int gb);")
+    s.append("void ref_call(Inputs<long double>& in, long double* out, long double* base, int nprim, int gb);")
     s.append(f"static const char* NAMES[{nv}] = {{" + ", ".join(f'"{n}"' for n in names) + "};")
-    s.append(f"static const bool IS_PURE[{nv}] = {{" + ", ".join("true" if kk[0] == "PURE" else "false" for _, kk in entries) + "};")
-    s.append(f"static const bool PURE_KERNEL = {'true' if kind == 'PURE' else 'false'};")
-    # PURE binaries: the Cartesian companions are checked after an exact transform to pure functions
-    # (the accuracy a host that transforms the Cartesian integrals gets)
-    s.append(pure_transform_cpp(A, B, "to_pure_h") if kind == "PURE" else
-             "static void to_pure_h(const long double*, long double*, int) {}")
     s.append(f"static const bool SAME_CENTER = {'true' if sc else 'false'};")
     s.append(r"""
 template <typename T> struct Ptrs { const T *boys, *p, *PGx, *PGy, *PGz, *PAx, *PAy, *PAz, *ratios; T ABx, ABy, ABz; };
@@ -464,43 +396,30 @@ struct FastRng {
     s.append(r'''
 static double now_ns() { return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 template <typename T> void run(const char* tname, int nprim, int gb, int nsub, int rep, int passes) {
-  const int NV = %(nv)d, NCI = %(nci)d, NPURE = %(npure)d, NBASE = %(nbase)d, NMAX = %(Nmax)d;
-  avec<T> out((std::size_t)std::max(NCI, NPURE)*gb), base((std::size_t)std::max(NBASE, 1)*gb);
+  const int NV = %(nv)d, NCI = %(nci)d, NBASE = %(nbase)d, NMAX = %(Nmax)d;
+  avec<T> out((std::size_t)NCI*gb), base((std::size_t)std::max(NBASE, 1)*gb);
   // accuracy, on one batch of gb points: max |out - ref| / max |ref| against the long double reference
-  // (same T-rounded inputs), outputs pre-filled with NaN; on random inputs and on physically consistent
-  // ones (|AB| = 2.5 bohr, or $SNK_AB_LEN). PURE binaries: the random inputs are geometrically
-  // consistent (P - A parallel to AB, as the PURE kernels assume), and the PURE variants are checked
-  // against the exact transform of the reference
+  // (same T-rounded inputs), outputs pre-filled with NaN; on random but geometrically consistent inputs
+  // (P - A parallel to AB, P - G of every primitive from P - G of the first, as the frame-rotation
+  // kernels assume) and on physical ones (|AB| = 2.5 bohr, or $SNK_AB_LEN)
   double err[NV], errp[NV];
-  Inputs<T> in = PURE_KERNEL ? make_consistent_inputs<T>(nprim, gb, NMAX, %(nrat)d, 1000u + nprim, SAME_CENTER)
-                             : make_inputs<T>(nprim, gb, NMAX, %(nrat)d, 1000u + nprim, SAME_CENTER);
+  Inputs<T> in = make_consistent_inputs<T>(nprim, gb, NMAX, %(nrat)d, 1000u + nprim, SAME_CENTER);
   const char* abenv = std::getenv("SNK_AB_LEN");   // |AB| (bohr) of the physical inputs, default 2.5
   Inputs<T> inp = make_phys_inputs<T>(nprim, gb, NMAX, %(nrat)d, 2000u + nprim, abenv ? std::atof(abenv) : 2.5, SAME_CENTER);
   for (int set = 0; set < 2; ++set) {
     Inputs<T>& x = set == 0 ? in : inp;
     Inputs<long double> xl = convert<long double>(x);
-    avec<long double> ref((std::size_t)NCI*gb), refp((std::size_t)std::max(std::max(NPURE, NBASE), 1)*gb, 0.0L);   // pure reference, or the reference's HRR base buffer
-    ref_call(xl, ref.data(), refp.data(), nprim, gb);
-    long double refmax = 0, refmaxp = 0;
+    avec<long double> ref((std::size_t)NCI*gb), refb((std::size_t)std::max(NBASE, 1)*gb, 0.0L);   // the reference's HRR base buffer
+    ref_call(xl, ref.data(), refb.data(), nprim, gb);
+    long double refmax = 0;
     for (std::size_t i = 0; i < ref.size(); ++i) refmax = std::max(refmax, std::fabs(ref[i]));
-    for (std::size_t i = 0; i < (std::size_t)NPURE*gb; ++i) refmaxp = std::max(refmaxp, std::fabs(refp[i]));
     for (int k = 0; k < NV; ++k) {
       std::fill(out.begin(), out.end(), std::numeric_limits<T>::quiet_NaN());
       std::fill(base.begin(), base.end(), std::numeric_limits<T>::quiet_NaN());
       call<T>(k, out.data(), base.data(), ptrs_of(x), nprim, gb);
       long double e = 0; bool finite = true;
-      if (PURE_KERNEL && !IS_PURE[k]) {   // Cartesian companion: exact transform, then against the pure reference
-        avec<long double> cl((std::size_t)NCI*gb), pl((std::size_t)NPURE*gb);
-        for (std::size_t i = 0; i < cl.size(); ++i) { if (!std::isfinite(out[i])) finite = false; cl[i] = out[i]; }
-        to_pure_h(cl.data(), pl.data(), gb);
-        for (std::size_t i = 0; i < pl.size(); ++i) e = std::max(e, std::fabs(pl[i] - refp[i]));
-        (set == 0 ? err : errp)[k] = finite ? (double)(e/refmaxp) : INFINITY;
-        continue;
-      }
-      const avec<long double>& r = IS_PURE[k] ? refp : ref;
-      const std::size_t nout = (std::size_t)(IS_PURE[k] ? NPURE : NCI)*gb;
-      for (std::size_t i = 0; i < nout; ++i) { if (!std::isfinite(out[i])) finite = false; e = std::max(e, std::fabs((long double)out[i] - r[i])); }
-      (set == 0 ? err : errp)[k] = finite ? (double)(e/(IS_PURE[k] ? refmaxp : refmax)) : INFINITY;
+      for (std::size_t i = 0; i < (std::size_t)NCI*gb; ++i) { if (!std::isfinite(out[i])) finite = false; e = std::max(e, std::fabs((long double)out[i] - ref[i])); }
+      (set == 0 ? err : errp)[k] = finite ? (double)(e/refmax) : INFINITY;
     }
   }
   // timing: nsub sub-batches of gb points, each with its own grid inputs (Boys values, P - G); the
@@ -558,7 +477,7 @@ int main(int argc, char** argv) {
     }
   });
 }
-''' % dict(nv=nv, nci=nci, npure=npure, nbase=nbase, Nmax=Nmax, nrat=nrat, fn=fn))
+''' % dict(nv=nv, nci=nci, nbase=nbase, Nmax=Nmax, nrat=nrat, fn=fn))
     return "\n".join(s) + "\n"
 
 PAD_BYTES = [16 * m for m in (1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233)]   # 16 B .. 3.7 KB
@@ -629,7 +548,6 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--variants", default="orig,ng", help=f"first is the baseline; from {','.join(VARIANTS)}")
     ap.add_argument("--ref-variant", default="ng1", help="variant whose long double instantiation is the accuracy reference")
-    ap.add_argument("--cart-variants", default="ng", help="PURE kernels: Cartesian variants whose VRR / HRR kernels are timed with them")
     ap.add_argument("--lmax", type=int, default=8, help="all kernels with LA + LB <= lmax")
     ap.add_argument("--kinds", default="VRR,HRR")
     ap.add_argument("--centers", default="0,1", help="0 = different center, 1 = same center")
@@ -665,14 +583,13 @@ def main():
     phases = args.phases.split(",")
     print(f"work dir: {work}\n{len(kernels)} kernels, variants {variants}", flush=True)
 
-    cart_variants = args.cart_variants.split(",") if any(k[0] == "PURE" for k in kernels) else []
     if "gen" in phases:
-        phase_gen(work, gen_pairs(variants, cart_variants, args.ref_variant, kernels), args.jobs)
+        phase_gen(work, gen_pairs(variants, args.ref_variant, kernels), args.jobs)
     builds = []
     for cxx in args.cxx.split(","):
         if "build" in phases or "run" in phases:
             builds.append((cxx,) + phase_build(work, variants, kernels, cxx, args.flags, args.ref_variant,
-                                               args.jobs if "build" in phases else 1, cart_variants))
+                                               args.jobs if "build" in phases else 1))
     if "run" in phases:
         for cxx, tag, exes in builds:
             phase_run(work, tag, exes, cxx, args.flags, args.cpu, args.nprim, args.gb, args.points, args.repeats,

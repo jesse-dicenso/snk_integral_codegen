@@ -2,7 +2,9 @@
 #   For unrolling the basic recurrence relations
 #
 
-from sympy import Function, Symbol, symbols, S
+from functools import lru_cache
+
+from sympy import Symbol, symbols, S
 
 #######################################################################################################
 #                                                                                                     #
@@ -17,66 +19,32 @@ from sympy import Function, Symbol, symbols, S
 #                                                                                                     #
 #######################################################################################################
 
-def check_VRR_input(args):
-    if len(args) != 13:
-        raise ValueError(f"recurrences.VRR() expects 13 arguments but {len(args)} were given.")
-    if any(a.is_integer is False for a in args[:7]):
-        raise TypeError("recurrences.VRR() expects integer Lqn inputs.")
-    elif (args[6]<0) is S.true:
-        raise ValueError("recurrences.VRR() expects N >= 0.")
+_TPI = Symbol('tpi')                            # 1 / (2p) where p = a + b is the combined Gaussian exponent
+_PGS = symbols('PGx[g] PGy[g] PGz[g]')          # (Pi - Gi); P is the combined Gaussian center, G a grid point
 
-class VRR(Function):
-    @classmethod
-    def eval(cls, *args):
-        tpi = Symbol('tpi') # 1 / (2p) where p = a + b is the combined Gaussian exponent
-        PGx, PGy, PGz = symbols('PGx[g] PGy[g] PGz[g]') # (Pi - Gi) where P is the combined Gaussian center, G is a gridpoint
-        
-        check_VRR_input(args)
-        i,j,k,l,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz = args
-        if ((i<0) is S.true) or ((j<0) is S.true) or \
-           ((k<0) is S.true) or ((l<0) is S.true) or \
-           ((m<0) is S.true) or ((n<0) is S.true):
-            return 0
-        elif (i==0) and (j==0) and \
-             (k==0) and (l==0) and \
-             (m==0) and (n==0):
-            return Symbol(f"scaled_boys_{N}[g]")
-        elif (i>0) is S.true:
-            return PAx*VRR(i-1,j,k,l,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - PGx*VRR(i-1,j,k,l,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz) + tpi*(
-                (i-1)*(VRR(i-2,j  ,k,l,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i-2,j  ,k,l,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) + \
-                j*(VRR(i-1,j-1,k,l,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i-1,j-1,k,l,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) 
-            )
-        elif (j>0) is S.true:
-            return PBx*VRR(i,j-1,k,l,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - PGx*VRR(i,j-1,k,l,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz) + tpi*(
-                i*(VRR(i-1,j-1,k,l,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i-1,j-1,k,l,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) + \
-                (j-1)*(VRR(i  ,j-2,k,l,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i  ,j-2,k,l,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) 
-            )
-        elif (k>0) is S.true:
-            return PAy*VRR(i,j,k-1,l,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - PGy*VRR(i,j,k-1,l,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz) + tpi*(
-                (k-1)*(VRR(i,j,k-2,l  ,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i,j,k-2,l  ,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) + \
-                l*(VRR(i,j,k-1,l-1,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i,j,k-1,l-1,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) 
-            )
-        elif (l>0) is S.true:
-            return PBy*VRR(i,j,k,l-1,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - PGy*VRR(i,j,k,l-1,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz) + tpi*(
-                k*(VRR(i,j,k-1,l-1,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i,j,k-1,l-1,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) + \
-                (l-1)*(VRR(i,j,k  ,l-2,m,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i,j,k  ,l-2,m,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) 
-            )
-        elif (m>0) is S.true:
-            return PAz*VRR(i,j,k,l,m-1,n,N,PAx,PAy,PAz,PBx,PBy,PBz) - PGz*VRR(i,j,k,l,m-1,n,N+1,PAx,PAy,PAz,PBx,PBy,PBz) + tpi*(
-                (m-1)*(VRR(i,j,k,l,m-2,n  ,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i,j,k,l,m-2,n  ,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) + \
-                n*(VRR(i,j,k,l,m-1,n-1,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i,j,k,l,m-1,n-1,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) 
-            )
-        elif (n>0) is S.true:
-            return PBz*VRR(i,j,k,l,m,n-1,N,PAx,PAy,PAz,PBx,PBy,PBz) - PGz*VRR(i,j,k,l,m,n-1,N+1,PAx,PAy,PAz,PBx,PBy,PBz) + tpi*(
-                m*(VRR(i,j,k,l,m-1,n-1,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i,j,k,l,m-1,n-1,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) + \
-                (n-1)*(VRR(i,j,k,l,m  ,n-2,N,PAx,PAy,PAz,PBx,PBy,PBz) - VRR(i,j,k,l,m  ,n-2,N+1,PAx,PAy,PAz,PBx,PBy,PBz)) 
-            )
-        else:
-            raise RuntimeError("recurrences.VRR(): bad recurrence, should not be here!")
+def _dec_at(t, q):
+    return t[:q] + (t[q] - 1,) + t[q+1:]
+
+@lru_cache(maxsize=None)
+def _vrr(idx, N, P):
+    """
+    fully unrolled [idx]^[N], idx = (lax, lbx, lay, lby, laz, lbz); P = (PAx, PBx, PAy, PBy, PAz, PBz)
+    (zeros for same center). Decrements the first nonzero index in that order.
+    """
+    if min(idx) < 0:
+        return 0
+    if max(idx) == 0:
+        return Symbol(f"scaled_boys_{N}[g]")
+    p = next(q for q in range(6) if idx[q] > 0)
+    d, o = p // 2, p ^ 1                        # axis; position of the partner shell's index on it
+    i1 = _dec_at(idx, p)
+    i2, i3 = _dec_at(i1, p), _dec_at(i1, o)
+    return P[p]*_vrr(i1, N, P) - _PGS[d]*_vrr(i1, N+1, P) + _TPI*(
+        (idx[p]-1)*(_vrr(i2, N, P) - _vrr(i2, N+1, P)) + idx[o]*(_vrr(i3, N, P) - _vrr(i3, N+1, P)))
 
 def do_VRR(lax,lay,laz,lbx,lby,lbz,same_center):
-    PAx, PAy, PAz, PBx, PBy, PBz = (0,0,0,0,0,0) if same_center else symbols('PAx PAy PAz PBx PBy PBz')
-    return VRR(lax,lbx,lay,lby,laz,lbz,0,PAx,PAy,PAz,PBx,PBy,PBz)
+    P = (0,)*6 if same_center else symbols('PAx PBx PAy PBy PAz PBz')
+    return _vrr((lax,lbx,lay,lby,laz,lbz), 0, P)
 
 def vrr_targets_multishell(vLA, vLB):
     """(lax,lay,laz,lbx,lby,lbz) of every integral of a (multi)shell pair, in output order"""
@@ -298,57 +266,28 @@ def get_hrr_blist(vLA, vLB, same_center):
                         idx += 1
     return hrr_blist
 
-def check_HRR_input(args):
-    if len(args) != 13:
-        raise ValueError(f"recurrences.HRR_*() expects 13 arguments but {len(args)} were given.")
-    if any(a.is_integer is False for a in args[:6] + args[10:12]):
-        raise TypeError("recurrences.HRR_*() expects integer Lqn inputs.")
-
-class HRR_ltr(Function):
-    @classmethod
-    def eval(cls, *args):
-        check_HRR_input(args)
-        i,j,k,l,m,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc = args     # sc: same center, AB = 0
-        if ((i<0) is S.true) or ((j<0) is S.true) or \
-           ((k<0) is S.true) or ((l<0) is S.true) or \
-           ((m<0) is S.true) or ((n<0) is S.true):
+def _hrr_fn(same_center, hrr_blist):
+    """
+    fully unrolled HRR, (i,j,k,l,m,n) = (lax, lbx, lay, lby, laz, lbz): left-to-right (from B to A, base
+    [L|0]) for LA >= LB, else right-to-left (base [0|L]); the first axis with a nonzero index is moved
+    """
+    AB = symbols('ABx ABy ABz')
+    @lru_cache(maxsize=None)
+    def hrr(idx, LA, LB):
+        if min(idx) < 0:
             return 0
-        elif (j==0) and (l==0) and (n==0):
-            return Symbol(f"base_integral_{hrr_blist[(i,k,m,0,0,0,LA,LB)]}[g]")
-        elif (j>0) is S.true:
-            return HRR_ltr(i+1,j-1,k,l,m,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc) + (0 if sc else ABx*HRR_ltr(i,j-1,k,l,m,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc))
-        elif (l>0) is S.true:
-            return HRR_ltr(i,j,k+1,l-1,m,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc) + (0 if sc else ABy*HRR_ltr(i,j,k,l-1,m,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc))
-        elif (n>0) is S.true:
-            return HRR_ltr(i,j,k,l,m+1,n-1,ABx,ABy,ABz,hrr_blist,LA,LB,sc) + (0 if sc else ABz*HRR_ltr(i,j,k,l,m,n-1,ABx,ABy,ABz,hrr_blist,LA,LB,sc))
-        else:
-            raise RuntimeError("recurrences.HRR_ltr(): bad recurrence, should not be here!")
-
-class HRR_rtl(Function):
-    @classmethod
-    def eval(cls, *args):
-        check_HRR_input(args)
-        i,j,k,l,m,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc = args     # sc: same center, AB = 0
-        if ((i<0) is S.true) or ((j<0) is S.true) or \
-           ((k<0) is S.true) or ((l<0) is S.true) or \
-           ((m<0) is S.true) or ((n<0) is S.true):
-            return 0
-        elif (i==0) and (k==0) and (m==0):
-            return Symbol(f"base_integral_{hrr_blist[(0,0,0,j,l,n,LA,LB)]}[g]")
-        elif (i>0) is S.true:
-            return HRR_rtl(i-1,j+1,k,l,m,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc) - (0 if sc else ABx*HRR_rtl(i-1,j,k,l,m,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc))
-        elif (k>0) is S.true:
-            return HRR_rtl(i,j,k-1,l+1,m,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc) - (0 if sc else ABy*HRR_rtl(i,j,k-1,l,m,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc))
-        elif (m>0) is S.true:
-            return HRR_rtl(i,j,k,l,m-1,n+1,ABx,ABy,ABz,hrr_blist,LA,LB,sc) - (0 if sc else ABz*HRR_rtl(i,j,k,l,m-1,n,ABx,ABy,ABz,hrr_blist,LA,LB,sc))
-        else:
-            raise RuntimeError("recurrences.HRR_rtl(): bad recurrence, should not be here!")
-
-def do_HRR(lax,lay,laz,lbx,lby,lbz,same_center,hrr_blist):
-    LA = lax+lay+laz
-    LB = lbx+lby+lbz
-    ABx, ABy, ABz = symbols('ABx ABy ABz')
-    return HRR_ltr(lax,lbx,lay,lby,laz,lbz,ABx,ABy,ABz,hrr_blist,LA,LB,same_center) if (LA>=LB) else HRR_rtl(lax,lbx,lay,lby,laz,lbz,ABx,ABy,ABz,hrr_blist,LA,LB,same_center)
+        frm = 1 if LA >= LB else 0              # positions of the shell the HRR moves from: frm, frm+2, frm+4
+        if idx[frm] == 0 and idx[frm+2] == 0 and idx[frm+4] == 0:
+            key = (idx[0], idx[2], idx[4], 0, 0, 0) if frm == 1 else (0, 0, 0, idx[1], idx[3], idx[5])
+            return Symbol(f"base_integral_{hrr_blist[key + (LA, LB)]}[g]")
+        d = next(a for a in range(3) if idx[2*a+frm] > 0)
+        q = 2*d + frm
+        i1 = _dec_at(idx, q)
+        moved = i1[:q^1] + (i1[q^1] + 1,) + i1[(q^1)+1:]
+        if frm == 1:
+            return hrr(moved, LA, LB) + (0 if same_center else AB[d]*hrr(i1, LA, LB))
+        return hrr(moved, LA, LB) - (0 if same_center else AB[d]*hrr(i1, LA, LB))
+    return hrr
 
 def build_HRR_dag(vLA, vLB, same_center, hrr_blist, verbose=False):
     """
@@ -404,9 +343,10 @@ def do_HRR_multishell(vLA,vLB,same_center,hrr_blist,verbose=False,unroll_base=Tr
     targets = vrr_targets_multishell(vLA, vLB)
     if verbose:
         print(f"Evaluating HRR ({len(targets)} final integrals).")
+    hrr = _hrr_fn(same_center, hrr_blist)
     hrr_exprs = []
     for ic, (lax,lay,laz,lbx,lby,lbz) in enumerate(targets, 1):
-        hrr_exprs.append(do_HRR(lax,lay,laz,lbx,lby,lbz,same_center,hrr_blist))
+        hrr_exprs.append(hrr((lax,lbx,lay,lby,laz,lbz), lax+lay+laz, lbx+lby+lbz))
         if verbose:
             print(f"{ic}/{len(targets)} : Evaluated ({lax},{lay},{laz}|{lbx},{lby},{lbz})")
     return hrr_bi_exprs, hrr_exprs
@@ -414,7 +354,7 @@ def do_HRR_multishell(vLA,vLB,same_center,hrr_blist,verbose=False,unroll_base=Tr
 
 #######################################################################################################
 #                                                                                                     #
-#   Searched recursion paths (path_search option of the VRR / HRR kernels, see pathsearch.py)         #
+#   Searched recursion paths (the stored plans of the VRR / HRR kernels, see pathsearch.py)            #
 #                                                                                                     #
 #   Every intermediate may be built by any applicable recurrence, and m = 0 intermediates may be      #
 #   contracted (accumulated over the primitives); only the HRR, which does not depend on the          #

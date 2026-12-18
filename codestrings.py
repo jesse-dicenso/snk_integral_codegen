@@ -2,10 +2,9 @@
 #   For strings used in printing code
 #
 
-def kernel_params(hrr, need_coeff_ratios, same_center, pure=False):
+def kernel_params(hrr, need_coeff_ratios, same_center):
     """(C++ type with T for the floating point type, name, comment) of every kernel argument"""
-    params = [("T*", "integrals", "overwritten, " + ("pure (real solid harmonic) integrals" if pure else "cartesian integrals")
-               + " for this grid batch")]
+    params = [("T*", "integrals", "overwritten, cartesian integrals for this grid batch")]
     if hrr:
         params.append(("T*", "base_integrals", "overwritten, base [LA+LB|0] integrals for HRR"))
     params += [("const T*", "v_scaled_boys", "Obara-Saika S-type seed integrals (primitive index slow)"),
@@ -22,12 +21,12 @@ def kernel_params(hrr, need_coeff_ratios, same_center, pure=False):
                ("int", "gb_size", "number of gridpoints in this grid batch")]
     return params
 
-def get_codestrings(hrr, need_coeff_ratios, same_center, pure=False):
+def get_codestrings(hrr, need_coeff_ratios, same_center):
     """
     Argument lists of a kernel: (template definition with comments, float instantiation, double
     instantiation, header declaration with comments).
     """
-    params = kernel_params(hrr, need_coeff_ratios, same_center, pure)
+    params = kernel_params(hrr, need_coeff_ratios, same_center)
     last = len(params) - 1
 
     def commented(end):

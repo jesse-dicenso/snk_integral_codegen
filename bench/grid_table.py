@@ -7,8 +7,7 @@
 #   python bench/grid_table.py path/to/average.csv [...]         the given files; PNGs go next to each file
 #
 #   Cells: mean +- standard deviation of the integrals per second; shading: within each row and group, from
-#   the slowest to the fastest kernel; gray "NI": no such kernel. Bold: the fastest kernel; italic: the
-#   fastest one with cartesian outputs, where PURE is the fastest (PURE needs every shell with L > 1 pure).
+#   the slowest to the fastest kernel; gray "NI": no such kernel. Bold: the fastest kernel.
 #
 
 import argparse
@@ -26,7 +25,9 @@ from matplotlib.patches import Rectangle
 from PIL import Image
 
 BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
-KERNELS = [("ORIG_VRR", "orig. VRR"), ("ORIG_HRR", "orig. HRR"), ("VRR", "VRR"), ("HRR", "HRR"), ("PURE", "PURE")]
+BASE = [("ORIG_VRR", "orig. VRR"), ("ORIG_HRR", "orig. HRR"), ("VRR", "VRR"), ("HRR", "HRR")]
+KERNELS = {"different": BASE + [("VRR_FR", "VRR+FR"), ("HRR_FR", "HRR+FR")],
+           "same": BASE + [("VRR_SHG", "VRR+SHG"), ("HRR_SHG", "HRR+SHG")]}
 GROUPS = [("different", "FP64", "Greens"), ("different", "FP32", "Blues"), ("same", "FP64", "Oranges"), ("same", "FP32", "Purples")]
 
 def truncated_cmap(name):
@@ -42,13 +43,13 @@ def pivot(df, nprim):
     d["pair"] = "(" + d.LA + "|" + d.LB + ")"
     order = list(dict.fromkeys(d[d.center == "same"].pair))
     order += [p for p in dict.fromkeys(d.pair) if p not in order]
-    cols = pd.MultiIndex.from_tuples([(c, p, k) for c, p, _ in GROUPS for k, _ in KERNELS])
+    cols = pd.MultiIndex.from_tuples([(c, p, k) for c, p, _ in GROUPS for k, _ in KERNELS[c]])
     return tuple(d.pivot(index="pair", columns=["center", "precision", "kernel"], values=v).reindex(index=order, columns=cols)
                  for v in ("integrals_per_second_mean", "integrals_per_second_sd"))
 
 def draw(mean, sd, title, path, dpi):
     W, W0, H = 1.2, 0.85, 0.24                      # cell width, index width, row height (inches)
-    nr, nk = len(mean), len(KERNELS)
+    nr, nk = len(mean), len(BASE) + 2
     width, height = W0 + W * mean.shape[1], H * (nr + 4.4)
     fig = plt.figure(figsize=(width, height))
     ax = fig.add_axes([0, 0, 1, 1])
@@ -59,15 +60,14 @@ def draw(mean, sd, title, path, dpi):
         cmap, x0 = truncated_cmap(cmap_name), W0 + g * nk * W
         ax.add_patch(Rectangle((x0, top), nk * W, H, color=cmap(0.6), lw=0))
         ax.text(x0 + nk * W / 2, top + H / 2, f"{center} center, {prec}", ha="center", va="center", fontsize=10, weight="bold")
-        for j, (_, label) in enumerate(KERNELS):
+        for j, (_, label) in enumerate(KERNELS[center]):
             ax.text(x0 + (j + 0.5) * W, top + 1.5 * H, label, ha="center", va="center", fontsize=9, weight="bold")
         for i in range(nr):
             y = top + (2 + i) * H
-            v = np.array([mean.iloc[i][(center, prec, k)] for k, _ in KERNELS], dtype=float)
-            s = [sd.iloc[i][(center, prec, k)] for k, _ in KERNELS]
+            v = np.array([mean.iloc[i][(center, prec, k)] for k, _ in KERNELS[center]], dtype=float)
+            s = [sd.iloc[i][(center, prec, k)] for k, _ in KERNELS[center]]
             ok = ~np.isnan(v)
             best = int(np.nanargmax(v)) if ok.any() else -1
-            cart = int(np.nanargmax(v[:-1])) if ok[:-1].any() else -1        # PURE is the last column
             for j in range(nk):
                 if ok[j]:
                     lo, hi = np.nanmin(v), np.nanmax(v)
@@ -76,13 +76,13 @@ def draw(mean, sd, title, path, dpi):
                     color = "lightgray"
                 ax.add_patch(Rectangle((x0 + j * W, y), W, H, facecolor=color, edgecolor="white", lw=0.4))
                 ax.text(x0 + (j + 0.5) * W, y + H / 2, fmt(v[j], s[j]) if ok[j] else "NI", ha="center", va="center", fontsize=8.5,
-                        weight="bold" if j == best else "normal", style="italic" if j == cart and j != best else "normal")
+                        weight="bold" if j == best else "normal")
         ax.plot([x0, x0], [top, top + (2 + nr) * H], color="black", lw=0.8)
     for i, p in enumerate(mean.index):
         ax.text(W0 / 2, top + (2.5 + i) * H, p, ha="center", va="center", fontsize=9, weight="bold")
     ax.plot([0, width], [top + 2 * H] * 2, color="black", lw=0.8)
-    ax.text(0.1, top + (2.6 + nr) * H, "Integrals per second, mean ± standard deviation; PURE is counted with the cartesian number of integrals. "
-            "Bold: fastest kernel. Italic: fastest kernel with cartesian outputs, where PURE is the fastest. NI: not implemented.",
+    ax.text(0.1, top + (2.6 + nr) * H, "Integrals per second, mean ± standard deviation. FR: frame rotation (different centers), "
+            "SHG: solid-harmonic separation (same center). Bold: fastest kernel. NI: no such kernel.",
             va="center", fontsize=8.5)
     buf = io.BytesIO()
     fig.savefig(buf, dpi=dpi)
@@ -91,10 +91,10 @@ def draw(mean, sd, title, path, dpi):
 
 def main():
     ap = argparse.ArgumentParser(description="Tables of the grid suite's results (see the top of this file)")
-    ap.add_argument("files", nargs="*", help="average.csv files (default: every one under bench/results/zen5/grid_c16)")
+    ap.add_argument("files", nargs="*", help="average.csv files (default: every one under bench/results/zen5/frame_rotation)")
     ap.add_argument("--dpi", type=int, default=200)
     args = ap.parse_args()
-    files = args.files or sorted(glob.glob(os.path.join(BENCH_DIR, "results", "zen5", "grid_c16", "gb*", "average.csv")))
+    files = args.files or sorted(glob.glob(os.path.join(BENCH_DIR, "results", "zen5", "frame_rotation", "gb*", "average.csv")))
     for f in files:
         df = pd.read_csv(f)
         gb = os.path.basename(os.path.dirname(os.path.abspath(f))).replace("gb", "")
