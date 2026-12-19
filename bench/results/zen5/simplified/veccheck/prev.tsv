@@ -1,0 +1,681 @@
+kernel	line	loop	vectorized	couldnt_vectorize	ok	reasons	scalar_fp	packed_fp
+HRR_D_D	92	for (int g = 0; g < n; ++g) {	4	0	yes		168	1218
+HRR_D_D	271	for (int g = 0; g < n; ++g) {	8	0	yes		168	1218
+HRR_D_D	418	for (int g = 0; g < TB; ++g) {	0	0	NO		168	1218
+HRR_D_D_SAMECENTER	62	for (int g = 0; g < n; ++g) {	8	0	yes	not vectorized: complicated access pattern.	16	464
+HRR_D_D_SAMECENTER	167	for (int g = 0; g < n; ++g) {	8	0	yes		16	464
+HRR_D_D_SAMECENTER	236	for (int g = 0; g < TB; ++g) {	0	0	NO		16	464
+HRR_D_P	75	for (int g = 0; g < n; ++g) {	6	0	yes		60	614
+HRR_D_P	175	for (int g = 0; g < n; ++g) {	8	0	yes		60	614
+HRR_D_P	247	for (int g = 0; g < TB; ++g) {	0	0	NO		60	614
+HRR_D_P_SAMECENTER	55	for (int g = 0; g < n; ++g) {	8	0	yes	not vectorized: complicated access pattern.	8	336
+HRR_D_P_SAMECENTER	117	for (int g = 0; g < n; ++g) {	8	0	yes		8	336
+HRR_D_P_SAMECENTER	168	for (int g = 0; g < TB; ++g) {	0	0	NO		8	336
+HRR_D_SP	83	for (int g = 0; g < n; ++g) {	4	0	yes		50	464
+HRR_D_SP	201	for (int g = 0; g < n; ++g) {	8	0	yes		50	464
+HRR_D_SP	280	for (int g = 0; g < TB; ++g) {	0	0	NO		50	464
+HRR_D_SP_SAMECENTER	64	for (int g = 0; g < n; ++g) {	8	0	yes	not vectorized: complicated access pattern.	8	344
+HRR_D_SP_SAMECENTER	150	for (int g = 0; g < n; ++g) {	8	0	yes		8	344
+HRR_D_SP_SAMECENTER	208	for (int g = 0; g < TB; ++g) {	0	0	NO		8	344
+HRR_F_D	109	for (int g = 0; g < n; ++g) {	4	0	yes		270	2092
+HRR_F_D	390	for (int g = 0; g < n; ++g) {	8	0	yes		270	2092
+HRR_F_D	610	for (int g = 0; g < TB; ++g) {	0	0	NO		270	2092
+HRR_F_D_SAMECENTER	69	for (int g = 0; g < n; ++g) {	4	0	yes		12	344
+HRR_F_D_SAMECENTER	229	for (int g = 0; g < n; ++g) {	8	0	yes		12	344
+HRR_F_D_SAMECENTER	322	for (int g = 0; g < TB; ++g) {	0	0	NO		12	344
+HRR_F_F	139	for (int g = 0; g < n; ++g) {	4	0	yes		634	4286
+HRR_F_F	591	for (int g = 0; g < n; ++g) {	8	0	yes		634	4286
+HRR_F_F	1031	for (int g = 0; g < TB; ++g) {	0	0	NO		634	4286
+HRR_F_F_SAMECENTER	80	for (int g = 0; g < n; ++g) {	4	0	yes		20	748
+HRR_F_F_SAMECENTER	350	for (int g = 0; g < n; ++g) {	8	0	yes		20	748
+HRR_F_F_SAMECENTER	483	for (int g = 0; g < TB; ++g) {	0	0	NO		20	748
+HRR_F_P	86	for (int g = 0; g < n; ++g) {	4	0	yes		78	830
+HRR_F_P	245	for (int g = 0; g < n; ++g) {	8	0	yes		78	830
+HRR_F_P	341	for (int g = 0; g < TB; ++g) {	0	0	NO		78	830
+HRR_F_P_SAMECENTER	62	for (int g = 0; g < n; ++g) {	8	0	yes	not vectorized: complicated access pattern.	16	464
+HRR_F_P_SAMECENTER	161	for (int g = 0; g < n; ++g) {	8	0	yes		16	464
+HRR_F_P_SAMECENTER	224	for (int g = 0; g < TB; ++g) {	0	0	NO		16	464
+HRR_F_SP	98	for (int g = 0; g < n; ++g) {	4	0	yes		78	870
+HRR_F_SP	287	for (int g = 0; g < n; ++g) {	8	0	yes		78	870
+HRR_F_SP	394	for (int g = 0; g < TB; ++g) {	0	0	NO		78	870
+HRR_F_SP_SAMECENTER	74	for (int g = 0; g < n; ++g) {	4	0	yes		8	340
+HRR_F_SP_SAMECENTER	211	for (int g = 0; g < n; ++g) {	8	0	yes		8	340
+HRR_F_SP_SAMECENTER	285	for (int g = 0; g < TB; ++g) {	0	0	NO		8	340
+HRR_G_D	126	for (int g = 0; g < n; ++g) {	4	0	yes		390	3280
+HRR_G_D	541	for (int g = 0; g < n; ++g) {	8	0	yes		390	3280
+HRR_G_D	855	for (int g = 0; g < TB; ++g) {	0	0	NO		390	3280
+HRR_G_D_SAMECENTER	80	for (int g = 0; g < n; ++g) {	4	0	yes		20	748
+HRR_G_D_SAMECENTER	340	for (int g = 0; g < n; ++g) {	8	0	yes		20	748
+HRR_G_D_SAMECENTER	463	for (int g = 0; g < TB; ++g) {	0	0	NO		20	748
+HRR_G_F	167	for (int g = 0; g < n; ++g) {	4	0	yes		916	6356
+HRR_G_F	813	for (int g = 0; g < n; ++g) {	8	0	yes		916	6356
+HRR_G_F	1442	for (int g = 0; g < TB; ++g) {	0	0	NO		916	6356
+HRR_G_F_SAMECENTER	89	for (int g = 0; g < n; ++g) {	4	0	yes		24	1146
+HRR_G_F_SAMECENTER	487	for (int g = 0; g < n; ++g) {	8	0	yes		24	1146
+HRR_G_F_SAMECENTER	670	for (int g = 0; g < TB; ++g) {	0	0	NO		24	1146
+HRR_G_G	214	for (int g = 0; g < n; ++g) {	4	0	yes		1764	9351
+HRR_G_G	1153	for (int g = 0; g < n; ++g) {	6	0	yes		1764	9351
+HRR_G_G	2279	for (int g = 0; g < TB; ++g) {	0	0	NO		1764	9351
+HRR_G_G_SAMECENTER	102	for (int g = 0; g < n; ++g) {	4	0	yes		28	1916
+HRR_G_G_SAMECENTER	730	for (int g = 0; g < n; ++g) {	8	0	yes		28	1916
+HRR_G_G_SAMECENTER	988	for (int g = 0; g < TB; ++g) {	0	0	NO		28	1916
+HRR_G_P	99	for (int g = 0; g < n; ++g) {	4	0	yes		112	1392
+HRR_G_P	339	for (int g = 0; g < n; ++g) {	8	0	yes		112	1392
+HRR_G_P	465	for (int g = 0; g < TB; ++g) {	0	0	NO		112	1392
+HRR_G_P_SAMECENTER	69	for (int g = 0; g < n; ++g) {	4	0	yes		12	344
+HRR_G_P_SAMECENTER	214	for (int g = 0; g < n; ++g) {	8	0	yes		12	344
+HRR_G_P_SAMECENTER	292	for (int g = 0; g < TB; ++g) {	0	0	NO		12	344
+HRR_G_SP	116	for (int g = 0; g < n; ++g) {	4	0	yes		112	1452
+HRR_G_SP	401	for (int g = 0; g < n; ++g) {	8	0	yes		112	1452
+HRR_G_SP	543	for (int g = 0; g < TB; ++g) {	0	0	NO		112	1452
+HRR_G_SP_SAMECENTER	87	for (int g = 0; g < n; ++g) {	4	0	yes		12	568
+HRR_G_SP_SAMECENTER	300	for (int g = 0; g < n; ++g) {	8	0	yes		12	568
+HRR_G_SP_SAMECENTER	394	for (int g = 0; g < TB; ++g) {	0	0	NO		12	568
+HRR_H_D	152	for (int g = 0; g < n; ++g) {	4	0	yes		546	4766
+HRR_H_D	733	for (int g = 0; g < n; ++g) {	8	0	yes		546	4766
+HRR_H_D	1153	for (int g = 0; g < TB; ++g) {	0	0	NO		546	4766
+HRR_H_D_SAMECENTER	89	for (int g = 0; g < n; ++g) {	4	0	yes		24	1146
+HRR_H_D_SAMECENTER	463	for (int g = 0; g < n; ++g) {	8	0	yes		24	1146
+HRR_H_D_SAMECENTER	622	for (int g = 0; g < TB; ++g) {	0	0	NO		24	1146
+HRR_H_F	199	for (int g = 0; g < n; ++g) {	4	0	yes		1260	7774
+HRR_H_F	1086	for (int g = 0; g < n; ++g) {	6	0	yes		1260	7774
+HRR_H_F	1945	for (int g = 0; g < TB; ++g) {	0	0	NO		1260	7774
+HRR_H_F_SAMECENTER	102	for (int g = 0; g < n; ++g) {	4	0	yes		28	1916
+HRR_H_F_SAMECENTER	715	for (int g = 0; g < n; ++g) {	8	0	yes		28	1916
+HRR_H_F_SAMECENTER	958	for (int g = 0; g < TB; ++g) {	0	0	NO		28	1916
+HRR_H_G_SAMECENTER	113	for (int g = 0; g < n; ++g) {	4	0	yes		32	2684
+HRR_H_G_SAMECENTER	962	for (int g = 0; g < n; ++g) {	8	0	yes		32	2684
+HRR_H_G_SAMECENTER	1310	for (int g = 0; g < TB; ++g) {	0	0	NO		32	2684
+HRR_H_H_SAMECENTER	127	for (int g = 0; g < n; ++g) {	4	0	yes		36	3681
+HRR_H_H_SAMECENTER	1258	for (int g = 0; g < n; ++g) {	8	0	yes		36	3681
+HRR_H_H_SAMECENTER	1732	for (int g = 0; g < TB; ++g) {	0	0	NO		36	3681
+HRR_H_P	114	for (int g = 0; g < n; ++g) {	4	0	yes		152	2210
+HRR_H_P	466	for (int g = 0; g < n; ++g) {	8	0	yes		152	2210
+HRR_H_P	628	for (int g = 0; g < TB; ++g) {	0	0	NO		152	2210
+HRR_H_P_SAMECENTER	80	for (int g = 0; g < n; ++g) {	4	0	yes		20	748
+HRR_H_P_SAMECENTER	313	for (int g = 0; g < n; ++g) {	8	0	yes		20	748
+HRR_H_P_SAMECENTER	409	for (int g = 0; g < TB; ++g) {	0	0	NO		20	748
+HRR_H_SP	136	for (int g = 0; g < n; ++g) {	4	0	yes		150	2278
+HRR_H_SP	550	for (int g = 0; g < n; ++g) {	8	0	yes		150	2278
+HRR_H_SP	735	for (int g = 0; g < TB; ++g) {	0	0	NO		150	2278
+HRR_H_SP_SAMECENTER	103	for (int g = 0; g < n; ++g) {	4	0	yes		20	1034
+HRR_H_SP_SAMECENTER	430	for (int g = 0; g < n; ++g) {	8	0	yes		20	1034
+HRR_H_SP_SAMECENTER	548	for (int g = 0; g < TB; ++g) {	0	0	NO		20	1034
+HRR_I_D	176	for (int g = 0; g < n; ++g) {	4	0	yes		712	6642
+HRR_I_D	958	for (int g = 0; g < n; ++g) {	8	0	yes		712	6642
+HRR_I_D	1505	for (int g = 0; g < TB; ++g) {	0	0	NO		712	6642
+HRR_I_D_SAMECENTER	102	for (int g = 0; g < n; ++g) {	4	0	yes		28	1916
+HRR_I_D_SAMECENTER	673	for (int g = 0; g < n; ++g) {	8	0	yes		28	1916
+HRR_I_D_SAMECENTER	874	for (int g = 0; g < TB; ++g) {	0	0	NO		28	1916
+HRR_I_F_SAMECENTER	113	for (int g = 0; g < n; ++g) {	4	0	yes		32	2684
+HRR_I_F_SAMECENTER	927	for (int g = 0; g < n; ++g) {	8	0	yes		32	2684
+HRR_I_F_SAMECENTER	1240	for (int g = 0; g < TB; ++g) {	0	0	NO		32	2684
+HRR_I_G_SAMECENTER	127	for (int g = 0; g < n; ++g) {	4	0	yes		36	3681
+HRR_I_G_SAMECENTER	1237	for (int g = 0; g < n; ++g) {	8	0	yes		36	3681
+HRR_I_G_SAMECENTER	1690	for (int g = 0; g < TB; ++g) {	0	0	NO		36	3681
+HRR_I_H_SAMECENTER	140	for (int g = 0; g < n; ++g) {	4	0	yes		40	4885
+HRR_I_H_SAMECENTER	1604	for (int g = 0; g < n; ++g) {	0	4	NO		40	4885
+HRR_I_H_SAMECENTER	2225	for (int g = 0; g < TB; ++g) {	0	0	NO		40	4885
+HRR_I_I_SAMECENTER	156	for (int g = 0; g < n; ++g) {	4	0	yes		44	6359
+HRR_I_I_SAMECENTER	2035	for (int g = 0; g < n; ++g) {	0	4	NO		44	6359
+HRR_I_I_SAMECENTER	2852	for (int g = 0; g < TB; ++g) {	0	0	NO		44	6359
+HRR_I_P	129	for (int g = 0; g < n; ++g) {	4	0	yes		194	3220
+HRR_I_P	612	for (int g = 0; g < n; ++g) {	8	0	yes		194	3220
+HRR_I_P	818	for (int g = 0; g < TB; ++g) {	0	0	NO		194	3220
+HRR_I_P_SAMECENTER	89	for (int g = 0; g < n; ++g) {	4	0	yes		24	1146
+HRR_I_P_SAMECENTER	421	for (int g = 0; g < n; ++g) {	8	0	yes		24	1146
+HRR_I_P_SAMECENTER	538	for (int g = 0; g < TB; ++g) {	0	0	NO		24	1146
+HRR_I_SP	161	for (int g = 0; g < n; ++g) {	4	0	yes		198	3316
+HRR_I_SP	728	for (int g = 0; g < n; ++g) {	8	0	yes		198	3316
+HRR_I_SP	961	for (int g = 0; g < TB; ++g) {	0	0	NO		198	3316
+HRR_I_SP_SAMECENTER	121	for (int g = 0; g < n; ++g) {	4	0	yes		24	1680
+HRR_I_SP_SAMECENTER	642	for (int g = 0; g < n; ++g) {	8	0	yes		24	1680
+HRR_I_SP_SAMECENTER	788	for (int g = 0; g < TB; ++g) {	0	0	NO		24	1680
+HRR_J_D_SAMECENTER	113	for (int g = 0; g < n; ++g) {	4	0	yes		32	2684
+HRR_J_D_SAMECENTER	863	for (int g = 0; g < n; ++g) {	8	0	yes		32	2684
+HRR_J_D_SAMECENTER	1112	for (int g = 0; g < TB; ++g) {	0	0	NO		32	2684
+HRR_J_F_SAMECENTER	127	for (int g = 0; g < n; ++g) {	4	0	yes		36	3681
+HRR_J_F_SAMECENTER	1177	for (int g = 0; g < n; ++g) {	8	0	yes		36	3681
+HRR_J_F_SAMECENTER	1570	for (int g = 0; g < TB; ++g) {	0	0	NO		36	3681
+HRR_J_G_SAMECENTER	140	for (int g = 0; g < n; ++g) {	4	0	yes		40	4885
+HRR_J_G_SAMECENTER	1556	for (int g = 0; g < n; ++g) {	0	4	NO		40	4885
+HRR_J_G_SAMECENTER	2129	for (int g = 0; g < TB; ++g) {	0	0	NO		40	4885
+HRR_J_H_SAMECENTER	156	for (int g = 0; g < n; ++g) {	4	0	yes		44	6359
+HRR_J_H_SAMECENTER	2007	for (int g = 0; g < n; ++g) {	0	4	NO		44	6359
+HRR_J_H_SAMECENTER	2796	for (int g = 0; g < TB; ++g) {	0	0	NO		44	6359
+HRR_J_P	150	for (int g = 0; g < n; ++g) {	4	0	yes		250	4418
+HRR_J_P	784	for (int g = 0; g < n; ++g) {	8	0	yes		250	4418
+HRR_J_P	1036	for (int g = 0; g < TB; ++g) {	0	0	NO		250	4418
+HRR_J_P_SAMECENTER	102	for (int g = 0; g < n; ++g) {	4	0	yes		28	1916
+HRR_J_P_SAMECENTER	613	for (int g = 0; g < n; ++g) {	8	0	yes		28	1916
+HRR_J_P_SAMECENTER	754	for (int g = 0; g < TB; ++g) {	0	0	NO		28	1916
+HRR_J_SP	188	for (int g = 0; g < n; ++g) {	4	0	yes		250	4578
+HRR_J_SP	931	for (int g = 0; g < n; ++g) {	8	0	yes		250	4578
+HRR_J_SP	1220	for (int g = 0; g < TB; ++g) {	0	0	NO		250	4578
+HRR_J_SP_SAMECENTER	140	for (int g = 0; g < n; ++g) {	4	0	yes		28	2492
+HRR_J_SP_SAMECENTER	842	for (int g = 0; g < n; ++g) {	8	0	yes		28	2492
+HRR_J_SP_SAMECENTER	1020	for (int g = 0; g < TB; ++g) {	0	0	NO		28	2492
+HRR_K_D_SAMECENTER	127	for (int g = 0; g < n; ++g) {	4	0	yes		36	3681
+HRR_K_D_SAMECENTER	1087	for (int g = 0; g < n; ++g) {	8	0	yes		36	3681
+HRR_K_D_SAMECENTER	1390	for (int g = 0; g < TB; ++g) {	0	0	NO		36	3681
+HRR_K_F_SAMECENTER	140	for (int g = 0; g < n; ++g) {	4	0	yes		40	4885
+HRR_K_F_SAMECENTER	1466	for (int g = 0; g < n; ++g) {	8	0	yes		40	4885
+HRR_K_F_SAMECENTER	1949	for (int g = 0; g < TB; ++g) {	0	0	NO		40	4885
+HRR_K_G_SAMECENTER	156	for (int g = 0; g < n; ++g) {	4	0	yes		44	6359
+HRR_K_G_SAMECENTER	1926	for (int g = 0; g < n; ++g) {	0	4	NO		44	6359
+HRR_K_G_SAMECENTER	2634	for (int g = 0; g < TB; ++g) {	0	0	NO		44	6359
+HRR_K_P_SAMECENTER	113	for (int g = 0; g < n; ++g) {	4	0	yes		32	2684
+HRR_K_P_SAMECENTER	782	for (int g = 0; g < n; ++g) {	8	0	yes		32	2684
+HRR_K_P_SAMECENTER	950	for (int g = 0; g < TB; ++g) {	0	0	NO		32	2684
+HRR_K_SP_SAMECENTER	161	for (int g = 0; g < n; ++g) {	4	0	yes		32	3523
+HRR_K_SP_SAMECENTER	1080	for (int g = 0; g < n; ++g) {	8	0	yes		32	3523
+HRR_K_SP_SAMECENTER	1294	for (int g = 0; g < TB; ++g) {	0	0	NO		32	3523
+HRR_L_D_SAMECENTER	140	for (int g = 0; g < n; ++g) {	4	0	yes		40	4885
+HRR_L_D_SAMECENTER	1346	for (int g = 0; g < n; ++g) {	8	0	yes		40	4885
+HRR_L_D_SAMECENTER	1709	for (int g = 0; g < TB; ++g) {	0	0	NO		40	4885
+HRR_L_F_SAMECENTER	156	for (int g = 0; g < n; ++g) {	4	0	yes		44	6359
+HRR_L_F_SAMECENTER	1801	for (int g = 0; g < n; ++g) {	0	4	NO		44	6359
+HRR_L_F_SAMECENTER	2384	for (int g = 0; g < TB; ++g) {	0	0	NO		44	6359
+HRR_L_P_SAMECENTER	127	for (int g = 0; g < n; ++g) {	4	0	yes		36	3681
+HRR_L_P_SAMECENTER	982	for (int g = 0; g < n; ++g) {	8	0	yes		36	3681
+HRR_L_P_SAMECENTER	1180	for (int g = 0; g < TB; ++g) {	0	0	NO		36	3681
+HRR_L_SP_SAMECENTER	184	for (int g = 0; g < n; ++g) {	4	0	yes		36	4750
+HRR_L_SP_SAMECENTER	1352	for (int g = 0; g < n; ++g) {	8	0	yes		36	4750
+HRR_L_SP_SAMECENTER	1606	for (int g = 0; g < TB; ++g) {	0	0	NO		36	4750
+HRR_M_D_SAMECENTER	156	for (int g = 0; g < n; ++g) {	4	0	yes		44	6359
+HRR_M_D_SAMECENTER	1647	for (int g = 0; g < n; ++g) {	8	0	yes		44	6359
+HRR_M_D_SAMECENTER	2076	for (int g = 0; g < TB; ++g) {	0	0	NO		44	6359
+HRR_M_P_SAMECENTER	140	for (int g = 0; g < n; ++g) {	4	0	yes		40	4885
+HRR_M_P_SAMECENTER	1214	for (int g = 0; g < n; ++g) {	8	0	yes		40	4885
+HRR_M_P_SAMECENTER	1445	for (int g = 0; g < TB; ++g) {	0	0	NO		40	4885
+HRR_M_SP_SAMECENTER	209	for (int g = 0; g < n; ++g) {	4	0	yes		40	6269
+HRR_M_SP_SAMECENTER	1667	for (int g = 0; g < n; ++g) {	6	0	yes		40	6269
+HRR_M_SP_SAMECENTER	1965	for (int g = 0; g < TB; ++g) {	0	0	NO		40	6269
+HRR_N_P_SAMECENTER	156	for (int g = 0; g < n; ++g) {	4	0	yes		44	6359
+HRR_N_P_SAMECENTER	1485	for (int g = 0; g < n; ++g) {	8	0	yes		44	6359
+HRR_N_P_SAMECENTER	1752	for (int g = 0; g < TB; ++g) {	0	0	NO		44	6359
+HRR_N_SP_SAMECENTER	236	for (int g = 0; g < n; ++g) {	4	0	yes		44	8123
+HRR_N_SP_SAMECENTER	2034	for (int g = 0; g < n; ++g) {	6	0	yes		44	8123
+HRR_N_SP_SAMECENTER	2380	for (int g = 0; g < TB; ++g) {	0	0	NO		44	8123
+HRR_P_P	66	for (int g = 0; g < n; ++g) {	8	0	yes	not vectorized: complicated access pattern.	56	506
+HRR_P_P	125	for (int g = 0; g < n; ++g) {	8	0	yes		56	506
+HRR_P_P	179	for (int g = 0; g < TB; ++g) {	0	0	NO		56	506
+HRR_P_P_SAMECENTER	51	for (int g = 0; g < n; ++g) {	10	0	yes	not vectorized: complicated access pattern.	12	402
+HRR_P_P_SAMECENTER	90	for (int g = 0; g < n; ++g) {	8	0	yes		12	402
+HRR_P_P_SAMECENTER	132	for (int g = 0; g < TB; ++g) {	0	0	NO		12	402
+HRR_SP_P	72	for (int g = 0; g < n; ++g) {	8	0	yes	not vectorized: complicated access pattern.	50	409
+HRR_SP_P	142	for (int g = 0; g < n; ++g) {	8	0	yes		50	409
+HRR_SP_P	203	for (int g = 0; g < TB; ++g) {	0	0	NO		50	409
+HRR_SP_P_SAMECENTER	56	for (int g = 0; g < n; ++g) {	8	0	yes	not vectorized: complicated access pattern.	8	306
+HRR_SP_P_SAMECENTER	104	for (int g = 0; g < n; ++g) {	8	0	yes		8	306
+HRR_SP_P_SAMECENTER	150	for (int g = 0; g < TB; ++g) {	0	0	NO		8	306
+HRR_SP_SP	76	for (int g = 0; g < n; ++g) {	8	0	yes	not vectorized: complicated access pattern.	50	414
+HRR_SP_SP	158	for (int g = 0; g < n; ++g) {	8	0	yes		50	414
+HRR_SP_SP	223	for (int g = 0; g < TB; ++g) {	0	0	NO		50	414
+HRR_SP_SP_SAMECENTER	60	for (int g = 0; g < n; ++g) {	8	0	yes	not vectorized: complicated access pattern.	8	362
+HRR_SP_SP_SAMECENTER	123	for (int g = 0; g < n; ++g) {	8	0	yes		8	362
+HRR_SP_SP_SAMECENTER	173	for (int g = 0; g < TB; ++g) {	0	0	NO		8	362
+VRR_D_D	103	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	976	3712
+VRR_D_D	312	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		976	3712
+VRR_D_D	319	for (int g = 0; g < TB; ++g) {	0	0	NO		976	3712
+VRR_D_D	333	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		976	3712
+VRR_D_D_SAMECENTER	89	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	286	1096
+VRR_D_D_SAMECENTER	196	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		286	1096
+VRR_D_D_SAMECENTER	203	for (int g = 0; g < TB; ++g) {	0	0	NO		286	1096
+VRR_D_D_SAMECENTER	217	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		286	1096
+VRR_D_P	83	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	424	1536
+VRR_D_P	189	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		424	1536
+VRR_D_P	196	for (int g = 0; g < TB; ++g) {	0	0	NO		424	1536
+VRR_D_P	210	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		424	1536
+VRR_D_P_SAMECENTER	69	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	124	560
+VRR_D_P_SAMECENTER	138	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		124	560
+VRR_D_P_SAMECENTER	145	for (int g = 0; g < TB; ++g) {	0	0	NO		124	560
+VRR_D_P_SAMECENTER	159	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		124	560
+VRR_D_S	66	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	260	788
+VRR_D_S	127	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		260	788
+VRR_D_S	134	for (int g = 0; g < TB; ++g) {	0	0	NO		260	788
+VRR_D_S	148	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		260	788
+VRR_D_SP	91	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	448	1632
+VRR_D_SP	204	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		448	1632
+VRR_D_SP	211	for (int g = 0; g < TB; ++g) {	0	0	NO		448	1632
+VRR_D_SP	225	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		448	1632
+VRR_D_SP_SAMECENTER	78	for (int g = 0; g < n; ++g) {	18	0	yes	not vectorized: complicated access pattern.	190	802
+VRR_D_SP_SAMECENTER	160	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		190	802
+VRR_D_SP_SAMECENTER	167	for (int g = 0; g < TB; ++g) {	0	0	NO		190	802
+VRR_D_SP_SAMECENTER	181	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		190	802
+VRR_D_SS	74	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	160	740
+VRR_D_SS	142	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		160	740
+VRR_D_SS	149	for (int g = 0; g < TB; ++g) {	0	0	NO		160	740
+VRR_D_SS	163	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		160	740
+VRR_D_SS_SAMECENTER	65	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	150	606
+VRR_D_SS_SAMECENTER	122	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		150	606
+VRR_D_SS_SAMECENTER	129	for (int g = 0; g < TB; ++g) {	0	0	NO		150	606
+VRR_D_SS_SAMECENTER	143	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		150	606
+VRR_D_S_SAMECENTER	57	for (int g = 0; g < n; ++g) {	22	0	yes	not vectorized: complicated access pattern.	148	600
+VRR_D_S_SAMECENTER	101	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		148	600
+VRR_D_S_SAMECENTER	108	for (int g = 0; g < TB; ++g) {	0	0	NO		148	600
+VRR_D_S_SAMECENTER	122	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		148	600
+VRR_F_D	129	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1684	6512
+VRR_F_D	457	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1684	6512
+VRR_F_D	464	for (int g = 0; g < TB; ++g) {	0	0	NO		1684	6512
+VRR_F_D	478	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1684	6512
+VRR_F_D_SAMECENTER	114	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	434	1688
+VRR_F_D_SAMECENTER	270	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		434	1688
+VRR_F_D_SAMECENTER	277	for (int g = 0; g < TB; ++g) {	0	0	NO		434	1688
+VRR_F_D_SAMECENTER	291	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		434	1688
+VRR_F_F	171	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3184	12483
+VRR_F_F	792	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3184	12483
+VRR_F_F	799	for (int g = 0; g < TB; ++g) {	0	0	NO		3184	12483
+VRR_F_F	813	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3184	12483
+VRR_F_F_SAMECENTER	158	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	920	3552
+VRR_F_F_SAMECENTER	417	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		920	3552
+VRR_F_F_SAMECENTER	424	for (int g = 0; g < TB; ++g) {	0	0	NO		920	3552
+VRR_F_F_SAMECENTER	438	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		920	3552
+VRR_F_P	97	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	780	2928
+VRR_F_P	256	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		780	2928
+VRR_F_P	263	for (int g = 0; g < TB; ++g) {	0	0	NO		780	2928
+VRR_F_P	277	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		780	2928
+VRR_F_P_SAMECENTER	83	for (int g = 0; g < n; ++g) {	18	0	yes	not vectorized: complicated access pattern.	278	1158
+VRR_F_P_SAMECENTER	184	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		278	1158
+VRR_F_P_SAMECENTER	191	for (int g = 0; g < TB; ++g) {	0	0	NO		278	1158
+VRR_F_P_SAMECENTER	205	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		278	1158
+VRR_F_S	72	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	316	1460
+VRR_F_S	153	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		316	1460
+VRR_F_S	160	for (int g = 0; g < TB; ++g) {	0	0	NO		316	1460
+VRR_F_S	174	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		316	1460
+VRR_F_SP	109	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	820	3088
+VRR_F_SP	279	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		820	3088
+VRR_F_SP	286	for (int g = 0; g < TB; ++g) {	0	0	NO		820	3088
+VRR_F_SP	300	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		820	3088
+VRR_F_SP_SAMECENTER	95	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	378	1464
+VRR_F_SP_SAMECENTER	215	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		378	1464
+VRR_F_SP_SAMECENTER	222	for (int g = 0; g < TB; ++g) {	0	0	NO		378	1464
+VRR_F_SP_SAMECENTER	236	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		378	1464
+VRR_F_SS	84	for (int g = 0; g < n; ++g) {	18	0	yes	not vectorized: complicated access pattern.	352	1484
+VRR_F_SS	176	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		352	1484
+VRR_F_SS	183	for (int g = 0; g < TB; ++g) {	0	0	NO		352	1484
+VRR_F_SS	197	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		352	1484
+VRR_F_SS_SAMECENTER	73	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	168	780
+VRR_F_SS_SAMECENTER	148	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		168	780
+VRR_F_SS_SAMECENTER	155	for (int g = 0; g < TB; ++g) {	0	0	NO		168	780
+VRR_F_SS_SAMECENTER	169	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		168	780
+VRR_F_S_SAMECENTER	61	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	108	624
+VRR_F_S_SAMECENTER	115	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		108	624
+VRR_F_S_SAMECENTER	122	for (int g = 0; g < TB; ++g) {	0	0	NO		108	624
+VRR_F_S_SAMECENTER	136	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		108	624
+VRR_G_D	161	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2660	10404
+VRR_G_D	653	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2660	10404
+VRR_G_D	660	for (int g = 0; g < TB; ++g) {	0	0	NO		2660	10404
+VRR_G_D	674	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2660	10404
+VRR_G_D_SAMECENTER	148	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	900	3472
+VRR_G_D_SAMECENTER	397	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		900	3472
+VRR_G_D_SAMECENTER	404	for (int g = 0; g < TB; ++g) {	0	0	NO		900	3472
+VRR_G_D_SAMECENTER	418	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		900	3472
+VRR_G_F	223	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	4776	18829
+VRR_G_F	1126	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		4776	18829
+VRR_G_F	1133	for (int g = 0; g < TB; ++g) {	0	0	NO		4776	18829
+VRR_G_F	1147	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		4776	18829
+VRR_G_F_SAMECENTER	209	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1400	5472
+VRR_G_F_SAMECENTER	588	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1400	5472
+VRR_G_F_SAMECENTER	595	for (int g = 0; g < TB; ++g) {	0	0	NO		1400	5472
+VRR_G_F_SAMECENTER	609	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1400	5472
+VRR_G_G	299	for (int g = 0; g < n; ++g) {	16	0	yes		7882	31251
+VRR_G_G	1809	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		7882	31251
+VRR_G_G	1816	for (int g = 0; g < TB; ++g) {	0	0	NO		7882	31251
+VRR_G_G	1830	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		7882	31251
+VRR_G_G_SAMECENTER	287	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2542	10024
+VRR_G_G_SAMECENTER	887	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2542	10024
+VRR_G_G_SAMECENTER	894	for (int g = 0; g < TB; ++g) {	0	0	NO		2542	10024
+VRR_G_G_SAMECENTER	908	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2542	10024
+VRR_G_P	114	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1298	4968
+VRR_G_P	347	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1298	4968
+VRR_G_P	354	for (int g = 0; g < TB; ++g) {	0	0	NO		1298	4968
+VRR_G_P	368	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1298	4968
+VRR_G_P_SAMECENTER	99	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	404	1568
+VRR_G_P_SAMECENTER	240	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		404	1568
+VRR_G_P_SAMECENTER	247	for (int g = 0; g < TB; ++g) {	0	0	NO		404	1568
+VRR_G_P_SAMECENTER	261	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		404	1568
+VRR_G_S	79	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	570	2184
+VRR_G_S	190	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		570	2184
+VRR_G_S	197	for (int g = 0; g < TB; ++g) {	0	0	NO		570	2184
+VRR_G_S	211	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		570	2184
+VRR_G_SP	131	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1358	5208
+VRR_G_SP	380	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1358	5208
+VRR_G_SP	387	for (int g = 0; g < TB; ++g) {	0	0	NO		1358	5208
+VRR_G_SP	401	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1358	5208
+VRR_G_SP_SAMECENTER	117	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	632	2432
+VRR_G_SP_SAMECENTER	297	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		632	2432
+VRR_G_SP_SAMECENTER	304	for (int g = 0; g < TB; ++g) {	0	0	NO		632	2432
+VRR_G_SP_SAMECENTER	318	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		632	2432
+VRR_G_SS	96	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	630	2424
+VRR_G_SS	223	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		630	2424
+VRR_G_SS	230	for (int g = 0; g < TB; ++g) {	0	0	NO		630	2424
+VRR_G_SS	244	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		630	2424
+VRR_G_SS_SAMECENTER	85	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	322	1240
+VRR_G_SS_SAMECENTER	190	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		322	1240
+VRR_G_SS_SAMECENTER	197	for (int g = 0; g < TB; ++g) {	0	0	NO		322	1240
+VRR_G_SS_SAMECENTER	211	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		322	1240
+VRR_G_S_SAMECENTER	68	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	252	1160
+VRR_G_S_SAMECENTER	142	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		252	1160
+VRR_G_S_SAMECENTER	149	for (int g = 0; g < TB; ++g) {	0	0	NO		252	1160
+VRR_G_S_SAMECENTER	163	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		252	1160
+VRR_H_D	199	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3928	15434
+VRR_H_D	891	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3928	15434
+VRR_H_D	898	for (int g = 0; g < TB; ++g) {	0	0	NO		3928	15434
+VRR_H_D	912	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3928	15434
+VRR_H_D_SAMECENTER	185	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1352	5280
+VRR_H_D_SAMECENTER	540	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1352	5280
+VRR_H_D_SAMECENTER	547	for (int g = 0; g < TB; ++g) {	0	0	NO		1352	5280
+VRR_H_D_SAMECENTER	561	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1352	5280
+VRR_H_F	284	for (int g = 0; g < n; ++g) {	16	0	yes		6777	26839
+VRR_H_F	1525	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		6777	26839
+VRR_H_F	1532	for (int g = 0; g < TB; ++g) {	0	0	NO		6777	26839
+VRR_H_F	1546	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		6777	26839
+VRR_H_F_SAMECENTER	272	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2512	9904
+VRR_H_F_SAMECENTER	857	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2512	9904
+VRR_H_F_SAMECENTER	864	for (int g = 0; g < TB; ++g) {	0	0	NO		2512	9904
+VRR_H_F_SAMECENTER	878	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2512	9904
+VRR_H_G_SAMECENTER	378	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3782	14960
+VRR_H_G_SAMECENTER	1253	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3782	14960
+VRR_H_G_SAMECENTER	1260	for (int g = 0; g < TB; ++g) {	0	0	NO		3782	14960
+VRR_H_G_SAMECENTER	1274	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3782	14960
+VRR_H_H_SAMECENTER	507	for (int g = 0; g < n; ++g) {	16	0	yes		5800	23024
+VRR_H_H_SAMECENTER	1813	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		5800	23024
+VRR_H_H_SAMECENTER	1820	for (int g = 0; g < TB; ++g) {	0	0	NO		5800	23024
+VRR_H_H_SAMECENTER	1834	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		5800	23024
+VRR_H_P	134	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2066	8010
+VRR_H_P	472	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2066	8010
+VRR_H_P	479	for (int g = 0; g < TB; ++g) {	0	0	NO		2066	8010
+VRR_H_P	493	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2066	8010
+VRR_H_P_SAMECENTER	121	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	846	3256
+VRR_H_P_SAMECENTER	343	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		846	3256
+VRR_H_P_SAMECENTER	350	for (int g = 0; g < TB; ++g) {	0	0	NO		846	3256
+VRR_H_P_SAMECENTER	364	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		846	3256
+VRR_H_S	87	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	994	3848
+VRR_H_S	245	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		994	3848
+VRR_H_S	252	for (int g = 0; g < TB; ++g) {	0	0	NO		994	3848
+VRR_H_S	266	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		994	3848
+VRR_H_SP	157	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2158	8376
+VRR_H_SP	518	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2158	8376
+VRR_H_SP	525	for (int g = 0; g < TB; ++g) {	0	0	NO		2158	8376
+VRR_H_SP	539	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2158	8376
+VRR_H_SP_SAMECENTER	144	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1138	4410
+VRR_H_SP_SAMECENTER	419	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1138	4410
+VRR_H_SP_SAMECENTER	426	for (int g = 0; g < TB; ++g) {	0	0	NO		1138	4410
+VRR_H_SP_SAMECENTER	440	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1138	4410
+VRR_H_SS	110	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1098	4264
+VRR_H_SS	291	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1098	4264
+VRR_H_SS	298	for (int g = 0; g < TB; ++g) {	0	0	NO		1098	4264
+VRR_H_SS	312	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1098	4264
+VRR_H_SS_SAMECENTER	98	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	482	1880
+VRR_H_SS_SAMECENTER	240	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		482	1880
+VRR_H_SS_SAMECENTER	247	for (int g = 0; g < TB; ++g) {	0	0	NO		482	1880
+VRR_H_SS_SAMECENTER	261	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		482	1880
+VRR_H_S_SAMECENTER	75	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	360	1376
+VRR_H_S_SAMECENTER	174	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		360	1376
+VRR_H_S_SAMECENTER	181	for (int g = 0; g < TB; ++g) {	0	0	NO		360	1376
+VRR_H_S_SAMECENTER	195	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		360	1376
+VRR_I_D	243	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	5484	21646
+VRR_I_D	1169	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		5484	21646
+VRR_I_D	1176	for (int g = 0; g < TB; ++g) {	0	0	NO		5484	21646
+VRR_I_D	1190	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		5484	21646
+VRR_I_D_SAMECENTER	230	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2428	9568
+VRR_I_D_SAMECENTER	773	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2428	9568
+VRR_I_D_SAMECENTER	780	for (int g = 0; g < TB; ++g) {	0	0	NO		2428	9568
+VRR_I_D_SAMECENTER	794	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2428	9568
+VRR_I_F_SAMECENTER	343	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3711	14680
+VRR_I_F_SAMECENTER	1183	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3711	14680
+VRR_I_F_SAMECENTER	1190	for (int g = 0; g < TB; ++g) {	0	0	NO		3711	14680
+VRR_I_F_SAMECENTER	1204	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3711	14680
+VRR_I_G_SAMECENTER	486	for (int g = 0; g < n; ++g) {	16	0	yes		5759	22856
+VRR_I_G_SAMECENTER	1771	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		5759	22856
+VRR_I_G_SAMECENTER	1778	for (int g = 0; g < TB; ++g) {	0	0	NO		5759	22856
+VRR_I_G_SAMECENTER	1792	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		5759	22856
+VRR_I_H_SAMECENTER	655	for (int g = 0; g < n; ++g) {	8	4	NO		12822	14240
+VRR_I_H_SAMECENTER	2435	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		12822	14240
+VRR_I_H_SAMECENTER	2442	for (int g = 0; g < TB; ++g) {	0	0	NO		12822	14240
+VRR_I_H_SAMECENTER	2456	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		12822	14240
+VRR_I_I_SAMECENTER	854	for (int g = 0; g < n; ++g) {	8	4	NO		17858	19938
+VRR_I_I_SAMECENTER	3259	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		17858	19938
+VRR_I_I_SAMECENTER	3266	for (int g = 0; g < TB; ++g) {	0	0	NO		17858	19938
+VRR_I_I_SAMECENTER	3280	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		17858	19938
+VRR_I_P	157	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3020	11795
+VRR_I_P	616	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3020	11795
+VRR_I_P	623	for (int g = 0; g < TB; ++g) {	0	0	NO		3020	11795
+VRR_I_P	637	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3020	11795
+VRR_I_P_SAMECENTER	143	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1268	4944
+VRR_I_P_SAMECENTER	456	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1268	4944
+VRR_I_P_SAMECENTER	463	for (int g = 0; g < TB; ++g) {	0	0	NO		1268	4944
+VRR_I_P_SAMECENTER	477	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1268	4944
+VRR_I_S	96	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1580	6161
+VRR_I_S	320	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1580	6161
+VRR_I_S	327	for (int g = 0; g < TB; ++g) {	0	0	NO		1580	6161
+VRR_I_S	341	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1580	6161
+VRR_I_SP	187	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3124	12212
+VRR_I_SP	674	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3124	12212
+VRR_I_SP	681	for (int g = 0; g < TB; ++g) {	0	0	NO		3124	12212
+VRR_I_SP	695	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3124	12212
+VRR_I_SP_SAMECENTER	174	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1884	7424
+VRR_I_SP_SAMECENTER	585	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1884	7424
+VRR_I_SP_SAMECENTER	592	for (int g = 0; g < TB; ++g) {	0	0	NO		1884	7424
+VRR_I_SP_SAMECENTER	606	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1884	7424
+VRR_I_SS	126	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1652	6448
+VRR_I_SS	376	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1652	6448
+VRR_I_SS	383	for (int g = 0; g < TB; ++g) {	0	0	NO		1652	6448
+VRR_I_SS	397	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1652	6448
+VRR_I_SS_SAMECENTER	116	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	920	3536
+VRR_I_SS_SAMECENTER	335	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		920	3536
+VRR_I_SS_SAMECENTER	342	for (int g = 0; g < TB; ++g) {	0	0	NO		920	3536
+VRR_I_SS_SAMECENTER	356	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		920	3536
+VRR_I_S_SAMECENTER	86	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	776	2992
+VRR_I_S_SAMECENTER	248	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		776	2992
+VRR_I_S_SAMECENTER	255	for (int g = 0; g < TB; ++g) {	0	0	NO		776	2992
+VRR_I_S_SAMECENTER	269	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		776	2992
+VRR_J_D_SAMECENTER	279	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3583	14168
+VRR_J_D_SAMECENTER	1055	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3583	14168
+VRR_J_D_SAMECENTER	1062	for (int g = 0; g < TB; ++g) {	0	0	NO		3583	14168
+VRR_J_D_SAMECENTER	1076	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3583	14168
+VRR_J_F_SAMECENTER	426	for (int g = 0; g < n; ++g) {	16	0	yes		5638	22376
+VRR_J_F_SAMECENTER	1651	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		5638	22376
+VRR_J_F_SAMECENTER	1658	for (int g = 0; g < TB; ++g) {	0	0	NO		5638	22376
+VRR_J_F_SAMECENTER	1672	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		5638	22376
+VRR_J_G_SAMECENTER	607	for (int g = 0; g < n; ++g) {	8	4	NO		12628	14242
+VRR_J_G_SAMECENTER	2339	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		12628	14242
+VRR_J_G_SAMECENTER	2346	for (int g = 0; g < TB; ++g) {	0	0	NO		12628	14242
+VRR_J_G_SAMECENTER	2360	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		12628	14242
+VRR_J_H_SAMECENTER	826	for (int g = 0; g < n; ++g) {	8	4	NO		17746	19938
+VRR_J_H_SAMECENTER	3203	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		17746	19938
+VRR_J_H_SAMECENTER	3210	for (int g = 0; g < TB; ++g) {	0	0	NO		17746	19938
+VRR_J_H_SAMECENTER	3224	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		17746	19938
+VRR_J_P	183	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	4124	16200
+VRR_J_P	785	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		4124	16200
+VRR_J_P	792	for (int g = 0; g < TB; ++g) {	0	0	NO		4124	16200
+VRR_J_P	806	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		4124	16200
+VRR_J_P_SAMECENTER	170	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2308	9088
+VRR_J_P_SAMECENTER	653	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2308	9088
+VRR_J_P_SAMECENTER	660	for (int g = 0; g < TB; ++g) {	0	0	NO		2308	9088
+VRR_J_P_SAMECENTER	674	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2308	9088
+VRR_J_S	106	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2236	8752
+VRR_J_S	401	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2236	8752
+VRR_J_S	408	for (int g = 0; g < TB; ++g) {	0	0	NO		2236	8752
+VRR_J_S	422	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2236	8752
+VRR_J_SP	221	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	4320	16975
+VRR_J_SP	864	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		4320	16975
+VRR_J_SP	871	for (int g = 0; g < TB; ++g) {	0	0	NO		4320	16975
+VRR_J_SP	885	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		4320	16975
+VRR_J_SP_SAMECENTER	208	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2952	11712
+VRR_J_SP_SAMECENTER	821	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2952	11712
+VRR_J_SP_SAMECENTER	828	for (int g = 0; g < TB; ++g) {	0	0	NO		2952	11712
+VRR_J_SP_SAMECENTER	842	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2952	11712
+VRR_J_SS	144	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2420	9488
+VRR_J_SS	482	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2420	9488
+VRR_J_SS	489	for (int g = 0; g < TB; ++g) {	0	0	NO		2420	9488
+VRR_J_SS	503	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2420	9488
+VRR_J_SS_SAMECENTER	133	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1388	5424
+VRR_J_SS_SAMECENTER	438	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1388	5424
+VRR_J_SS_SAMECENTER	445	for (int g = 0; g < TB; ++g) {	0	0	NO		1388	5424
+VRR_J_SS_SAMECENTER	459	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1388	5424
+VRR_J_S_SAMECENTER	95	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1184	4584
+VRR_J_S_SAMECENTER	327	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1184	4584
+VRR_J_S_SAMECENTER	334	for (int g = 0; g < TB; ++g) {	0	0	NO		1184	4584
+VRR_J_S_SAMECENTER	348	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1184	4584
+VRR_K_D_SAMECENTER	336	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	5458	21656
+VRR_K_D_SAMECENTER	1471	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		5458	21656
+VRR_K_D_SAMECENTER	1478	for (int g = 0; g < TB; ++g) {	0	0	NO		5458	21656
+VRR_K_D_SAMECENTER	1492	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		5458	21656
+VRR_K_F_SAMECENTER	517	for (int g = 0; g < n; ++g) {	16	0	yes		7960	31457
+VRR_K_F_SAMECENTER	2159	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		7960	31457
+VRR_K_F_SAMECENTER	2166	for (int g = 0; g < TB; ++g) {	0	0	NO		7960	31457
+VRR_K_F_SAMECENTER	2180	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		7960	31457
+VRR_K_G_SAMECENTER	745	for (int g = 0; g < n; ++g) {	8	4	NO		17424	19945
+VRR_K_G_SAMECENTER	3041	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		17424	19945
+VRR_K_G_SAMECENTER	3048	for (int g = 0; g < TB; ++g) {	0	0	NO		17424	19945
+VRR_K_G_SAMECENTER	3062	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		17424	19945
+VRR_K_P_SAMECENTER	198	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3423	13520
+VRR_K_P_SAMECENTER	893	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3423	13520
+VRR_K_P_SAMECENTER	900	for (int g = 0; g < TB; ++g) {	0	0	NO		3423	13520
+VRR_K_P_SAMECENTER	914	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3423	13520
+VRR_K_S	117	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3210	12616
+VRR_K_S	510	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3210	12616
+VRR_K_S	517	for (int g = 0; g < TB; ++g) {	0	0	NO		3210	12616
+VRR_K_S	531	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3210	12616
+VRR_K_SP_SAMECENTER	246	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	4573	18112
+VRR_K_SP_SAMECENTER	1141	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		4573	18112
+VRR_K_SP_SAMECENTER	1148	for (int g = 0; g < TB; ++g) {	0	0	NO		4573	18112
+VRR_K_SP_SAMECENTER	1162	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		4573	18112
+VRR_K_SS	164	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3406	13400
+VRR_K_SS	605	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3406	13400
+VRR_K_SS	612	for (int g = 0; g < TB; ++g) {	0	0	NO		3406	13400
+VRR_K_SS	626	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3406	13400
+VRR_K_SS_SAMECENTER	155	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2202	8553
+VRR_K_SS_SAMECENTER	579	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2202	8553
+VRR_K_SS_SAMECENTER	586	for (int g = 0; g < TB; ++g) {	0	0	NO		2202	8553
+VRR_K_SS_SAMECENTER	600	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2202	8553
+VRR_K_S_SAMECENTER	108	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	1980	7665
+VRR_K_S_SAMECENTER	486	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		1980	7665
+VRR_K_S_SAMECENTER	493	for (int g = 0; g < TB; ++g) {	0	0	NO		1980	7665
+VRR_K_S_SAMECENTER	507	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		1980	7665
+VRR_L_D_SAMECENTER	397	for (int g = 0; g < n; ++g) {	16	0	yes		7720	30498
+VRR_L_D_SAMECENTER	1919	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		7720	30498
+VRR_L_D_SAMECENTER	1926	for (int g = 0; g < TB; ++g) {	0	0	NO		7720	30498
+VRR_L_D_SAMECENTER	1940	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		7720	30498
+VRR_L_F_SAMECENTER	620	for (int g = 0; g < n; ++g) {	8	4	NO		16924	19944
+VRR_L_F_SAMECENTER	2791	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		16924	19944
+VRR_L_F_SAMECENTER	2798	for (int g = 0; g < TB; ++g) {	0	0	NO		16924	19944
+VRR_L_F_SAMECENTER	2812	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		16924	19944
+VRR_L_P_SAMECENTER	231	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	5248	20816
+VRR_L_P_SAMECENTER	1261	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		5248	20816
+VRR_L_P_SAMECENTER	1268	for (int g = 0; g < TB; ++g) {	0	0	NO		5248	20816
+VRR_L_P_SAMECENTER	1282	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		5248	20816
+VRR_L_SP_SAMECENTER	289	for (int g = 0; g < n; ++g) {	16	0	yes		6491	25589
+VRR_L_SP_SAMECENTER	1497	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		6491	25589
+VRR_L_SP_SAMECENTER	1504	for (int g = 0; g < TB; ++g) {	0	0	NO		6491	25589
+VRR_L_SP_SAMECENTER	1518	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		6491	25589
+VRR_L_SS_SAMECENTER	176	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3014	11813
+VRR_L_SS_SAMECENTER	731	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3014	11813
+VRR_L_SS_SAMECENTER	738	for (int g = 0; g < TB; ++g) {	0	0	NO		3014	11813
+VRR_L_SS_SAMECENTER	752	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3014	11813
+VRR_L_S_SAMECENTER	119	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	2746	10739
+VRR_L_S_SAMECENTER	618	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		2746	10739
+VRR_L_S_SAMECENTER	625	for (int g = 0; g < TB; ++g) {	0	0	NO		2746	10739
+VRR_L_S_SAMECENTER	639	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		2746	10739
+VRR_M_D_SAMECENTER	466	for (int g = 0; g < n; ++g) {	16	0	yes		10680	42544
+VRR_M_D_SAMECENTER	2483	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		10680	42544
+VRR_M_D_SAMECENTER	2490	for (int g = 0; g < TB; ++g) {	0	0	NO		10680	42544
+VRR_M_D_SAMECENTER	2504	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		10680	42544
+VRR_M_P_SAMECENTER	266	for (int g = 0; g < n; ++g) {	16	0	yes		7318	28953
+VRR_M_P_SAMECENTER	1576	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		7318	28953
+VRR_M_P_SAMECENTER	1583	for (int g = 0; g < TB; ++g) {	0	0	NO		7318	28953
+VRR_M_P_SAMECENTER	1597	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		7318	28953
+VRR_M_SP_SAMECENTER	335	for (int g = 0; g < n; ++g) {	16	0	yes		8426	33384
+VRR_M_SP_SAMECENTER	1847	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		8426	33384
+VRR_M_SP_SAMECENTER	1854	for (int g = 0; g < TB; ++g) {	0	0	NO		8426	33384
+VRR_M_SP_SAMECENTER	1868	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		8426	33384
+VRR_M_SS_SAMECENTER	201	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	4064	15960
+VRR_M_SS_SAMECENTER	912	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		4064	15960
+VRR_M_SS_SAMECENTER	919	for (int g = 0; g < TB; ++g) {	0	0	NO		4064	15960
+VRR_M_SS_SAMECENTER	933	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		4064	15960
+VRR_M_S_SAMECENTER	133	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	3746	14712
+VRR_M_S_SAMECENTER	777	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		3746	14712
+VRR_M_S_SAMECENTER	784	for (int g = 0; g < TB; ++g) {	0	0	NO		3746	14712
+VRR_M_S_SAMECENTER	798	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		3746	14712
+VRR_N_P_SAMECENTER	305	for (int g = 0; g < n; ++g) {	16	0	yes		9424	37292
+VRR_N_P_SAMECENTER	1940	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		9424	37292
+VRR_N_P_SAMECENTER	1947	for (int g = 0; g < TB; ++g) {	0	0	NO		9424	37292
+VRR_N_P_SAMECENTER	1961	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		9424	37292
+VRR_N_SP_SAMECENTER	385	for (int g = 0; g < n; ++g) {	8	4	NO		16288	20531
+VRR_N_SP_SAMECENTER	2261	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		16288	20531
+VRR_N_SP_SAMECENTER	2268	for (int g = 0; g < TB; ++g) {	0	0	NO		16288	20531
+VRR_N_SP_SAMECENTER	2282	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		16288	20531
+VRR_N_SS_SAMECENTER	226	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	5332	21028
+VRR_N_SS_SAMECENTER	1123	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		5332	21028
+VRR_N_SS_SAMECENTER	1130	for (int g = 0; g < TB; ++g) {	0	0	NO		5332	21028
+VRR_N_SS_SAMECENTER	1144	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		5332	21028
+VRR_N_S_SAMECENTER	146	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	4960	19538
+VRR_N_S_SAMECENTER	964	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		4960	19538
+VRR_N_S_SAMECENTER	971	for (int g = 0; g < TB; ++g) {	0	0	NO		4960	19538
+VRR_N_S_SAMECENTER	985	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		4960	19538
+VRR_O_SS_SAMECENTER	255	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	6882	27153
+VRR_O_SS_SAMECENTER	1371	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		6882	27153
+VRR_O_SS_SAMECENTER	1378	for (int g = 0; g < TB; ++g) {	0	0	NO		6882	27153
+VRR_O_SS_SAMECENTER	1392	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		6882	27153
+VRR_O_S_SAMECENTER	162	for (int g = 0; g < n; ++g) {	16	0	yes	not vectorized: complicated access pattern.	6452	25432
+VRR_O_S_SAMECENTER	1186	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		6452	25432
+VRR_O_S_SAMECENTER	1193	for (int g = 0; g < TB; ++g) {	0	0	NO		6452	25432
+VRR_O_S_SAMECENTER	1207	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		6452	25432
+VRR_P_P	72	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	202	770
+VRR_P_P	139	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		202	770
+VRR_P_P	146	for (int g = 0; g < TB; ++g) {	0	0	NO		202	770
+VRR_P_P	160	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		202	770
+VRR_P_P_SAMECENTER	60	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	156	576
+VRR_P_P_SAMECENTER	110	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		156	576
+VRR_P_P_SAMECENTER	117	for (int g = 0; g < TB; ++g) {	0	0	NO		156	576
+VRR_P_P_SAMECENTER	131	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		156	576
+VRR_P_S	61	for (int g = 0; g < n; ++g) {	22	0	yes	not vectorized: complicated access pattern.	60	540
+VRR_P_S	109	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		60	540
+VRR_P_S	116	for (int g = 0; g < TB; ++g) {	0	0	NO		60	540
+VRR_P_S	130	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		60	540
+VRR_P_SS	66	for (int g = 0; g < n; ++g) {	22	0	yes	not vectorized: complicated access pattern.	84	510
+VRR_P_SS	118	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		84	510
+VRR_P_SS	125	for (int g = 0; g < TB; ++g) {	0	0	NO		84	510
+VRR_P_SS	139	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		84	510
+VRR_P_SS_SAMECENTER	56	for (int g = 0; g < n; ++g) {	22	0	yes	not vectorized: complicated access pattern.	60	360
+VRR_P_SS_SAMECENTER	102	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		60	360
+VRR_P_SS_SAMECENTER	109	for (int g = 0; g < TB; ++g) {	0	0	NO		60	360
+VRR_P_SS_SAMECENTER	123	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		60	360
+VRR_P_S_SAMECENTER	51	for (int g = 0; g < n; ++g) {	22	0	yes	not vectorized: complicated access pattern.	24	222
+VRR_P_S_SAMECENTER	90	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		24	222
+VRR_P_S_SAMECENTER	97	for (int g = 0; g < TB; ++g) {	0	0	NO		24	222
+VRR_P_S_SAMECENTER	111	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		24	222
+VRR_SP_P	77	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	226	890
+VRR_SP_P	151	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		226	890
+VRR_SP_P	158	for (int g = 0; g < TB; ++g) {	0	0	NO		226	890
+VRR_SP_P	172	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		226	890
+VRR_SP_P_SAMECENTER	65	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	108	606
+VRR_SP_P_SAMECENTER	119	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		108	606
+VRR_SP_P_SAMECENTER	126	for (int g = 0; g < TB; ++g) {	0	0	NO		108	606
+VRR_SP_P_SAMECENTER	140	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		108	606
+VRR_SP_S	64	for (int g = 0; g < n; ++g) {	22	0	yes	not vectorized: complicated access pattern.	68	410
+VRR_SP_S	114	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		68	410
+VRR_SP_S	121	for (int g = 0; g < TB; ++g) {	0	0	NO		68	410
+VRR_SP_S	135	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		68	410
+VRR_SP_SP	81	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	242	970
+VRR_SP_SP	159	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		242	970
+VRR_SP_SP	166	for (int g = 0; g < TB; ++g) {	0	0	NO		242	970
+VRR_SP_SP	180	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		242	970
+VRR_SP_SP_SAMECENTER	69	for (int g = 0; g < n; ++g) {	20	0	yes	not vectorized: complicated access pattern.	124	710
+VRR_SP_SP_SAMECENTER	130	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		124	710
+VRR_SP_SP_SAMECENTER	137	for (int g = 0; g < TB; ++g) {	0	0	NO		124	710
+VRR_SP_SP_SAMECENTER	151	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		124	710
+VRR_SP_SS	68	for (int g = 0; g < n; ++g) {	22	0	yes	not vectorized: complicated access pattern.	100	456
+VRR_SP_SS	122	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		100	456
+VRR_SP_SS	129	for (int g = 0; g < TB; ++g) {	0	0	NO		100	456
+VRR_SP_SS	143	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		100	456
+VRR_SP_SS_SAMECENTER	59	for (int g = 0; g < n; ++g) {	22	0	yes	not vectorized: complicated access pattern.	76	460
+VRR_SP_SS_SAMECENTER	107	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		76	460
+VRR_SP_SS_SAMECENTER	114	for (int g = 0; g < TB; ++g) {	0	0	NO		76	460
+VRR_SP_SS_SAMECENTER	128	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		76	460
+VRR_SP_S_SAMECENTER	55	for (int g = 0; g < n; ++g) {	22	0	yes	not vectorized: complicated access pattern.	32	280
+VRR_SP_S_SAMECENTER	96	for (int g = 0; g < TB; ++g) dst[g] = src[g];	0	0	NO		32	280
+VRR_SP_S_SAMECENTER	103	for (int g = 0; g < TB; ++g) {	0	0	NO		32	280
+VRR_SP_S_SAMECENTER	117	for (int g = 0; g < gb_size; ++g) dst[g] = src[g];	0	0	NO		32	280

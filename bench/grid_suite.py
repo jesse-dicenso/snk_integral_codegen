@@ -2,13 +2,16 @@
 #   Every kernel on a real molecular grid: integrals per second per (LA, LB, nprim, precision, center,
 #   kernel type), to choose the fastest kernel of each case (EXPERIMENTAL, see bench/README.md).
 #
-#   python bench/grid_suite.py                        everything, into bench/results/zen5/frame_rotation/gb<N>/
+#   python bench/grid_suite.py --gb 128,192                 the final kernels against the original and the previous
+#                                                           ones, into bench/results/zen5/simplified/gb<N>/
+#   python bench/grid_suite.py --types methods --gb 192 --work bench/grid_work/simp_methods \
+#                              --results bench/results/zen5/simplified/methods      every generator option forced
 #   python bench/grid_suite.py --kernels D:SP:0,G:G:1 --work /tmp/w --results /tmp/r     a few pairs
 #
 #   Phases (--phases, each cached in the work directory where possible):
-#     gen    generate the kernels: VRR / HRR, VRR_FR / HRR_FR (frame rotation, different centers), VRR_SHG / HRR_SHG
-#            (solid-harmonic separation, same center) of the working tree and ORIG_VRR / ORIG_HRR (original
-#            generator, common.ORIGINAL_COMMIT), one subprocess per kernel
+#     gen    generate the kernels of --types (TYPES below: the working tree's VRR / HRR / HRR_FR, the original
+#            generator's (ORIG_*, common.ORIGINAL_COMMIT), the previous generator's (PREV_*, PREV_COMMIT) and the
+#            working tree's kernels with one generator option forced), one subprocess per kernel
 #     build  compile one translation unit per kernel, link one executable per (pair, center, instance);
 #            instances differ in code padding, heap and stack offsets
 #     check  every kernel against ORIG_VRR in long double on the first grid batch and on one near the pair
@@ -26,7 +29,6 @@
 import argparse
 import concurrent.futures as cf
 import csv
-import glob
 import os
 import shlex
 import statistics
@@ -34,8 +36,8 @@ import subprocess
 import sys
 import time
 
-from common import BENCH_DIR, REPO_DIR, generate_command, has_hrr, kernel_name, kernel_sizes, multishell
-from sweep import DEFAULT_FLAGS, call_expr, file_hash, padding_objects, run_pool, variant_src_dir, write_if_changed
+from common import BENCH_DIR, generate_command, has_hrr, kernel_name, kernel_sizes, multishell
+from sweep import DEFAULT_FLAGS, VARIANTS, call_expr, file_hash, padding_objects, run_pool, variant_src_dir, write_if_changed
 
 GRID = os.path.join(BENCH_DIR, "grid_c16_50-194.txt")
 HARNESS = os.path.join(BENCH_DIR, "grid_harness.h")
@@ -43,8 +45,25 @@ HARNESS_FLAGS = "-std=c++14 -O3 -march=native"     # no -ffast-math: the checks 
 REF_FLAGS = "-std=c++14 -O1"                        # long double reference of the checks
 LETTERS = "SPDFGHIJKLMNO"
 # kernel type in the results -> (sweep.py variant, generator kind)
-TYPES = {"VRR": ("ng", "VRR"), "HRR": ("ng", "HRR"), "VRR_FR": ("ng", "VRR_FR"), "HRR_FR": ("ng", "HRR_FR"),
-         "VRR_SHG": ("ng", "VRR_SHG"), "HRR_SHG": ("ng", "HRR_SHG"), "ORIG_VRR": ("orig", "VRR"), "ORIG_HRR": ("orig", "HRR")}
+ALL_TYPES = {
+    "VRR": ("ng", "VRR"), "HRR": ("ng", "HRR"), "HRR_FR": ("ng", "HRR_FR"),                 # working tree, defaults
+    "ORIG_VRR": ("orig", "VRR"), "ORIG_HRR": ("orig", "HRR"),                               # original generator
+    "PREV_VRR": ("prev", "VRR"), "PREV_HRR": ("prev", "HRR"),                               # previous generator (sweep.py)
+    # one option forced (the defaults choose per kernel: 'auto')
+    "VRR_CSE": ("ng_cse", "VRR"), "VRR_DAG": ("ng_dag", "VRR"), "VRR_HGP": ("ng_hgp", "VRR"),
+    "VRR_END": ("ng_end", "VRR"), "VRR_GREEDY": ("ng_greedy", "VRR"),
+    "HRR_CSE": ("ng_cse", "HRR"), "HRR_DAG": ("ng_dag", "HRR"),                             # method: the base integrals
+    "HRR_STEP_CSE": ("ng_hrr_cse", "HRR"), "HRR_STEP_DAG": ("ng_hrr_dag", "HRR"),           # hrr_method: the HRR step
+    "HRR_END": ("ng_end", "HRR"), "HRR_GREEDY": ("ng_greedy", "HRR"),
+    "HRR_FR_END": ("ng_end", "HRR_FR"), "HRR_FR_GREEDY": ("ng_greedy", "HRR_FR"),
+}
+# kernels of earlier generators rely on '#pragma omp simd', which GCC ignores without OpenMP flags (not used since
+# round 2 of frame_rotation): their sources get 'GCC ivdep' instead, the same assertion, so that they are vectorized
+# as they were in their rounds (see codegen.SIMD_MACRO)
+PRAGMA_SWAP = ("orig", "prev")
+TYPE_SETS = {"main": "VRR,HRR,HRR_FR,ORIG_VRR,ORIG_HRR,PREV_VRR,PREV_HRR",
+             "methods": "VRR,HRR,HRR_FR,ORIG_VRR," + ",".join(t for t, (v, _) in ALL_TYPES.items() if v.startswith("ng_"))}
+TYPES = {}          # the types of this run (--types)
 KEYS = ["LA", "LB", "nprim", "precision", "center", "kernel"]
 CENTER = {False: "different", True: "same"}
 
@@ -60,9 +79,9 @@ def all_pairs(lmax, same):
     return out
 
 def entries(pair):
-    """[(type, (kind, A, B, same))] of the kernels of a pair"""
+    """[(type, (kind, A, B, same))] of the kernels of a pair ('hgp' is 'dag' for the same center: not repeated)"""
     A, B, sc = pair
-    return [(t, (kind, A, B, sc)) for t, (_, kind) in TYPES.items() if has_hrr(kind, A, B, sc)]
+    return [(t, (kind, A, B, sc)) for t, (v, kind) in TYPES.items() if has_hrr(kind, A, B, sc) and not (sc and v == "ng_hgp")]
 
 def pair_name(pair):
     return f"{pair[0]}_{pair[1]}" + ("_SAMECENTER" if pair[2] else "")
@@ -73,12 +92,7 @@ def cost(kernel):
     n = kernel_sizes("VRR", A, B, sc)[0]
     return n * n * (1 if sc else 10) * (1 if kind == "VRR" else 0.2)
 
-def source_dir(work, variant):
-    gdir, sdir = variant_src_dir(work, variant)
-    if variant != "orig":                         # the stored recursion plans are generator input as well
-        plans = [open(p, "rb").read() for p in sorted(glob.glob(os.path.join(REPO_DIR, "paths", "*.json")))]
-        sdir += "-" + file_hash(*plans)
-    return gdir, sdir
+source_dir = variant_src_dir
 
 def phase_gen(work, pairs, jobs):
     tasks = []
@@ -88,7 +102,10 @@ def phase_gen(work, pairs, jobs):
             os.makedirs(sdir, exist_ok=True)
             stamp = os.path.join(sdir, kernel_name(*k) + ".ok")
             if not os.path.exists(stamp):
-                gen = " ".join(shlex.quote(a) for a in generate_command(gdir, sdir, [k], {}))
+                gen = " ".join(shlex.quote(a) for a in generate_command(gdir, sdir, [k], VARIANTS[TYPES[t][0]][1]))
+                if TYPES[t][0] in PRAGMA_SWAP:
+                    src = shlex.quote(os.path.join(sdir, kernel_name(*k) + ".C"))
+                    gen += f" && sed -i 's/#pragma omp simd/#pragma GCC ivdep/' {src}"
                 tasks.append((cost(k), f"{t} {kernel_name(*k)}", ["sh", "-c", f"{gen} && touch {shlex.quote(stamp)}"], None))
     tasks.sort(key=lambda x: -x[0])
     print(f"gen: {len(tasks)} kernels to generate", flush=True)
@@ -313,9 +330,12 @@ def main():
     ap.add_argument("--grid", default=GRID)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 4))
     ap.add_argument("--phases", default="gen,build,check,run,csv")
-    ap.add_argument("--work", default=os.path.join(BENCH_DIR, "grid_work", "fr"), help="work directory (sources, objects, raw timings)")
-    ap.add_argument("--results", default=os.path.join(BENCH_DIR, "results", "zen5", "frame_rotation"))
+    ap.add_argument("--types", default="main", help=f"kernel types (comma list from {', '.join(ALL_TYPES)}) or a set: "
+                    + "; ".join(f"{k} = {v}" for k, v in TYPE_SETS.items()))
+    ap.add_argument("--work", default=os.path.join(BENCH_DIR, "grid_work", "simp"), help="work directory (sources, objects, raw timings)")
+    ap.add_argument("--results", default=os.path.join(BENCH_DIR, "results", "zen5", "simplified"))
     args = ap.parse_args()
+    TYPES.update((t, ALL_TYPES[t]) for t in TYPE_SETS.get(args.types, args.types).split(","))
     args.work, args.results, args.grid = map(os.path.abspath, (args.work, args.results, args.grid))
     if args.kernels:
         pairs = [(a, b, s == "1") for a, b, s in (k.split(":") for k in args.kernels.split(","))]

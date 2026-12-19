@@ -25,9 +25,9 @@ from matplotlib.patches import Rectangle
 from PIL import Image
 
 BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
-BASE = [("ORIG_VRR", "orig. VRR"), ("ORIG_HRR", "orig. HRR"), ("VRR", "VRR"), ("HRR", "HRR")]
-KERNELS = {"different": BASE + [("VRR_FR", "VRR+FR"), ("HRR_FR", "HRR+FR")],
-           "same": BASE + [("VRR_SHG", "VRR+SHG"), ("HRR_SHG", "HRR+SHG")]}
+BASE = [("ORIG_VRR", "orig. VRR"), ("ORIG_HRR", "orig. HRR"), ("PREV_VRR", "prev. VRR"), ("PREV_HRR", "prev. HRR"),
+        ("VRR", "VRR"), ("HRR", "HRR")]
+KERNELS = {"different": BASE + [("HRR_FR", "HRR+FR")], "same": BASE}
 GROUPS = [("different", "FP64", "Greens"), ("different", "FP32", "Blues"), ("same", "FP64", "Oranges"), ("same", "FP32", "Purples")]
 
 def truncated_cmap(name):
@@ -49,15 +49,16 @@ def pivot(df, nprim):
 
 def draw(mean, sd, title, path, dpi):
     W, W0, H = 1.2, 0.85, 0.24                      # cell width, index width, row height (inches)
-    nr, nk = len(mean), len(BASE) + 2
+    nr = len(mean)
     width, height = W0 + W * mean.shape[1], H * (nr + 4.4)
     fig = plt.figure(figsize=(width, height))
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_xlim(0, width); ax.set_ylim(height, 0); ax.axis("off")
     ax.text(0.1, 0.6 * H, title, va="center", fontsize=11, weight="bold")
     top = 1.2 * H
-    for g, (center, prec, cmap_name) in enumerate(GROUPS):
-        cmap, x0 = truncated_cmap(cmap_name), W0 + g * nk * W
+    x0 = W0
+    for center, prec, cmap_name in GROUPS:
+        cmap, nk = truncated_cmap(cmap_name), len(KERNELS[center])
         ax.add_patch(Rectangle((x0, top), nk * W, H, color=cmap(0.6), lw=0))
         ax.text(x0 + nk * W / 2, top + H / 2, f"{center} center, {prec}", ha="center", va="center", fontsize=10, weight="bold")
         for j, (_, label) in enumerate(KERNELS[center]):
@@ -78,11 +79,12 @@ def draw(mean, sd, title, path, dpi):
                 ax.text(x0 + (j + 0.5) * W, y + H / 2, fmt(v[j], s[j]) if ok[j] else "NI", ha="center", va="center", fontsize=8.5,
                         weight="bold" if j == best else "normal")
         ax.plot([x0, x0], [top, top + (2 + nr) * H], color="black", lw=0.8)
+        x0 += nk * W
     for i, p in enumerate(mean.index):
         ax.text(W0 / 2, top + (2.5 + i) * H, p, ha="center", va="center", fontsize=9, weight="bold")
     ax.plot([0, width], [top + 2 * H] * 2, color="black", lw=0.8)
-    ax.text(0.1, top + (2.6 + nr) * H, "Integrals per second, mean ± standard deviation. FR: frame rotation (different centers), "
-            "SHG: solid-harmonic separation (same center). Bold: fastest kernel. NI: no such kernel.",
+    ax.text(0.1, top + (2.6 + nr) * H, "Integrals per second, mean ± standard deviation. FR: frame rotation (different centers); "
+            "prev.: the generator before round 2 of frame_rotation. Bold: fastest kernel. NI: no such kernel.",
             va="center", fontsize=8.5)
     buf = io.BytesIO()
     fig.savefig(buf, dpi=dpi)
@@ -91,10 +93,10 @@ def draw(mean, sd, title, path, dpi):
 
 def main():
     ap = argparse.ArgumentParser(description="Tables of the grid suite's results (see the top of this file)")
-    ap.add_argument("files", nargs="*", help="average.csv files (default: every one under bench/results/zen5/frame_rotation)")
+    ap.add_argument("files", nargs="*", help="average.csv files (default: every gb* one under bench/results/zen5/simplified)")
     ap.add_argument("--dpi", type=int, default=200)
     args = ap.parse_args()
-    files = args.files or sorted(glob.glob(os.path.join(BENCH_DIR, "results", "zen5", "frame_rotation", "gb*", "average.csv")))
+    files = args.files or sorted(glob.glob(os.path.join(BENCH_DIR, "results", "zen5", "simplified", "gb*", "average.csv")))
     for f in files:
         df = pd.read_csv(f)
         gb = os.path.basename(os.path.dirname(os.path.abspath(f))).replace("gb", "")

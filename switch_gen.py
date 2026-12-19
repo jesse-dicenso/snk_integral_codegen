@@ -7,22 +7,21 @@
 #   Kernel id (uint32_t), from bit 0:
 #     bits  0-1   multishell flags: bit 0 = shell B is a multishell (SP, SS), bit 1 = shell A
 #     bit   2     1 = HRR kernel, 0 = VRR kernel
-#     bit   3     1 = the second algorithm: frame rotation (*_FR) for different centers, the solid-harmonic
-#                 separation (*_SAMECENTER_SHG) for the same center; 0 = the Obara-Saika kernels
+#     bit   3     1 = frame rotation (HRR_FR_*, different centers only), 0 = the Obara-Saika kernels
 #     bit   4     1 = same center, 0 = different centers
 #     bits  5-17  L mask of shell B: bit L set for every L in the (multi)shell (S = 1, P = 10, SP = 11, ...;
 #                 SS is the S mask with its multishell flag)
 #     bits 18-30  L mask of shell A
 #   LA >= LB (the highest L of each multishell). The switch has one case per (pair, center, kernel) for
 #   different centers with LA + LB <= --lmax-diff and the same center with LA + LB <= --lmax-same: VRR, HRR and
-#   HRR_FR (for both values of the HRR bit: VRR_FR is never the fastest and has no case) for different centers,
-#   VRR, HRR, VRR_SHG and HRR_SHG for the same center; a pair without an OS HRR kernel (LB = 0) takes the VRR kernel
-#   for both values of the HRR bit when bit 3 is clear. S|S-type pairs (S|S, S|SS, SS|S, SS|SS: contract_SS) have a label
-#   for every value of the flag bits and the general kernel is the default; their calls are left to the host
-#   (placeholder comments). snk_kernel_id() returns UINT32_MAX for shells and pairs without a case.
+#   HRR_FR (for both values of the HRR bit) for different centers, VRR and HRR for the same center; a pair without
+#   an OS HRR kernel (LB = 0) takes the VRR kernel for both values of the HRR bit. S|S-type pairs (S|S, S|SS, SS|S,
+#   SS|SS: contract_SS) have a label for every value of the flag bits and the general kernel is the default; their
+#   calls are left to the host (placeholder comments). snk_kernel_id() returns UINT32_MAX for shells and pairs
+#   without a case.
 #
 #   The OS HRR cases size the base buffer with resize() (the kernels keep their base integrals on the stack and
-#   do not use it); the FR / SHG HRR kernels take the argument too but never use it.
+#   do not use it); the HRR_FR kernels take the argument too but never use it.
 #
 
 import argparse
@@ -30,7 +29,7 @@ import sys
 
 LETTERS = "SPDFGHIJKLMNO"
 MULTI = {"SS": (0, 0), "SP": (0, 1)}
-BITS = {"ms_B": 0, "ms_A": 1, "hrr": 2, "alt": 3, "same": 4, "mask_B": 5, "mask_A": 18}
+BITS = {"ms_B": 0, "ms_A": 1, "hrr": 2, "fr": 3, "same": 4, "mask_B": 5, "mask_A": 18}
 NBITS = 31
 
 def shells(name):
@@ -45,9 +44,9 @@ def mask(name):
         m |= 1 << L
     return m
 
-def kernel_id(A, B, same, hrr, alt, bits=BITS):
+def kernel_id(A, B, same, hrr, fr, bits=BITS):
     return ((A in MULTI) << bits["ms_A"] | (B in MULTI) << bits["ms_B"] | int(hrr) << bits["hrr"]
-            | (int(alt) << bits["alt"] if "alt" in bits else 0) | int(same) << bits["same"]
+            | int(fr) << bits["fr"] | int(same) << bits["same"]
             | mask(B) << bits["mask_B"] | mask(A) << bits["mask_A"])
 
 def n_hrr_base(A, B, same):
@@ -84,11 +83,11 @@ def pairs(lmax_diff, lmax_same):
 def has_hrr(A, B):
     return lmax(A) > 0 and lmax(B) > 0
 
-def kernel_name(prefix, kind, A, B, same):
-    base, _, alt = kind.partition("_")          # VRR, HRR, VRR_FR, HRR_FR, VRR_SHG, HRR_SHG
-    return f"{prefix}{base}_{A}_{B}" + ("_SAMECENTER" if same else "") + (f"_{alt}" if alt else "")
+def kernel_name(kind, A, B, same):
+    """VRR_A_B, HRR_A_B (+ _SAMECENTER), HRR_FR_A_B"""
+    return f"{kind}_{A}_{B}" + ("_SAMECENTER" if same else "")
 
-def call(prefix, kind, A, B, same, nbase=None):
+def call(kind, A, B, same, nbase=None):
     hrr = kind.startswith("HRR")
     args = ["integrals"] + (["m_base_integrals.data()"] if hrr else []) + ["boys", "zeta", "PGx", "PGy", "PGz"]
     if not same:
@@ -99,10 +98,10 @@ def call(prefix, kind, A, B, same, nbase=None):
     lines = []
     if kind == "HRR":
         lines.append(f"m_base_integrals.resize({nbase}*gb_size);")
-    lines.append(f"{kernel_name(prefix, kind, A, B, same)}<T>({', '.join(args)});" + ("   // base_integrals not used" if hrr and kind != "HRR" else ""))
+    lines.append(f"{kernel_name(kind, A, B, same)}<T>({', '.join(args)});" + ("   // base_integrals not used" if kind == "HRR_FR" else ""))
     return lines
 
-def switch_cases(lmax_diff=8, lmax_same=12, prefix="OS_", bits=BITS, nbits=NBITS):
+def switch_cases(lmax_diff=8, lmax_same=12, bits=BITS, nbits=NBITS):
     """[(label ids, comment per label, body lines)] of every case group, and the switch text"""
     groups = []
     lit = lambda v: "0b" + format(v, f"0{nbits}b")
@@ -110,12 +109,12 @@ def switch_cases(lmax_diff=8, lmax_same=12, prefix="OS_", bits=BITS, nbits=NBITS
     text = ["switch (KERNEL_ID) {", "    // S-S"]
     for same in (False, True):
         where = "same centers" if same else "different centers"
-        for alt in (False, True):
+        for fr in ((False,) if same else (False, True)):
             for h in (False, True):
                 for A in ("S", "SS"):
                     for B in ("S", "SS"):
-                        kind = ("HRR" if h else "VRR") + (("_SHG" if same else "_FR") if alt else "")
-                        text.append(f"    case {lit(kernel_id(A, B, same, h, alt, bits))} : // {A}-{B}, {where}, {kind}")
+                        kind = ("HRR" if h else "VRR") + ("_FR" if fr else "")
+                        text.append(f"    case {lit(kernel_id(A, B, same, h, fr, bits))} : // {A}-{B}, {where}, {kind}")
     text += ["        // contract_SS (not generated): insert the call here", "        break;", ""]
     for A, B, centers in pairs(lmax_diff, lmax_same):
         text.append(f"    // {A}-{B}")
@@ -124,14 +123,12 @@ def switch_cases(lmax_diff=8, lmax_same=12, prefix="OS_", bits=BITS, nbits=NBITS
             kinds = [("VRR", False, [False] if has_hrr(A, B) else [False, True])]
             if has_hrr(A, B):
                 kinds.append(("HRR", False, [True]))
-            if same:
-                kinds += [("VRR_SHG", True, [False]), ("HRR_SHG", True, [True])]
-            else:       # no VRR_FR (never the fastest): the FR bit selects HRR_FR for both values of the HRR bit
+            if not same:        # the FR bit selects HRR_FR for both values of the HRR bit
                 kinds += [("HRR_FR", True, [False, True])]
             for kind, a, hrr_bits in kinds:
                 ids = [kernel_id(A, B, same, h, a, bits) for h in hrr_bits]
                 comments = [f"{where}, {kind}" + (" (VRR/HRR bit ignored)" if len(hrr_bits) > 1 else "") for _ in ids]
-                body = call(prefix, kind, A, B, same, n_hrr_base(A, B, same))
+                body = call(kind, A, B, same, n_hrr_base(A, B, same))
                 groups.append((ids, (kind, A, B, same), body))
                 for i, c in zip(ids, comments):
                     text.append(f"    case {lit(i)} : // {c}")
@@ -147,15 +144,15 @@ def switch_cases(lmax_diff=8, lmax_same=12, prefix="OS_", bits=BITS, nbits=NBITS
 #                                   #
 #####################################
 
-ID_FUNCTION = r"""// Kernel id for the switch below, with the simplified kernel choice of the grid suite (bench/FRAME_ROTATION_REPORT.md,
-// section 7.2; C16 alkane grid, Threadripper 9960X, GCC 15.2, batches of 112 to 192 points: kernels within about 10%
-// of each other count as equal, cases with nprim > 1 for two shells with L >= 2 as rare).
+ID_FUNCTION = r"""// Kernel id for the switch below, with the kernel choice of the grid suite (bench/SIMPLIFICATION_REPORT.md, section 7;
+// C16 alkane grid, Threadripper 9960X, GCC 15.2, batches of 128 and 192 points: kernels within about 10% of each other
+// count as equal, cases with nprim > 1 for two shells with L >= 2 as rare).
 //   vla, vlb      : the L of every function of shell A / B (e.g. D = {2}, SP = {0, 1}, SS = {0, 0})
 //   LAmax, LBmax  : the largest L in vla / vlb (LAmax >= LBmax, as in production)
 //   nprim         : number of primitive pairs of the call
 //   same_center   : A and B on the same atom
 // Returns UINT32_MAX (no case: the switch goes to default, the general kernel) for shells or pairs the switch
-// does not have. Bit 3: frame rotation (different centers) / solid-harmonic separation (same center).
+// does not have. Bit 3: frame rotation (HRR_FR, different centers).
 uint32_t snk_kernel_id(const std::vector<unsigned>& vla, const std::vector<unsigned>& vlb,
                        unsigned LAmax, unsigned LBmax, size_t nprim, bool same_center)
 {
@@ -175,27 +172,26 @@ uint32_t snk_kernel_id(const std::vector<unsigned>& vla, const std::vector<unsig
     if (L == 0) return bits;                                                // S|S types: contract_SS
 
     // kernel choice: VRR unless set below
-    bool alt = false, hrr = false;
+    bool fr = false, hrr = false;
     if (!same_center) {
         // frame rotation (HRR_FR) from nprim_fr primitives on; below: VRR (HRR for LB >= 2 at nprim >= 2)
         const size_t nprim_fr = (vlb.size() == 1 && LBmax == 0) ? 3         // X|S
                               : LBmax <= 1 ? 4                              // X|P, X|SP, X|SS
                               : 10;                                         // LB >= 2 (rare with nprim > 1)
-        if (nprim >= nprim_fr) alt = hrr = true;
+        if (nprim >= nprim_fr) fr = hrr = true;
         else hrr = nprim >= 2 && LBmax >= 2;
     } else {
-        // one primitive: VRR for X|S, X|SS with LA >= 3, else VRR_SHG; from two primitives on: HRR_SHG
-        if (nprim == 1) alt = !(LBmax == 0 && LAmax >= 3);
-        else alt = hrr = true;
+        // VRR at one primitive, HRR from two primitives on (X|S, X|SS: VRR)
+        hrr = nprim >= 2;
     }
-    if (alt) bits |= 1u << 3;                                               // FR / SHG kernel
-    if (hrr && (alt || LBmax > 0)) bits |= 1u << 2;                         // HRR kernel
+    if (fr) bits |= 1u << 3;                                                // HRR_FR kernel
+    if (hrr && (fr || LBmax > 0)) bits |= 1u << 2;                          // HRR kernel
     return bits;
 }
 """
 
 def id_function(lmax_diff=8, lmax_same=12):
-    """C++ text of snk_kernel_id() with the rules of bench/FRAME_ROTATION_REPORT.md, section 7.2 (for every batch size)"""
+    """C++ text of snk_kernel_id() with the rules of bench/SIMPLIFICATION_REPORT.md, section 7 (for every batch size)"""
     return ID_FUNCTION.replace("@LMAXD@", str(lmax_diff)).replace("@LMAXS@", str(lmax_same))
 
 def main():
@@ -203,9 +199,8 @@ def main():
     ap.add_argument("-o", "--output", default=None, help="output file (default: stdout)")
     ap.add_argument("--lmax-diff", type=int, default=8)
     ap.add_argument("--lmax-same", type=int, default=12)
-    ap.add_argument("--prefix", default="OS_", help="prefix of the kernel names (default OS_, e.g. OS_VRR_D_P)")
     args = ap.parse_args()
-    _, text = switch_cases(args.lmax_diff, args.lmax_same, args.prefix)
+    _, text = switch_cases(args.lmax_diff, args.lmax_same)
     text = id_function(args.lmax_diff, args.lmax_same) + "\n" + text
     if args.output:
         with open(args.output, "w") as f:

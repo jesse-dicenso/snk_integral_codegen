@@ -2,10 +2,12 @@
 #   Shared helpers for the benchmark / regression scripts (EXPERIMENTAL, see bench/README.md)
 #
 
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 
 BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR = os.path.dirname(BENCH_DIR)
@@ -13,7 +15,7 @@ sys.path.insert(0, REPO_DIR)
 
 # Commit holding the original generator (before the DAG / templated-body changes)
 ORIGINAL_COMMIT = "f15df00"
-GENERATOR_FILES = ("codegen.py", "recurrences.py", "codestrings.py", "multishells.py", "shg.py", "pathsearch.py", "frame.py")
+GENERATOR_FILES = ("codegen.py", "recurrences.py", "codestrings.py", "multishells.py", "frame.py")   # cache keys (sweep.py)
 
 # Extra multishells used by the tests, injected into both generators
 EXTRA_MULTISHELLS = {"SP": (0, 1), "SS": (0, 0), "SPD": (0, 1, 2)}
@@ -23,15 +25,12 @@ def multishell(name):
     return EXTRA_MULTISHELLS.get(name) or MULTISHELLS[name]
 
 def export_generator(commit, dest):
-    """Write the generator at a git commit into dest (the GENERATOR_FILES that commit has)."""
+    """Write the generator at a git commit into dest: every file of the commit outside bench/ (older commits
+    also need e.g. shg.py, pathsearch.py and the plans in paths/)."""
     os.makedirs(dest, exist_ok=True)
-    for fname in GENERATOR_FILES:
-        if subprocess.run(["git", "-C", REPO_DIR, "cat-file", "-e", f"{commit}:{fname}"],
-                          stderr=subprocess.DEVNULL).returncode != 0:
-            continue    # e.g. shg.py before round 3
-        src = subprocess.check_output(["git", "-C", REPO_DIR, "show", f"{commit}:{fname}"])
-        with open(os.path.join(dest, fname), "wb") as f:
-            f.write(src)
+    data = subprocess.check_output(["git", "-C", REPO_DIR, "archive", "--format=tar", commit])
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        tar.extractall(dest, members=[m for m in tar.getmembers() if not m.name.startswith("bench")], filter="data")
     return dest
 
 def export_original_generator(dest):
@@ -45,13 +44,12 @@ sys.path.insert(0, gen_dir)
 import multishells
 multishells.MULTISHELLS.update({k: tuple(v) for k, v in spec["extra"].items()})
 import codegen
-for kind, A, B, sc, kw in spec["kernels"]:
-    base, _, alt = kind.partition("_")            # VRR, HRR, VRR_FR, HRR_FR, VRR_SHG, HRR_SHG
-    f = {"VRR": codegen.generate_vrr, "HRR": codegen.generate_hrr}[base]
+for kind, A, B, sc, kw in spec["kernels"]:                # kind: VRR, HRR or HRR_FR
+    f = codegen.generate_hrr if kind.startswith("HRR") else codegen.generate_vrr
     accepted = inspect.signature(f).parameters   # e.g. hrr_method only exists for generate_hrr (and older generators)
     kw = {k: v for k, v in kw.items() if k in accepted}
-    if alt:
-        kw[{"FR": "frame_rotation", "SHG": "shg"}[alt]] = True
+    if kind == "HRR_FR":
+        kw["frame_rotation"] = True
     f(A, B, sc, out_dir, False, **kw)
 '''
 
@@ -66,12 +64,10 @@ def generate_async(gen_dir, out_dir, kernels, kwargs):
     os.makedirs(out_dir, exist_ok=True)
     return subprocess.Popen(generate_command(gen_dir, out_dir, kernels, kwargs))
 
-#   kernel kinds: VRR, HRR (both centers), VRR_FR, HRR_FR (frame rotation, different centers), VRR_SHG, HRR_SHG
-#   (solid-harmonic separation, same center)
+#   kernel kinds: VRR, HRR (both centers), HRR_FR (frame rotation, different centers)
 
 def kernel_name(kind, A, B, sc):
-    base, _, alt = kind.partition("_")
-    return f"{base}_{A}_{B}" + ("_SAMECENTER" if sc else "") + (f"_{alt}" if alt else "")
+    return f"{kind}_{A}_{B}" + ("_SAMECENTER" if sc else "")
 
 def hrr_signature(kind):
     """kernels with the HRR argument list (base_integrals after integrals)"""
@@ -82,18 +78,15 @@ def kernel_sizes(kind, A, B, sc):
     vLA, vLB = multishell(A), multishell(B)
     nci = sum((x+1)*(x+2)*(y+1)*(y+2)//4 for x in vLA for y in vLB)
     nbase = 0
-    if kind == "HRR":                   # the OS HRR kernels' base integrals (the others do not use the buffer)
+    if kind == "HRR":                   # the OS HRR kernels' base integrals (HRR_FR does not use the buffer)
         nbase = sum(sum((L+1)*(L+2)//2 for L in ([x+y] if sc else range(max(x, y), x+y+1)))
                     for x in vLA for y in vLB)
     return nci, nbase, max(vLA) + max(vLB), len(vLA)*len(vLB) - 1
 
-def has_hrr(kind, A, B, sc=None):
-    """whether the kernel exists: OS HRR kernels need LA, LB > 0; FR kernels different centers, SHG kernels the same
-    center (sc None: not checked)"""
-    if kind.endswith("_FR") and sc:
-        return False
-    if kind.endswith("_SHG") and sc is not None and not sc:
-        return False
+def has_hrr(kind, A, B, sc=False):
+    """whether the kernel exists: OS HRR kernels need LA, LB > 0, HRR_FR different centers"""
+    if kind == "HRR_FR":
+        return not sc
     return kind != "HRR" or (max(multishell(A)) > 0 and max(multishell(B)) > 0)
 
 def parse_kernels(text):

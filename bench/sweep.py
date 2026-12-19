@@ -37,19 +37,24 @@ from common import GENERATOR_FILES, REPO_DIR, export_generator, generate_command
 VARIANTS = {
     "orig":       ("f15df00", {}),                                       # original generator (main)
     "ng1":        ("6443db9", {}),                                       # round 1 (recurrence DAG): the accuracy reference
+    "prev":       ("f413f1e", {}),                                       # frame_rotation before round 2 (path search, SHG)
     "ng":         (None, {}),                                            # working tree, defaults
     "ng_end":     (None, {"store_order": "end"}),
     "ng_greedy":  (None, {"store_order": "greedy"}),                     # greedy order for every body
     "ng_cse":     (None, {"method": "cse"}),
     "ng_dag":     (None, {"method": "dag"}),
     "ng_hgp":     (None, {"method": "hgp"}),
+    "ng_hrr_cse": (None, {"hrr_method": "cse"}),                         # HRR kernels: the HRR step
+    "ng_hrr_dag": (None, {"hrr_method": "dag"}),
     "ng_tile8k":  (None, {"tile_bytes": 8192}),
     "ng_tile32k": (None, {"tile_bytes": 32768}),
 }
 
 SHELLS = "SPDFGHIJK"   # multishells.py naming: J = 7, K = 8
 
-DEFAULT_FLAGS = "-std=c++11 -O3 -march=native -ffast-math -fopenmp-simd"   # as in the paper (GCC 15.2.1)
+# as in the paper (GCC 15.2.1), but without -fopenmp-simd since round 2 of frame_rotation: every grid loop vectorizes
+# without the kernels' '#pragma omp simd' (bench/veccheck.py)
+DEFAULT_FLAGS = "-std=c++11 -O3 -march=native -ffast-math"
 REF_FLAGS = "-std=c++11 -O1"
 
 INPUTS_H = r'''
@@ -548,7 +553,7 @@ def main():
     ap.add_argument("--variants", default="orig,ng", help=f"first is the baseline; from {','.join(VARIANTS)}")
     ap.add_argument("--ref-variant", default="ng1", help="variant whose long double instantiation is the accuracy reference")
     ap.add_argument("--lmax", type=int, default=8, help="all kernels with LA + LB <= lmax")
-    ap.add_argument("--kinds", default="VRR,HRR", help="from VRR, HRR, VRR_FR, HRR_FR (different centers), VRR_SHG, HRR_SHG (same center)")
+    ap.add_argument("--kinds", default="VRR,HRR", help="from VRR, HRR, HRR_FR (different centers)")
     ap.add_argument("--centers", default="0,1", help="0 = different center, 1 = same center")
     ap.add_argument("--kernels", default=None, help="explicit list KIND:A:B:sc,... (overrides --lmax/--kinds/--centers)")
     ap.add_argument("--cxx", default="g++", help="comma separated compilers")

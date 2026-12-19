@@ -5,10 +5,9 @@
 #
 #   Every kernel of the lists below, float and double, nprim = 1 and 3, against the original generator's VRR
 #   kernel of the pair: VRR / HRR kernels (S..G shells, the SP / SPD / SS multishells with contraction
-#   coefficient ratios, both centers) with 9 generator settings, the frame-rotation (VRR_FR, HRR_FR) and
-#   solid-harmonic (VRR_SHG, HRR_SHG) kernels with the 5 settings that apply to them. The frame-rotation
-#   kernels get geometrically consistent inputs (P - A parallel to AB). Output buffers are pre-filled with NaN
-#   so unwritten entries fail. Exit code = number of failures.
+#   coefficient ratios, both centers) with 9 generator settings, the frame-rotation kernels (HRR_FR) with the 5
+#   settings that apply to them and geometrically consistent inputs (P - A parallel to AB). Output buffers are
+#   pre-filled with NaN so unwritten entries fail. Exit code = number of failures.
 #   (bench/grid_suite.py checks every kernel up to LA + LB = 8 / 12 against a long double reference.)
 #
 
@@ -26,7 +25,7 @@ def _k(kind, pairs):
 
 FR_PAIRS = [("P","S",0), ("S","P",0), ("P","P",0), ("D","P",0), ("P","D",0), ("D","D",0), ("F","P",0), ("D","F",0),
             ("G","D",0), ("D","G",0), ("SP","SP",0), ("SPD","P",0), ("P","SPD",0), ("SPD","SPD",0), ("P","SS",0),
-            ("SP","SS",0), ("D","SS",0), ("G","SS",0)]
+            ("SP","SS",0), ("D","SS",0), ("G","SS",0), ("F","D",0), ("G","F",0), ("F","G",0), ("SP","P",0), ("SPD","SP",0)]
 KERNELS = _k("VRR", [("S","S",0), ("P","S",0), ("S","P",0), ("P","P",0), ("D","P",0), ("P","D",0), ("D","D",0),
                      ("F","P",0), ("D","F",0), ("G","D",0), ("D","G",0), ("SP","SP",0), ("SPD","P",0), ("P","SPD",0),
                      ("SPD","SPD",0), ("D","P",1), ("P","D",1), ("SP","SP",1), ("D","D",1), ("SPD","SP",1),
@@ -35,11 +34,7 @@ KERNELS = _k("VRR", [("S","S",0), ("P","S",0), ("S","P",0), ("P","P",0), ("D","P
           _k("HRR", [("P","P",0), ("D","P",0), ("P","D",0), ("F","D",0), ("D","F",0), ("G","F",0), ("F","G",0),
                      ("SP","P",0), ("SPD","SP",0), ("P","SPD",0), ("SPD","SPD",0), ("D","D",1), ("SP","SP",1),
                      ("P","SPD",1), ("SPD","D",1), ("G","F",1)]) + \
-          _k("VRR_SHG", [("D","P",1), ("P","D",1), ("SP","SP",1), ("D","D",1), ("SPD","SP",1), ("P","SS",1), ("SP","SS",1),
-                         ("D","SS",1), ("F","SS",1), ("G","F",1)]) + \
-          _k("HRR_SHG", [("D","D",1), ("SP","SP",1), ("P","SPD",1), ("SPD","D",1), ("D","S",1), ("P","SS",1), ("G","S",1),
-                         ("G","F",1)]) + \
-          _k("VRR_FR", FR_PAIRS) + _k("HRR_FR", FR_PAIRS + [("F","D",0), ("G","F",0), ("F","G",0), ("SP","P",0), ("SPD","SP",0)])
+          _k("HRR_FR", FR_PAIRS)
 
 # kwargs a generator function does not take (hrr_method for VRR kernels) are dropped (common.py).
 # nprim = 1 and 3, gb_size = 37: VRR kernels take the untiled path (nprim = 1) and the tiled one (nprim = 3), tiles
@@ -54,7 +49,7 @@ VARIANTS = {"ng_default": {},
             "ng_dag": {"method": "dag", "hrr_method": "dag"},
             "ng_hgp_end": {"method": "hgp", "store_order": "end", "hrr_method": "dag"},
             "ng_tile_min_hgp": {"tile_bytes": 64, "method": "hgp"}}
-ALT_VARIANTS = ("ng_default", "ng_end", "ng_greedy", "ng_tile_min", "ng_tile32k")    # FR / SHG kernels: method does not apply
+FR_VARIANTS = ("ng_default", "ng_end", "ng_greedy", "ng_tile_min", "ng_tile32k")    # HRR_FR: method does not apply
 
 # The original generator emits `PBx = PAx + ABx` without declaring PAx when LAmax == 0, so these do not
 # compile; their pairs are checked against the new generator's unrolled 'cse' VRR kernel instead.
@@ -63,7 +58,7 @@ BROKEN_ORIGINAL = {("VRR", "S", "P", False)}
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cxx", default="g++")
-    ap.add_argument("--flags", default="-std=c++11 -O2 -fopenmp-simd -Wall -Wno-unused-variable")
+    ap.add_argument("--flags", default="-std=c++11 -O2 -Wall -Wno-unknown-pragmas -Wno-unused-variable")
     ap.add_argument("--out", default=None, help="work directory (default: a new temp dir)")
     args = ap.parse_args()
 
@@ -71,7 +66,7 @@ def main():
     print(f"work dir: {work}", flush=True)
     kernels = [k for k in KERNELS if has_hrr(*k)]
     refs = sorted({("VRR",) + k[1:] for k in kernels})
-    units = {v: [k for k in kernels if v in ALT_VARIANTS or k[0] in ("VRR", "HRR")] for v in VARIANTS}
+    units = {v: [k for k in kernels if v in FR_VARIANTS or k[0] != "HRR_FR"] for v in VARIANTS}
     units["ng_cse"] = sorted(set(units["ng_cse"]) | BROKEN_ORIGINAL)
     units["orig"] = [k for k in refs if k not in BROKEN_ORIGINAL]
     orig_gen = export_original_generator(os.path.join(work, "_orig_generator"))
@@ -116,7 +111,7 @@ template <typename T> void check(const char* name, const char* var, const std::v
                 nbase = kernel_sizes("HRR", A, B, sc)[1]
                 ref = ("VRR", A, B, sc)
                 ref_ns = "ng_cse" if ref in BROKEN_ORIGINAL else "orig"
-                inputs = "make_consistent_inputs" if kind.endswith("_FR") else "make_inputs"
+                inputs = "make_consistent_inputs" if kind == "HRR_FR" else "make_inputs"
                 for nprim in (1, 3):
                     tests.append(f"test_{T}_{fn}_{nprim}")
                     f.write(f"void test_{T}_{fn}_{nprim}() {{\n  typedef {T} T; const int nprim = {nprim}, gb = 37;  // odd gb_size exercises the SIMD remainder\n")

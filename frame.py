@@ -1,6 +1,6 @@
 #
-#   Frame rotation for the different-center Cartesian kernels (option frame_rotation of codegen.generate_vrr /
-#   generate_hrr; EXPERIMENTAL). python frame.py --check verifies the constructions (see the end).
+#   Frame rotation for the different-center Cartesian HRR_FR kernels (codegen.generate_hrr(frame_rotation=True);
+#   EXPERIMENTAL). python frame.py --check verifies the construction (see the end).
 #
 #   For a different-center pair P - A = -(b/p) AB is parallel to AB for every primitive pair. In the frame
 #   r' = Q r, Q = Ry(-theta) Rz(-phi) (rows e1 = (cth cphi, cth sphi, -sth), e2 = (-sphi, cphi, 0), e3 = n =
@@ -21,10 +21,9 @@
 #                r = Rz(phi) u (blocks of equal z power); a degree-n block is (n+1) x (n+1), its entries are
 #                polynomials in cos / sin, computed per call (in double)
 #
-#   Kernels: HRR_<A>_<B>_FR (tiled: per tile the coords (tx, ty, tz_0) of primitive 0, the accumulated values
-#   of every primitive, then the finish once per grid point) and VRR_<A>_<B>_FR (fused: everything per
-#   primitive, with the coords of the primitive's own P - G, summed into the outputs). Both assume physical
-#   inputs (P - A parallel to AB); the tiled kernel also P - G_p = P - G_0 + (PA_p - PA_0).
+#   Kernel HRR_FR_<A>_<B> (tiled: per tile the coords (tx, ty, tz_0) of primitive 0, the accumulated values of
+#   every primitive, then the finish once per grid point). It assumes physical inputs (P - A parallel to AB) and
+#   P - G_p = P - G_0 + (PA_p - PA_0).
 #
 #   Everything is exact (SymPy integers; the rotation entries are per-call symbols).
 #
@@ -83,13 +82,13 @@ def lincomb(dag, key, terms):
 #       ry<L>_<m>_<k> / rz<L>_<a>_<m>: the entries of the two rotation stages for shells of angular momentum L
 #   per-primitive scalars: zy_pa = n.PA, zy_dpa = zy_pa - zy_pa0 (PRIM_SCALARS; zy_pa0 = n.PA of primitive 0, a
 #   member set by the kernel)
-#   grid values: PG<c>[g] (the primitive's P - G), fx[g], fy[g], fz[g] (the tile's G' - P'_0, tiled kernels)
+#   grid values: PG<c>[g] (P - G of primitive 0, for the coords), fx[g], fy[g], fz[g] (the tile's G' - P'_0)
 
 PG = [Symbol(f"PG{c}[g]") for c in "xyz"]
 FCOORD = [Symbol(f"f{c}[g]") for c in "xyz"]
 
 def coords_exprs():
-    """G' - P' from P - G (of one primitive): [x', y', z']"""
+    """G' - P' from P - G (of primitive 0): [x', y', z']"""
     s = Symbol
     return [s("zy_qx0") * PG[0] + s("zy_qx1") * PG[1] + s("zy_qx2") * PG[2],
             s("zy_qy0") * PG[0] + s("zy_qy1") * PG[1],
@@ -98,13 +97,11 @@ def coords_exprs():
 def boys(m):
     return Symbol(f"scaled_boys_{m}[g]")
 
-def pt_fn(dag, tiled):
-    """i -> G' - P' of this primitive, component i: tiled kernels from the tile's coords (z shifted per
-    primitive), fused ones from the primitive's own P - G"""
-    t0 = FCOORD if tiled else coords_exprs()
-    shift = [0, 0, Symbol("zy_dpa") if tiled else 0]
+def pt_fn(dag):
+    """i -> G' - P' of this primitive, component i, from the tile's coords (z shifted per primitive)"""
+    shift = [0, 0, Symbol("zy_dpa")]
     def pt(i):
-        e = t0[i] - shift[i]
+        e = FCOORD[i] - shift[i]
         if e.is_Symbol:
             return e
         hit = dag.get(('pt', i))
@@ -276,7 +273,7 @@ def _post(dag, vLA, vLB, accf, tx, ty, xfirst):
 
 def tiled_bodies(vLA, vLB):
     """
-    HRR_<A>_<B>_FR: {'prim': Body (per primitive: the accumulated values, ratios not applied), 'ratio': ratio
+    HRR_FR_<A>_<B>: {'prim': Body (per primitive: the accumulated values, ratios not applied), 'ratio': ratio
     index of each accumulated value, 'fin': Body (from base_integral_<k>[g], fx[g], fy[g]), 'coords': Body (fx,
     fy, fz of primitive 0 from P - G), 'xfirst': transverse sum order}; the cheaper transverse order
     """
@@ -295,25 +292,11 @@ def tiled_bodies(vLA, vLB):
             best = (fin, used, xfirst)
     fin, used, xfirst = best
     dag = _Dag(prefix="r")
-    val = sep_prim(dag, pt_fn(dag, True))
+    val = sep_prim(dag, pt_fn(dag))
     ratio = {b: r for b, _, _, r in blocks(vLA, vLB)}
     prim = Body(dag.assignments, [val(key) for _, key in used])
     return {'prim': prim, 'ratio': [ratio[b] for b, _ in used], 'fin': fin, 'coords': Body([], coords_exprs()),
             'xfirst': xfirst}
-
-def fused_body(vLA, vLB):
-    """VRR_<A>_<B>_FR: Body of one primitive's Cartesian integrals (kernel order, ratios not applied), everything
-    from the primitive's own inputs; the cheaper transverse order"""
-    vLA, vLB = tuple(vLA), tuple(vLB)
-    best = None
-    for xfirst in (True, False):
-        dag = _Dag(prefix="f")
-        pt = pt_fn(dag, False)
-        val = sep_prim(dag, pt)
-        body = Body(dag.assignments, _post(dag, vLA, vLB, lambda b, k: val(k), pt(0), pt(1), xfirst))
-        if best is None or body.count() < best.count():
-            best = body
-    return best
 
 #####################################
 #   Per-call setup (C++)            #
@@ -469,9 +452,8 @@ def frame_values(AB, ls):
 
 def check_kernel(vLA, vLB, nprim=3, seed=0):
     """
-    max relative error (50-digit arithmetic, about 1e-45 if exact) of the fused body (summed over the
-    primitives) and of the tiled bodies (coords of primitive 0, accumulation, finish) against the OS
-    recurrence, for random physically consistent inputs (P_p - A = -t_p AB, P - G_p = P - G_0 + PA_p - PA_0)
+    max relative error (50-digit arithmetic, about 1e-45 if exact) of the HRR_FR bodies (coords of primitive 0,
+    accumulation, finish) against the OS recurrence, for random physically consistent inputs (P_p - A = -t_p AB, P - G_p = P - G_0 + PA_p - PA_0)
     """
     import mpmath as mp
     import random
@@ -512,12 +494,6 @@ def check_kernel(vLA, vLB, nprim=3, seed=0):
         ref = r if ref is None else [x + y for x, y in zip(ref, r)]
     ref = [x * w for x, w in zip(ref, out_ratio)]
     scale = max(abs(x) for x in ref)
-    fb = fused_body(vLA, vLB)
-    got = None
-    for p in prims:
-        g = evaluate(fb.assignments, fb.outputs, values(p))
-        got = g if got is None else [x + y for x, y in zip(got, g)]
-    errs = [max(abs(g * w - r) for g, w, r in zip(got, out_ratio, ref)) / scale]
     tb = tiled_bodies(vLA, vLB)
     v0 = values(prims[0])
     co = {FCOORD[i].name: x for i, x in enumerate(evaluate([], tb['coords'].outputs, v0))}
@@ -527,8 +503,7 @@ def check_kernel(vLA, vLB, nprim=3, seed=0):
         acc = a if acc is None else [x + y for x, y in zip(acc, a)]
     vals = {**v0, **co, **{f"base_integral_{k}[g]": x * ratios[-1 if r is None else r] for k, (x, r) in enumerate(zip(acc, tb['ratio']))}}
     got = evaluate(tb['fin'].assignments, tb['fin'].outputs, vals)
-    errs.append(max(abs(g - r) for g, r in zip(got, ref)) / scale)
-    return max(errs)
+    return max(abs(g - r) for g, r in zip(got, ref)) / scale
 
 def _pairs(lmax):
     pairs = [((a,), (L - a,)) for L in range(lmax + 1) for a in range(L, -1, -1)]
@@ -540,7 +515,7 @@ if __name__ == "__main__":
     import argparse
     import time
     ap = argparse.ArgumentParser(description="exact checks of the frame-rotation kernels")
-    ap.add_argument("--check", action="store_true", help="fused and tiled bodies of every pair against OS (50 digits)")
+    ap.add_argument("--check", action="store_true", help="the HRR_FR bodies of every pair against OS (50 digits)")
     ap.add_argument("--lmax", type=int, default=8, help="LA + LB <= lmax, both orders (default 8)")
     a = ap.parse_args()
     if a.check:

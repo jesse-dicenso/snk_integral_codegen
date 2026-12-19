@@ -19,18 +19,13 @@
 #       HRR_A_B             different center: base integrals [LA+LB|0] (and lower) summed over the
 #                           primitive pairs, then the horizontal recurrence once per grid point.
 #       HRR_A_B_SAMECENTER  the same for A = B (the HRR is a relabeling). Only if both shells have L > 0.
-#       VRR_A_B_FR          (frame_rotation=True, different center) in the pair frame with AB along z
-#                           (frame.py): per primitive a 1-D recurrence along AB, then the transverse
-#                           expansion and the rotation back to the Cartesian functions of the molecule;
-#                           VRR: everything per primitive, summed into the outputs (fused)
-#       HRR_A_B_FR          the same with the 1-D values summed over the primitives in a tile, and the
-#                           z-HRR, transverse expansion and back-rotation once per grid point (any LA, LB)
-#       VRR_A_B_SAMECENTER_SHG (shg=True, same center) the solid-harmonic separation (shg.py): radial
-#                           scalars and the angular part in P - G per primitive, summed into the outputs
-#       HRR_A_B_SAMECENTER_SHG the radial scalars summed in a tile, the angular part once per grid point
+#       HRR_FR_A_B          (frame_rotation=True, different center) in the pair frame with AB along z
+#                           (frame.py): per primitive a 1-D recurrence along AB, summed over the primitives
+#                           in a tile, then the z-HRR, the transverse expansion and the rotation back to the
+#                           Cartesian functions of the molecule once per grid point (any LA, LB)
 #   Every kernel uses one algorithm for every nprim; the host chooses the kernel per case (switch_gen.py).
-#   The FR kernels assume P - A parallel to AB (any physical pair) and HRR_FR also that the primitives' P - G
-#   differ by their P - A; the SHG kernels read P - G of the first primitive (A = B).
+#   HRR_FR assumes P - A parallel to AB (any physical pair) and that the primitives' P - G differ by their
+#   P - A (it reads P - G of the first primitive only).
 #
 #   The options below change how a kernel computes, never its interface:
 #
@@ -38,7 +33,7 @@
 #                     [different center: v_PAx, v_PAy, v_PAz, ABx, ABy, ABz,]
 #                     [multishells: v_ratios,] nprim, gb_size
 #       HRR kernels:  the same with base_integrals after integrals (not used: the kernels accumulate in an
-#                     on-stack tile); FR / SHG kernels have the arguments of their kind
+#                     on-stack tile); HRR_FR has the arguments of an HRR kernel
 #
 #   Options of generate_vrr / generate_hrr (keyword arguments; README.md has the full description):
 #
@@ -47,8 +42,7 @@
 #       store_order       'auto' | 'end' | 'greedy': statement order in the grid loop
 #       greedy_min_live   threshold of store_order='auto' (default 32)
 #       tile_bytes        scratch tile size in bytes (default 16384)
-#       shg               (same center) the SHG kernel instead of the OS one
-#       frame_rotation    (different center) the FR kernel instead of the OS one
+#       frame_rotation    (generate_hrr, different center) the HRR_FR kernel instead of the OS one
 #
 #   Compile-time macros of the generated code (override with -D..., no regeneration needed):
 #
@@ -69,13 +63,12 @@ def default_examples(dname="SNK_CODEGEN"):
     codegen.generate_hrr(MSA="G", MSB="F", same_center=False, dname=dname, verbose=False)
 
 def vrr_diff(d):
-    # Defaults: method='auto' builds the 'dag' and 'hgp' forms of the recurrence and the recursion plan
-    # stored in paths/ (pathsearch.py), counts their operations per grid point and keeps the cheapest
-    # (verbose=True prints the counts); store_order='auto'; tiled with a 16 KB scratch tile (used for
-    # calls with >= 3 primitives whose output buffer is larger than the tile budget).
+    # Defaults: method='auto' builds the 'dag' and 'hgp' forms of the recurrence, counts their operations
+    # per grid point and keeps the cheaper (verbose=True prints the counts); store_order='auto'; tiled with
+    # a 16 KB scratch tile (used for calls with >= 3 primitives whose output buffer is larger than the tile
+    # budget).
     codegen.generate_vrr("F", "D", same_center=False, dname=d + "/auto", verbose=True)
-    # one formulation of the per-primitive recurrence ('cse' is slow to generate for high L), still
-    # against the stored plan
+    # one formulation of the per-primitive recurrence ('cse' is slow to generate for high L)
     codegen.generate_vrr("F", "D", same_center=False, dname=d + "/hgp", verbose=True, method="hgp")
     codegen.generate_vrr("D", "P", same_center=False, dname=d + "/cse", verbose=True, method="cse")
 
@@ -88,28 +81,21 @@ def statement_order_and_tiles(d):
     codegen.generate_vrr("F", "D", same_center=False, dname=d + "/tile32k", tile_bytes=32768)
 
 def same_center(d):
-    # A = B: the recurrence (VRR, the cheaper of 'cse' and 'dag'; HRR: base [LA+LB|0] + relabeling), or with
-    # shg=True the solid-harmonic separation (P - G is the same for every primitive: a few exponent-dependent
-    # scalars per primitive, a polynomial in P - G for the angular part; shg.py). Call the SHG kernels only
-    # for pairs with A = B.
+    # A = B: the recurrence (VRR: the cheaper of 'cse' and 'dag'; HRR: base [LA+LB|0] + relabeling)
     codegen.generate_vrr("F", "D", same_center=True, dname=d, verbose=True)
     codegen.generate_hrr("F", "D", same_center=True, dname=d, verbose=True)
-    codegen.generate_vrr("F", "D", same_center=True, dname=d, verbose=True, shg=True)   # fused
-    codegen.generate_hrr("F", "D", same_center=True, dname=d, verbose=True, shg=True)   # tiled
-    codegen.generate_hrr("G", "S", same_center=True, dname=d, verbose=True, shg=True)   # also for an s shell
 
 def hrr(d):
-    # Defaults: base integrals (or the stored plan's contracted values where cheaper) accumulated in an
-    # on-stack tile, then the HRR step (the cheaper of 'cse' and 'dag').
+    # Defaults: base integrals accumulated in an on-stack tile, then the HRR step (the cheaper of 'cse' and
+    # 'dag').
     codegen.generate_hrr("F", "D", same_center=False, dname=d + "/auto", verbose=True)
     codegen.generate_hrr("F", "D", same_center=False, dname=d + "/hrr_dag", verbose=True, hrr_method="dag")
     # no OS HRR kernel for an s shell (nothing for the HRR to do): use generate_vrr
     codegen.generate_hrr("G", "S", same_center=False, dname=d + "/none", verbose=True)
 
 def frame_rotation(d):
-    # Different centers in the pair frame (frame.py): VRR_*_FR (fused) and HRR_*_FR (tiled, any LA, LB; the
-    # P|S case: 4 operations and 2 accumulated values per primitive). verbose prints the operation counts.
-    codegen.generate_vrr("G", "F", same_center=False, dname=d, verbose=True, frame_rotation=True)
+    # Different centers in the pair frame (frame.py): HRR_FR_* (any LA, LB; the P|S case: 4 operations and 2
+    # accumulated values per primitive). verbose prints the operation counts.
     codegen.generate_hrr("G", "F", same_center=False, dname=d, verbose=True, frame_rotation=True)
     codegen.generate_hrr("P", "S", same_center=False, dname=d, verbose=True, frame_rotation=True)
 
@@ -120,7 +106,7 @@ def multishells(d):
     # v_ratios (contraction coefficient ratios of the other blocks to the last one) before nprim.
     codegen.MULTISHELLS["SPD"] = (0, 1, 2)
     codegen.generate_vrr("SP", "SP", same_center=False, dname=d, verbose=True)
-    codegen.generate_vrr("SPD", "P", same_center=True, dname=d, verbose=True, shg=True)
+    codegen.generate_hrr("SPD", "P", same_center=True, dname=d, verbose=True)
     codegen.generate_hrr("SPD", "SP", same_center=False, dname=d, verbose=True)
     codegen.generate_vrr("D", "SS", same_center=False, dname=d, verbose=True)
     codegen.generate_hrr("D", "SS", same_center=False, dname=d, verbose=True, frame_rotation=True)
