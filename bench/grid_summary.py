@@ -6,7 +6,7 @@
 #   python bench/grid_summary.py --methods [--results bench/results/zen5/simplified/methods] [--gb 192]
 #
 #   Main set (--types main): per case (LA, LB, nprim, precision, center) OS = the faster of VRR and HRR, BEST = the
-#   fastest of VRR, HRR, HRR_FR, PREV = the faster of PREV_VRR / PREV_HRR (the generator before round 2 of
+#   fastest of VRR, HRR, FR, PREV = the faster of PREV_VRR / PREV_HRR (the generator before round 2 of
 #   frame_rotation), ORIG = the faster original kernel. Methods set (--types methods): every kernel type with one
 #   generator option forced against the default ('auto') kernel. Ratios are speeds (integrals per second); geometric
 #   means over the pairs; "wins" counts the cases where a kernel is the fastest.
@@ -19,23 +19,24 @@ import math
 import os
 
 BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
-FINAL = ("VRR", "HRR", "HRR_FR")
-KINDS = {"different": ["ORIG_VRR", "ORIG_HRR", "PREV_VRR", "PREV_HRR", "VRR", "HRR", "HRR_FR"],
+FINAL = ("VRR", "HRR", "FR")
+KINDS = {"different": ["ORIG_VRR", "ORIG_HRR", "PREV_VRR", "PREV_HRR", "VRR", "HRR", "FR"],
          "same": ["ORIG_VRR", "ORIG_HRR", "PREV_VRR", "PREV_HRR", "VRR", "HRR"]}
 # methods set: default kernel type -> {forced variant: label}
 VARIANTS = {"VRR": {"VRR_CSE": "method cse", "VRR_DAG": "method dag", "VRR_HGP": "method hgp",
                     "VRR_END": "store_order end", "VRR_GREEDY": "store_order greedy"},
             "HRR": {"HRR_CSE": "method cse", "HRR_DAG": "method dag", "HRR_STEP_CSE": "hrr_method cse",
                     "HRR_STEP_DAG": "hrr_method dag", "HRR_END": "store_order end", "HRR_GREEDY": "store_order greedy"},
-            "HRR_FR": {"HRR_FR_END": "store_order end", "HRR_FR_GREEDY": "store_order greedy"}}
+            "FR": {"FR_END": "store_order end", "FR_GREEDY": "store_order greedy"}}
 
 def load(path):
-    """{(LA, LB, nprim, precision, center): {kernel: (mean, sd)}}, pairs in file order"""
+    """{(LA, LB, nprim, precision, center): {kernel: (mean, sd)}}, pairs in file order (the FR kernels were called
+    HRR_FR up to the results of round 2)"""
     d, order = collections.defaultdict(dict), []
     with open(path) as f:
         for r in csv.DictReader(f):
             key = (r["LA"], r["LB"], int(r["nprim"]), r["precision"], r["center"])
-            d[key][r["kernel"]] = (float(r["integrals_per_second_mean"]), float(r["integrals_per_second_sd"]))
+            d[key][r["kernel"].replace("HRR_FR", "FR")] = (float(r["integrals_per_second_mean"]), float(r["integrals_per_second_sd"]))
             if (r["LA"], r["LB"], r["center"]) not in order:
                 order.append((r["LA"], r["LB"], r["center"]))
     return d, order
@@ -53,7 +54,7 @@ def f_range(xs):
 def summary(d, order):
     out = []
     for center in ("different", "same"):
-        first = "HRR_FR / OS" if center == "different" else "HRR / VRR"
+        first = "FR / OS" if center == "different" else "HRR / VRR"
         out.append(f"\n**{center} centers** (geometric mean over the pairs [min .. max]; wins: cases where the kernel is the fastest)\n")
         out.append(f"| nprim | precision | {first} | VRR / PREV_VRR | HRR / PREV_HRR | BEST / PREV | BEST / ORIG | wins |")
         out.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
@@ -66,8 +67,8 @@ def summary(d, order):
                         continue
                     os_ = best(ks, ("VRR", "HRR"))[0]
                     bb = best(ks, FINAL)[0]
-                    if center == "different" and "HRR_FR" in ks:
-                        cols[0].append(ks["HRR_FR"][0] / os_)
+                    if center == "different" and "FR" in ks:
+                        cols[0].append(ks["FR"][0] / os_)
                     elif center == "same" and "HRR" in ks:
                         cols[0].append(ks["HRR"][0] / ks["VRR"][0])
                     for j, (a, b) in enumerate((("VRR", "PREV_VRR"), ("HRR", "PREV_HRR")), 1):
@@ -115,7 +116,7 @@ def methods_summary(d, order):
     out = []
     for kind, variants in VARIANTS.items():
         for center in ("different", "same"):
-            if kind == "HRR_FR" and center == "same":
+            if kind == "FR" and center == "same":
                 continue
             names = [v for v in variants if any(v in ks for (_, _, _, _, c), ks in d.items() if c == center)]
             if not names:

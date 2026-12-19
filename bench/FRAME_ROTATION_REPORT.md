@@ -3,6 +3,8 @@
 > Prototype branch, not to be merged. All timings on an AMD Threadripper 9960X (Zen 5), GCC 15.2.1, with the
 > grid-suite protocol of the experimental branch. Do not use the generated kernels in production before
 > validating them in the host code.
+>
+> Names since this report: `HRR_<A>_<B>_FR` is now `FR_<A>_<B>` (`generate_fr`); `snk_kernel_id()` is `get_kernel_id_opt()`.
 
 ## 1. Summary
 

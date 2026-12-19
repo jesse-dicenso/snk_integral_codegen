@@ -27,7 +27,7 @@ from PIL import Image
 BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE = [("ORIG_VRR", "orig. VRR"), ("ORIG_HRR", "orig. HRR"), ("PREV_VRR", "prev. VRR"), ("PREV_HRR", "prev. HRR"),
         ("VRR", "VRR"), ("HRR", "HRR")]
-KERNELS = {"different": BASE + [("HRR_FR", "HRR+FR")], "same": BASE}
+KERNELS = {"different": BASE + [("FR", "FR")], "same": BASE}
 GROUPS = [("different", "FP64", "Greens"), ("different", "FP32", "Blues"), ("same", "FP64", "Oranges"), ("same", "FP32", "Purples")]
 
 def truncated_cmap(name):
@@ -99,6 +99,7 @@ def main():
     files = args.files or sorted(glob.glob(os.path.join(BENCH_DIR, "results", "zen5", "simplified", "gb*", "average.csv")))
     for f in files:
         df = pd.read_csv(f)
+        df["kernel"] = df.kernel.str.replace("HRR_FR", "FR")        # their name up to the results of round 2
         gb = os.path.basename(os.path.dirname(os.path.abspath(f))).replace("gb", "")
         for nprim in sorted(df.nprim.unique()):
             mean, sd = pivot(df, nprim)

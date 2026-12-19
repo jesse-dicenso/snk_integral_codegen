@@ -9,7 +9,7 @@
 #   python bench/grid_suite.py --kernels D:SP:0,G:G:1 --work /tmp/w --results /tmp/r     a few pairs
 #
 #   Phases (--phases, each cached in the work directory where possible):
-#     gen    generate the kernels of --types (TYPES below: the working tree's VRR / HRR / HRR_FR, the original
+#     gen    generate the kernels of --types (TYPES below: the working tree's VRR / HRR / FR, the original
 #            generator's (ORIG_*, common.ORIGINAL_COMMIT), the previous generator's (PREV_*, PREV_COMMIT) and the
 #            working tree's kernels with one generator option forced), one subprocess per kernel
 #     build  compile one translation unit per kernel, link one executable per (pair, center, instance);
@@ -36,8 +36,8 @@ import subprocess
 import sys
 import time
 
-from common import BENCH_DIR, generate_command, has_hrr, kernel_name, kernel_sizes, multishell
-from sweep import DEFAULT_FLAGS, VARIANTS, call_expr, file_hash, padding_objects, run_pool, variant_src_dir, write_if_changed
+from common import BENCH_DIR, call_expr, generate_command, has_kernel, kernel_name, kernel_sizes, multishell
+from sweep import DEFAULT_FLAGS, VARIANTS, file_hash, padding_objects, run_pool, variant_src_dir, write_if_changed
 
 GRID = os.path.join(BENCH_DIR, "grid_c16_50-194.txt")
 HARNESS = os.path.join(BENCH_DIR, "grid_harness.h")
@@ -46,7 +46,7 @@ REF_FLAGS = "-std=c++14 -O1"                        # long double reference of t
 LETTERS = "SPDFGHIJKLMNO"
 # kernel type in the results -> (sweep.py variant, generator kind)
 ALL_TYPES = {
-    "VRR": ("ng", "VRR"), "HRR": ("ng", "HRR"), "HRR_FR": ("ng", "HRR_FR"),                 # working tree, defaults
+    "VRR": ("ng", "VRR"), "HRR": ("ng", "HRR"), "FR": ("ng", "FR"),                         # working tree, defaults
     "ORIG_VRR": ("orig", "VRR"), "ORIG_HRR": ("orig", "HRR"),                               # original generator
     "PREV_VRR": ("prev", "VRR"), "PREV_HRR": ("prev", "HRR"),                               # previous generator (sweep.py)
     # one option forced (the defaults choose per kernel: 'auto')
@@ -55,14 +55,14 @@ ALL_TYPES = {
     "HRR_CSE": ("ng_cse", "HRR"), "HRR_DAG": ("ng_dag", "HRR"),                             # method: the base integrals
     "HRR_STEP_CSE": ("ng_hrr_cse", "HRR"), "HRR_STEP_DAG": ("ng_hrr_dag", "HRR"),           # hrr_method: the HRR step
     "HRR_END": ("ng_end", "HRR"), "HRR_GREEDY": ("ng_greedy", "HRR"),
-    "HRR_FR_END": ("ng_end", "HRR_FR"), "HRR_FR_GREEDY": ("ng_greedy", "HRR_FR"),
+    "FR_END": ("ng_end", "FR"), "FR_GREEDY": ("ng_greedy", "FR"),
 }
 # kernels of earlier generators rely on '#pragma omp simd', which GCC ignores without OpenMP flags (not used since
 # round 2 of frame_rotation): their sources get 'GCC ivdep' instead, the same assertion, so that they are vectorized
 # as they were in their rounds (see codegen.SIMD_MACRO)
 PRAGMA_SWAP = ("orig", "prev")
-TYPE_SETS = {"main": "VRR,HRR,HRR_FR,ORIG_VRR,ORIG_HRR,PREV_VRR,PREV_HRR",
-             "methods": "VRR,HRR,HRR_FR,ORIG_VRR," + ",".join(t for t, (v, _) in ALL_TYPES.items() if v.startswith("ng_"))}
+TYPE_SETS = {"main": "VRR,HRR,FR,ORIG_VRR,ORIG_HRR,PREV_VRR,PREV_HRR",
+             "methods": "VRR,HRR,FR,ORIG_VRR," + ",".join(t for t, (v, _) in ALL_TYPES.items() if v.startswith("ng_"))}
 TYPES = {}          # the types of this run (--types)
 KEYS = ["LA", "LB", "nprim", "precision", "center", "kernel"]
 CENTER = {False: "different", True: "same"}
@@ -81,7 +81,7 @@ def all_pairs(lmax, same):
 def entries(pair):
     """[(type, (kind, A, B, same))] of the kernels of a pair ('hgp' is 'dag' for the same center: not repeated)"""
     A, B, sc = pair
-    return [(t, (kind, A, B, sc)) for t, (v, kind) in TYPES.items() if has_hrr(kind, A, B, sc) and not (sc and v == "ng_hgp")]
+    return [(t, (kind, A, B, sc)) for t, (v, kind) in TYPES.items() if has_kernel(kind, A, B, sc) and not (sc and v == "ng_hgp")]
 
 def pair_name(pair):
     return f"{pair[0]}_{pair[1]}" + ("_SAMECENTER" if pair[2] else "")
@@ -92,13 +92,11 @@ def cost(kernel):
     n = kernel_sizes("VRR", A, B, sc)[0]
     return n * n * (1 if sc else 10) * (1 if kind == "VRR" else 0.2)
 
-source_dir = variant_src_dir
-
 def phase_gen(work, pairs, jobs):
     tasks = []
     for pair in pairs:
         for t, k in entries(pair):
-            gdir, sdir = source_dir(work, TYPES[t][0])
+            gdir, sdir = variant_src_dir(work, TYPES[t][0])
             os.makedirs(sdir, exist_ok=True)
             stamp = os.path.join(sdir, kernel_name(*k) + ".ok")
             if not os.path.exists(stamp):
@@ -120,7 +118,7 @@ def case_source(work, pair):
     s = [f'#include "{HARNESS}"']
     for t, k in ents:
         v, f = TYPES[t][0], kernel_name(*k)
-        s.append(f'namespace {v} {{\n#include "{os.path.join(source_dir(work, v)[1], f + ".h")}"\n}}\n#undef SNK_{f}')
+        s.append(f'namespace {v} {{\n#include "{os.path.join(variant_src_dir(work, v)[1], f + ".h")}"\n}}\n#undef SNK_{f}')
     names = [t for t, _ in ents]
     s.append("void ref_call(long double* out, const Ptrs<long double>& in, int nprim, int gb);")
     s.append("struct Case {")
@@ -140,7 +138,7 @@ def case_source(work, pair):
 def ref_source(work, pair):
     """the original VRR kernel in long double"""
     k = ("VRR",) + pair
-    src = os.path.join(source_dir(work, "orig")[1], kernel_name(*k) + ".C")
+    src = os.path.join(variant_src_dir(work, "orig")[1], kernel_name(*k) + ".C")
     with open(src) as f:
         body = f.read()
     body = body[:body.index(f"template void {kernel_name(*k)}<float>")].replace(f'#include "{kernel_name(*k)}.h"', "")
@@ -158,7 +156,7 @@ def phase_build(work, pairs, cxx, flags, ninst, jobs):
         objs = []
         for t, k in entries(pair):
             v = TYPES[t][0]
-            src = os.path.join(source_dir(work, v)[1], kernel_name(*k) + ".C")
+            src = os.path.join(variant_src_dir(work, v)[1], kernel_name(*k) + ".C")
             cpp = os.path.join(bdir, f"{v}__{kernel_name(*k)}.cpp")
             obj = cpp[:-4] + ".o"
             write_if_changed(cpp, f'namespace {v} {{\n#include "{src}"\n}}\n')

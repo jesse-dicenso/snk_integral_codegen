@@ -59,10 +59,10 @@ def vrr_targets_multishell(vLA, vLB):
                             targets.append((lax,lay,laz,lbx,lby,LB-lbx-lby))
     return targets
 
-def do_VRR_multishell(vLA,vLB,same_center,verbose=False):
-    targets = vrr_targets_multishell(vLA, vLB)
+def do_VRR_targets(targets, same_center, verbose=False):
+    """the fully unrolled expression of every target (lax,lay,laz,lbx,lby,lbz)"""
     if verbose:
-        print(f"Evaluating VRR ({len(targets)} final integrals).")
+        print(f"Evaluating VRR ({len(targets)} integrals).")
     vrr_exprs = []
     for ic, (lax,lay,laz,lbx,lby,lbz) in enumerate(targets, 1):
         vrr_exprs.append(do_VRR(lax,lay,laz,lbx,lby,lbz,same_center))
@@ -120,6 +120,16 @@ class _Dag:
         self.assignments.append((sym, expr))
         self.memo[key] = sym
         return sym
+
+def live_only(assignments, outputs):
+    """(assignments, outputs) without the assignments no output needs"""
+    live = set().union(*(e.free_symbols for e in outputs))
+    kept = []
+    for s, e in reversed(assignments):
+        if s in live:
+            kept.append((s, e))
+            live |= e.free_symbols
+    return kept[::-1], outputs
 
 def _vrr_symbols(same_center):
     if same_center:
@@ -310,19 +320,8 @@ def build_HRR_dag(vLA, vLB, same_center, hrr_blist, verbose=False):
         print(f"HRR DAG: {len(outputs)} targets, {len(dag.assignments)} intermediates.")
     return dag.assignments, outputs
 
-def do_HRR_multishell(vLA,vLB,same_center,hrr_blist,verbose=False,unroll_base=True):
-    """unroll_base=False skips the unrolled VRR expressions for the base integrals (returns None
-    for them), for use with build_VRR_dag()."""
-    hrr_bi_exprs = None
-    if unroll_base:
-        if verbose:
-            print(f"Evaluating HRR base integrals via VRR ({len(hrr_blist)} base integrals).")
-        hrr_bi_exprs = []
-        for bic, (lax,lay,laz,lbx,lby,lbz) in enumerate((lqns[:6] for lqns in hrr_blist), 1):
-            hrr_bi_exprs.append(do_VRR(lax,lay,laz,lbx,lby,lbz,same_center))
-            if verbose:
-                print(f"{bic}/{len(hrr_blist)} : Evaluated [{lax},{lay},{laz}|{lbx},{lby},{lbz}]")
-
+def do_HRR_multishell(vLA,vLB,same_center,hrr_blist,verbose=False):
+    """the fully unrolled HRR expression of every integral, on the base integrals base_integral_<k>[g]"""
     targets = vrr_targets_multishell(vLA, vLB)
     if verbose:
         print(f"Evaluating HRR ({len(targets)} final integrals).")
@@ -332,4 +331,4 @@ def do_HRR_multishell(vLA,vLB,same_center,hrr_blist,verbose=False,unroll_base=Tr
         hrr_exprs.append(hrr((lax,lbx,lay,lby,laz,lbz), lax+lay+laz, lbx+lby+lbz))
         if verbose:
             print(f"{ic}/{len(targets)} : Evaluated ({lax},{lay},{laz}|{lbx},{lby},{lbz})")
-    return hrr_bi_exprs, hrr_exprs
+    return hrr_exprs

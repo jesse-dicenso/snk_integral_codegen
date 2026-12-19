@@ -18,11 +18,11 @@ interface. What they do differently:
   up to `[e|0]`, then the HRR to B inside the grid loop (always A -> B: B -> A was up to 35x less accurate).
 * **Cost-model selection** (`method='auto'`, `hrr_method='auto'`): every applicable candidate is built and the
   one with the fewest operations per grid point (`codegen.count_ops`) is kept.
-* **Frame-rotation kernels** (`generate_hrr(..., frame_rotation=True)`, different centers, `frame.py`): in the
+* **Frame-rotation kernels** (`generate_fr`, `FR_<A>_<B>`, different centers, any LA, LB; `frame.py`): in the
   pair frame with AB along z the offset of a grid point across AB is the same for every primitive, so per
   primitive only a 1-D recurrence along AB is needed; it is summed over the primitives in a tile, and the
   transverse expansion, the HRR along AB and the back-rotation to the molecule's Cartesian functions follow once
-  per grid point (`HRR_FR_<A>_<B>`, any LA, LB). See `FRAME_ROTATION_REPORT.md`.
+  per grid point. Called HRR_FR in the reports and result files. See `FRAME_ROTATION_REPORT.md`.
 * **Same center**: `VRR_*_SAMECENTER` (the recurrence) and `HRR_*_SAMECENTER` (base `[LA+LB|0]` summed in a
   tile, then a relabeling).
 * **One algorithm per kernel**: no kernel switches algorithm by nprim; the host chooses the kernel per case
@@ -59,12 +59,12 @@ C16 grid, 116 pairs, 4 runs, flags without `-fopenmp-simd`; geometric means over
 
 | nprim | 1 | 2 | 10 | 30 |
 | --- | --- | --- | --- | --- |
-| different centers, HRR_FR / the faster OS kernel | 0.34 / 0.32 | 0.60 / 0.57 | 1.50 / 1.46 | 2.16 / 2.14 |
+| different centers, FR / the faster OS kernel | 0.34 / 0.32 | 0.60 / 0.57 | 1.50 / 1.46 | 2.16 / 2.14 |
 | different centers, VRR / previous VRR (the stored plans' worth) | 0.96 / 0.96 | 0.97 / 0.97 | 0.96 / 0.96 | 0.96 / 0.97 |
 | same center, HRR / VRR | 0.84 / 0.77 | 1.39 / 1.33 | 1.78 / 1.84 | 1.91 / 1.97 |
 | same center, HRR / previous HRR (vectorized relabel step) | 1.37 / 1.18 | 1.34 / 1.18 | 1.24 / 1.12 | 1.15 / 1.08 |
 
-The kernel-id rules of `../switch_gen.py` are the same for every batch size: different centers HRR_FR from nprim 3
+The kernel-id rules of `../switch_gen.py` are the same for every batch size: different centers FR from nprim 3
 (B = S), 4 (B = P, SP, SS) or 10 (LB ≥ 2), otherwise VRR (HRR for LB ≥ 2, nprim ≥ 2); same center VRR at nprim = 1,
 HRR from 2. They reach 99.4% / 99.7% (128 / 192 points) of the fastest kernel. The forced generator options
 (`results/zen5/simplified/methods/`) are within the timing noise of the defaults except for a few same-center VRR
@@ -78,7 +78,7 @@ kernels. Raw data: `results/zen5/simplified/gb<N>/`, `results/zen5/simplified/me
   (`grid_c16_50-194.txt`: the (50,194) grid of the C16 alkane, 372,092 points; first line the number of
   points, then `x y z w`), integrals per second per (LA, LB, nprim, precision, center, kernel).
   * Pairs: LA >= LB without S|S, LA + LB <= 8 (different centers) and <= 12 (same center), with the SP and SS
-    multishells (116 pairs). Kernel types (`--types`): this generator's `VRR`, `HRR`, `HRR_FR` (different
+    multishells (116 pairs). Kernel types (`--types`): this generator's `VRR`, `HRR`, `FR` (different
     centers), the original generator's (`ORIG_VRR`, `ORIG_HRR`) and the previous generator's (`PREV_VRR`,
     `PREV_HRR`, commit `f413f1e`) — the set `main`, 606 kernels — or this generator's kernels with one option
     forced (`VRR_CSE`, `HRR_STEP_DAG`, ...: the set `methods`, 1,368 kernels). The original and previous
@@ -127,7 +127,7 @@ python bench/grid_summary.py --methods     # the forced options against the defa
 python bench/grid_suite.py --kernels D:SP:0,G:G:1 --work /tmp/w --results /tmp/r    # a few pairs
 python bench/sweep.py --variants orig,ng --cxx g++ --cpu 5 --out /path/to/work
 python bench/summarize.py /path/to/work/results_g++-*.tsv --baseline orig --detail
-python switch_gen.py -o switch_case.C       # kernel-id function and switch body for the host
+python switch_gen.py -o switch_case.C       # kernel-id functions and switch body for the host
 ```
 
 ## Files
@@ -144,4 +144,4 @@ python switch_gen.py -o switch_case.C       # kernel-id function and switch body
 | `FRAME_ROTATION_REPORT.md` | Report of the frame-rotation round: changes, the frame-rotation scheme, verification, results for every pair, rules, accuracy, costs, prompts and console output |
 | `SIMPLIFICATION_REPORT.md` | Report of round 2: SHG, VRR_FR and path search removed, review, vectorization without OpenMP flags, results, the options timed, rules, export, prompts and console output |
 | `results/zen5/` | Raw results (`frame_rotation/`: the frame-rotation round; `simplified/`: round 2) |
-| `../switch_gen.py` | Kernel-id function and switch bodies for the host's kernel dispatch |
+| `../switch_gen.py` | Kernel-id functions (`get_kernel_id_opt`, `get_kernel_id_specific`) and switch body for the host's kernel dispatch |

@@ -1,6 +1,6 @@
 #
-#   Frame rotation for the different-center Cartesian HRR_FR kernels (codegen.generate_hrr(frame_rotation=True);
-#   EXPERIMENTAL). python frame.py --check verifies the construction (see the end).
+#   Frame rotation: the bodies of the FR kernels (codegen.generate_fr; different centers, Cartesian; EXPERIMENTAL).
+#   python frame.py --check verifies the construction (see the end).
 #
 #   For a different-center pair P - A = -(b/p) AB is parallel to AB for every primitive pair. In the frame
 #   r' = Q r, Q = Ry(-theta) Rz(-phi) (rows e1 = (cth cphi, cth sphi, -sth), e2 = (-sphi, cphi, 0), e3 = n =
@@ -21,18 +21,18 @@
 #                r = Rz(phi) u (blocks of equal z power); a degree-n block is (n+1) x (n+1), its entries are
 #                polynomials in cos / sin, computed per call (in double)
 #
-#   Kernel HRR_FR_<A>_<B> (tiled: per tile the coords (tx, ty, tz_0) of primitive 0, the accumulated values of
+#   Kernel FR_<A>_<B> (tiled: per tile the coords (tx, ty, tz_0) of primitive 0, the accumulated values of
 #   every primitive, then the finish once per grid point). It assumes physical inputs (P - A parallel to AB) and
 #   P - G_p = P - G_0 + (PA_p - PA_0).
 #
 #   Everything is exact (SymPy integers; the rotation entries are per-call symbols).
 #
 
-from math import comb, factorial
+from math import factorial
 
 from sympy import Add, Symbol, sympify
 
-from recurrences import _Dag, tpi_times
+from recurrences import _Dag, _dec, live_only, tpi_times
 
 SHELLS = "SPDFGHIJKLMNO"
 
@@ -80,16 +80,15 @@ def lincomb(dag, key, terms):
 #   per-call scalars (members of the kernel's frame struct, set by the setup from AB in double):
 #       zy_n0..2 = n, zy_qx0..2 = -e1, zy_qy0..1 = -e2[:2], zy_qz0..2 = -n, zy_r = |AB|,
 #       ry<L>_<m>_<k> / rz<L>_<a>_<m>: the entries of the two rotation stages for shells of angular momentum L
-#   per-primitive scalars: zy_pa = n.PA, zy_dpa = zy_pa - zy_pa0 (PRIM_SCALARS; zy_pa0 = n.PA of primitive 0, a
-#   member set by the kernel)
-#   grid values: PG<c>[g] (P - G of primitive 0, for the coords), fx[g], fy[g], fz[g] (the tile's G' - P'_0)
+#   per-primitive scalars (PRIM_SCALARS, always used together): zy_pa = n.PA, zy_dpa = zy_pa - zy_pa0 (zy_pa0 = n.PA of
+#   primitive 0, a member set by the kernel)
+#   grid values: pg<c>[g] (P - G of primitive 0, for the coords), fx[g], fy[g], fz[g] (the tile's G' - P'_0)
 
-PG = [Symbol(f"PG{c}[g]") for c in "xyz"]
 FCOORD = [Symbol(f"f{c}[g]") for c in "xyz"]
 
 def coords_exprs():
     """G' - P' from P - G (of primitive 0): [x', y', z']"""
-    s = Symbol
+    s, PG = Symbol, [Symbol(f"pg{c}[g]") for c in "xyz"]
     return [s("zy_qx0") * PG[0] + s("zy_qx1") * PG[1] + s("zy_qx2") * PG[2],
             s("zy_qy0") * PG[0] + s("zy_qy1") * PG[1],
             s("zy_qz0") * PG[0] + s("zy_qz1") * PG[1] + s("zy_qz2") * PG[2]]
@@ -97,20 +96,10 @@ def coords_exprs():
 def boys(m):
     return Symbol(f"scaled_boys_{m}[g]")
 
-def pt_fn(dag):
-    """i -> G' - P' of this primitive, component i, from the tile's coords (z shifted per primitive)"""
-    shift = [0, 0, Symbol("zy_dpa")]
-    def pt(i):
-        e = FCOORD[i] - shift[i]
-        if e.is_Symbol:
-            return e
-        hit = dag.get(('pt', i))
-        return hit if hit is not None else dag.add(('pt', i), e)
-    return pt
-
-def sep_prim(dag, pt):
+def sep_prim(dag):
     """key (n, J, ez) -> delta^J Z^(n)_J(ez), from the 1-D OS recurrence along z"""
-    a, tz, htpi = Symbol("zy_pa"), pt(2), Symbol("htpi")
+    a, htpi = Symbol("zy_pa"), Symbol("htpi")
+    tz = dag.add('tz', FCOORD[2] - Symbol("zy_dpa"))        # G' - P' of this primitive along z
     def W(n, ez):
         if ez == 0:
             return boys(n)
@@ -247,22 +236,6 @@ def back_rotation(dag, cart, la, lb, tag=()):
 #   Kernel bodies                   #
 #####################################
 
-class Body:
-    """raw DAG of a body: assignments [(Symbol, expr)] (dead ones dropped) and outputs"""
-    def __init__(self, assignments, outputs):
-        live = set()
-        for o in outputs:
-            live |= sympify(o).free_symbols
-        kept = []
-        for s, e in reversed(assignments):
-            if s in live:
-                kept.append((s, e))
-                live |= e.free_symbols
-        self.assignments, self.outputs = kept[::-1], list(outputs)
-    def count(self):
-        from codegen import count_ops
-        return count_ops(self.assignments, self.outputs)[0]
-
 def _post(dag, vLA, vLB, accf, tx, ty, xfirst):
     """the Cartesian integrals in kernel order after the contraction; accf(block, key) -> accumulated value"""
     per_block = {}
@@ -271,42 +244,35 @@ def _post(dag, vLA, vLB, accf, tx, ty, xfirst):
         per_block[b] = back_rotation(dag, cart, la, lb, tag=(b,))
     return assemble(vLA, vLB, per_block)
 
-def tiled_bodies(vLA, vLB):
+def fr_bodies(vLA, vLB):
     """
-    HRR_FR_<A>_<B>: {'prim': Body (per primitive: the accumulated values, ratios not applied), 'ratio': ratio
-    index of each accumulated value, 'fin': Body (from base_integral_<k>[g], fx[g], fy[g]), 'coords': Body (fx,
-    fy, fz of primitive 0 from P - G), 'xfirst': transverse sum order}; the cheaper transverse order
+    FR_<A>_<B>: (prim, ratio indices, fin) with prim and fin as (assignments, outputs): the values accumulated per
+    primitive (ratios not applied) with the ratio index of each, and the integrals from these values
+    (base_integral_<k>[g]) and fx[g], fy[g]; the cheaper order of the transverse sums
     """
-    vLA, vLB = tuple(vLA), tuple(vLB)
+    from codegen import count_ops           # imported here: codegen imports frame
     best = None
     for xfirst in (True, False):
-        used, index = [], {}
-        def accf(b, key):
-            if (b, key) not in index:
-                index[(b, key)] = len(used)
-                used.append((b, key))
-            return Symbol(f"base_integral_{index[(b, key)]}[g]")
+        index = {}                          # (block, key) -> k of base_integral_<k>, in the order of first use
+        accf = lambda b, key: Symbol(f"base_integral_{index.setdefault((b, key), len(index))}[g]")
         dag = _Dag(prefix="t")
-        fin = Body(dag.assignments, _post(dag, vLA, vLB, accf, FCOORD[0], FCOORD[1], xfirst))
-        if best is None or fin.count() < best[0].count():
-            best = (fin, used, xfirst)
-    fin, used, xfirst = best
+        outputs = _post(dag, vLA, vLB, accf, FCOORD[0], FCOORD[1], xfirst)
+        fin = live_only(dag.assignments, outputs)
+        ops = count_ops(*fin)[0]
+        if best is None or ops < best[0]:
+            best = (ops, fin, list(index))
+    _, fin, used = best
     dag = _Dag(prefix="r")
-    val = sep_prim(dag, pt_fn(dag))
+    val = sep_prim(dag)
     ratio = {b: r for b, _, _, r in blocks(vLA, vLB)}
-    prim = Body(dag.assignments, [val(key) for _, key in used])
-    return {'prim': prim, 'ratio': [ratio[b] for b, _ in used], 'fin': fin, 'coords': Body([], coords_exprs()),
-            'xfirst': xfirst}
+    return live_only(dag.assignments, [val(key) for _, key in used]), [ratio[b] for b, _ in used], fin
 
 #####################################
 #   Per-call setup (C++)            #
 #####################################
 
-# per-primitive scalars: name -> (C++ definition, frame members and scalars it needs)
-PRIM_SCALARS = {
-    "zy_pa": ("fr.zy_n0*v_PAx[prim] + fr.zy_n1*v_PAy[prim] + fr.zy_n2*v_PAz[prim]", ["zy_n0", "zy_n1", "zy_n2"]),
-    "zy_dpa": ("zy_pa - fr.zy_pa0", ["zy_pa", "zy_pa0"]),
-}
+PRIM_SCALARS = ["const T zy_pa = fr.zy_n0*v_PAx[prim] + fr.zy_n1*v_PAy[prim] + fr.zy_n2*v_PAz[prim];",
+                "const T zy_dpa = zy_pa - fr.zy_pa0;"]
 FRAME_DEFS = {"zy_n0": "sth*cphi", "zy_n1": "sth*sphi", "zy_n2": "cth",
               "zy_qx0": "-cth*cphi", "zy_qx1": "-cth*sphi", "zy_qx2": "sth", "zy_qy0": "sphi", "zy_qy1": "-cphi",
               "zy_qz0": "-sth*cphi", "zy_qz1": "-sth*sphi", "zy_qz2": "-cth", "zy_r": "nab"}
@@ -317,29 +283,7 @@ def is_member(name):
 
 def members_of(names):
     """frame struct members needed by a body that uses names (directly or through PRIM_SCALARS)"""
-    out = set()
-    for n in names:
-        if is_member(n):
-            out.add(n)
-        elif n in PRIM_SCALARS:
-            out |= {d for d in PRIM_SCALARS[n][1] if is_member(d)}
-    return out
-
-def prim_scalar_lines(names):
-    """C++ declarations of the per-primitive scalars in names (and the ones they depend on), in order"""
-    lines, done = [], set()
-    def need(n):
-        if n in done:
-            return
-        done.add(n)
-        for d in PRIM_SCALARS[n][1]:
-            if d in PRIM_SCALARS:
-                need(d)
-        lines.append(f"const T {n} = {PRIM_SCALARS[n][0]};")
-    for n in sorted(names):
-        if n in PRIM_SCALARS:
-            need(n)
-    return lines
+    return {n for n in names if is_member(n)} | ({"zy_n0", "zy_n1", "zy_n2", "zy_pa0"} if "zy_pa" in names else set())
 
 def _poly_c(poly, c, s):
     """C++ (double) of sum coef c^pc s^ps, with power arrays c[], s[]"""
@@ -402,9 +346,6 @@ def evaluate(assignments, outputs, values):
         vals[s.name] = ev(e)
     return [ev(sympify(o)) for o in outputs]
 
-def _dec(t, d):
-    t = list(t); t[d] -= 1; return tuple(t)
-
 def os_reference(la, lb, sb, tpi, PA, PB, PGv):
     """{(a, b): [a|b]} by the two-center OS recurrence, one primitive"""
     memo = {}
@@ -452,7 +393,7 @@ def frame_values(AB, ls):
 
 def check_kernel(vLA, vLB, nprim=3, seed=0):
     """
-    max relative error (50-digit arithmetic, about 1e-45 if exact) of the HRR_FR bodies (coords of primitive 0,
+    max relative error (50-digit arithmetic, about 1e-45 if exact) of the FR bodies (coords of primitive 0,
     accumulation, finish) against the OS recurrence, for random physically consistent inputs (P_p - A = -t_p AB, P - G_p = P - G_0 + PA_p - PA_0)
     """
     import mpmath as mp
@@ -478,7 +419,7 @@ def check_kernel(vLA, vLB, nprim=3, seed=0):
         v = {f"scaled_boys_{n}[g]": x for n, x in enumerate(sb)}
         v.update({"tpi": tpi, "htpi": tpi / 2})
         v.update({f"tpi_{c}": c * tpi for c in range(2, 2 * D + 2)})
-        v.update({f"PG{c}[g]": PGv[i] for i, c in enumerate("xyz")})
+        v.update({f"pg{c}[g]": PGv[i] for i, c in enumerate("xyz")})
         pa = fv["zy_n0"] * PA[0] + fv["zy_n1"] * PA[1] + fv["zy_n2"] * PA[2]
         pa0 = fv["zy_n0"] * PA0[0] + fv["zy_n1"] * PA0[1] + fv["zy_n2"] * PA0[2]
         v.update({"zy_pa": pa, "zy_dpa": pa - pa0})
@@ -494,15 +435,15 @@ def check_kernel(vLA, vLB, nprim=3, seed=0):
         ref = r if ref is None else [x + y for x, y in zip(ref, r)]
     ref = [x * w for x, w in zip(ref, out_ratio)]
     scale = max(abs(x) for x in ref)
-    tb = tiled_bodies(vLA, vLB)
+    prim, ratio_idx, fin = fr_bodies(vLA, vLB)
     v0 = values(prims[0])
-    co = {FCOORD[i].name: x for i, x in enumerate(evaluate([], tb['coords'].outputs, v0))}
+    co = {FCOORD[i].name: x for i, x in enumerate(evaluate([], coords_exprs(), v0))}
     acc = None
     for p in prims:
-        a = evaluate(tb['prim'].assignments, tb['prim'].outputs, {**values(p), **co})
+        a = evaluate(*prim, {**values(p), **co})
         acc = a if acc is None else [x + y for x, y in zip(acc, a)]
-    vals = {**v0, **co, **{f"base_integral_{k}[g]": x * ratios[-1 if r is None else r] for k, (x, r) in enumerate(zip(acc, tb['ratio']))}}
-    got = evaluate(tb['fin'].assignments, tb['fin'].outputs, vals)
+    vals = {**v0, **co, **{f"base_integral_{k}[g]": x * ratios[-1 if r is None else r] for k, (x, r) in enumerate(zip(acc, ratio_idx))}}
+    got = evaluate(*fin, vals)
     return max(abs(g - r) for g, r in zip(got, ref)) / scale
 
 def _pairs(lmax):
@@ -515,7 +456,7 @@ if __name__ == "__main__":
     import argparse
     import time
     ap = argparse.ArgumentParser(description="exact checks of the frame-rotation kernels")
-    ap.add_argument("--check", action="store_true", help="the HRR_FR bodies of every pair against OS (50 digits)")
+    ap.add_argument("--check", action="store_true", help="the FR bodies of every pair against OS (50 digits)")
     ap.add_argument("--lmax", type=int, default=8, help="LA + LB <= lmax, both orders (default 8)")
     a = ap.parse_args()
     if a.check:

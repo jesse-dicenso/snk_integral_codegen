@@ -31,7 +31,7 @@ import subprocess
 import sys
 import time
 
-from common import GENERATOR_FILES, REPO_DIR, export_generator, generate_command, has_hrr, hrr_signature, kernel_name, kernel_sizes
+from common import GENERATOR_FILES, REPO_DIR, call_expr, export_generator, generate_command, has_kernel, kernel_name, kernel_sizes
 
 # variant -> (generator source: git commit or None for the working tree, generator kwargs)
 VARIANTS = {
@@ -196,24 +196,9 @@ def all_kernels(lmax, kinds, centers):
         for sc in centers:
             for LA in range(lmax + 1):
                 for LB in range(lmax + 1 - LA):
-                    if has_hrr(kind, SHELLS[LA], SHELLS[LB], sc):
+                    if has_kernel(kind, SHELLS[LA], SHELLS[LB], sc):
                         out.append((kind, SHELLS[LA], SHELLS[LB], sc))
     return out
-
-def call_expr(ns, kernel, out, base, inp, ptrs=False):
-    """C++ call of a generated kernel; out / base are pointers, inp an Inputs<> lvalue (or a Ptrs<> if ptrs)"""
-    kind, A, B, sc = kernel
-    nrat = kernel_sizes(*kernel)[3]
-    d = "" if ptrs else ".data()"
-    s = f"{ns}::{kernel_name(*kernel)}<T>({out}, "
-    if hrr_signature(kind):
-        s += f"{base}, "
-    s += f"{inp}.boys{d}, {inp}.p{d}, {inp}.PGx{d}, {inp}.PGy{d}, {inp}.PGz{d}, "
-    if not sc:
-        s += f"{inp}.PAx{d}, {inp}.PAy{d}, {inp}.PAz{d}, {inp}.ABx, {inp}.ABy, {inp}.ABz, "
-    if nrat > 0:
-        s += f"{inp}.ratios{d}, "
-    return s + "nprim, gb)"
 
 def file_hash(*parts):
     h = hashlib.sha256()
@@ -553,7 +538,7 @@ def main():
     ap.add_argument("--variants", default="orig,ng", help=f"first is the baseline; from {','.join(VARIANTS)}")
     ap.add_argument("--ref-variant", default="ng1", help="variant whose long double instantiation is the accuracy reference")
     ap.add_argument("--lmax", type=int, default=8, help="all kernels with LA + LB <= lmax")
-    ap.add_argument("--kinds", default="VRR,HRR", help="from VRR, HRR, HRR_FR (different centers)")
+    ap.add_argument("--kinds", default="VRR,HRR", help="from VRR, HRR, FR (different centers; only with variants of this generator: --variants ng,... --ref-variant ng)")
     ap.add_argument("--centers", default="0,1", help="0 = different center, 1 = same center")
     ap.add_argument("--kernels", default=None, help="explicit list KIND:A:B:sc,... (overrides --lmax/--kinds/--centers)")
     ap.add_argument("--cxx", default="g++", help="comma separated compilers")

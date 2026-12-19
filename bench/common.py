@@ -44,13 +44,13 @@ sys.path.insert(0, gen_dir)
 import multishells
 multishells.MULTISHELLS.update({k: tuple(v) for k, v in spec["extra"].items()})
 import codegen
-for kind, A, B, sc, kw in spec["kernels"]:                # kind: VRR, HRR or HRR_FR
-    f = codegen.generate_hrr if kind.startswith("HRR") else codegen.generate_vrr
+for kind, A, B, sc, kw in spec["kernels"]:
+    f = getattr(codegen, "generate_" + kind.lower())        # kind: VRR, HRR or FR
     accepted = inspect.signature(f).parameters   # e.g. hrr_method only exists for generate_hrr (and older generators)
     kw = {k: v for k, v in kw.items() if k in accepted}
-    if kind == "HRR_FR":
-        kw["frame_rotation"] = True
-    f(A, B, sc, out_dir, False, **kw)
+    if "same_center" in accepted:                # not generate_fr: different centers only
+        kw["same_center"] = sc
+    f(A, B, dname=out_dir, **kw)
 '''
 
 def generate_command(gen_dir, out_dir, kernels, kwargs):
@@ -64,28 +64,24 @@ def generate_async(gen_dir, out_dir, kernels, kwargs):
     os.makedirs(out_dir, exist_ok=True)
     return subprocess.Popen(generate_command(gen_dir, out_dir, kernels, kwargs))
 
-#   kernel kinds: VRR, HRR (both centers), HRR_FR (frame rotation, different centers)
+#   kernel kinds: VRR, HRR (both centers), FR (frame rotation, different centers)
 
 def kernel_name(kind, A, B, sc):
     return f"{kind}_{A}_{B}" + ("_SAMECENTER" if sc else "")
-
-def hrr_signature(kind):
-    """kernels with the HRR argument list (base_integrals after integrals)"""
-    return kind.startswith("HRR")
 
 def kernel_sizes(kind, A, B, sc):
     """(number of cartesian integrals, number of HRR base integrals (0 for VRR), Nmax, number of ratios)"""
     vLA, vLB = multishell(A), multishell(B)
     nci = sum((x+1)*(x+2)*(y+1)*(y+2)//4 for x in vLA for y in vLB)
     nbase = 0
-    if kind == "HRR":                   # the OS HRR kernels' base integrals (HRR_FR does not use the buffer)
+    if kind == "HRR":                   # the OS HRR kernels' base integrals (FR does not use the buffer)
         nbase = sum(sum((L+1)*(L+2)//2 for L in ([x+y] if sc else range(max(x, y), x+y+1)))
                     for x in vLA for y in vLB)
     return nci, nbase, max(vLA) + max(vLB), len(vLA)*len(vLB) - 1
 
-def has_hrr(kind, A, B, sc=False):
-    """whether the kernel exists: OS HRR kernels need LA, LB > 0, HRR_FR different centers"""
-    if kind == "HRR_FR":
+def has_kernel(kind, A, B, sc=False):
+    """whether the kernel exists: OS HRR kernels need LA, LB > 0, FR different centers"""
+    if kind == "FR":
         return not sc
     return kind != "HRR" or (max(multishell(A)) > 0 and max(multishell(B)) > 0)
 
@@ -97,18 +93,19 @@ def parse_kernels(text):
         out.append((kind.upper(), A, B, sc == "1"))
     return out
 
-def kernel_call(ns, kind, A, B, sc, out, base, inputs="in."):
-    """C++ call expression of a generated kernel with the harness's buffers."""
-    nrat = kernel_sizes(kind, A, B, sc)[3]
-    i = inputs
-    s = f"{ns}::{kernel_name(kind, A, B, sc)}<T>({out}.data(), "
-    if hrr_signature(kind):
-        s += f"{base}.data(), "
-    s += f"{i}boys.data(), {i}p.data(), {i}PGx.data(), {i}PGy.data(), {i}PGz.data(), "
+def call_expr(ns, kernel, out, base, inp, ptrs=False):
+    """C++ call of a generated kernel; out / base are pointers, inp an Inputs<> lvalue (or a Ptrs<> if ptrs)"""
+    kind, A, B, sc = kernel
+    nrat = kernel_sizes(*kernel)[3]
+    d = "" if ptrs else ".data()"
+    s = f"{ns}::{kernel_name(*kernel)}<T>({out}, "
+    if kind != "VRR":               # HRR and FR: the HRR argument list
+        s += f"{base}, "
+    s += f"{inp}.boys{d}, {inp}.p{d}, {inp}.PGx{d}, {inp}.PGy{d}, {inp}.PGz{d}, "
     if not sc:
-        s += f"{i}PAx.data(), {i}PAy.data(), {i}PAz.data(), {i}ABx, {i}ABy, {i}ABz, "
+        s += f"{inp}.PAx{d}, {inp}.PAy{d}, {inp}.PAz{d}, {inp}.ABx, {inp}.ABy, {inp}.ABz, "
     if nrat > 0:
-        s += f"{i}ratios.data(), "
+        s += f"{inp}.ratios{d}, "
     return s + "nprim, gb)"
 
 # C++ inputs struct shared by the harnesses: random values in realistic ranges

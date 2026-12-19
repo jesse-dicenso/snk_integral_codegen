@@ -3,6 +3,9 @@
 > Prototype branch `frame_rotation`, not to be merged. All timings on an AMD Threadripper 9960X (Zen 5), GCC
 > 15.2.1, with the grid-suite protocol. Do not use the generated kernels in production before validating them in the
 > host code.
+>
+> Names since this report: `HRR_FR_<A>_<B>` is now `FR_<A>_<B>` (`generate_fr`, without the keyword `frame_rotation`);
+> `snk_kernel_id()` is `get_kernel_id_opt()`.
 
 Contents: [1. Summary](#1-summary) · [2. What changed](#2-what-changed) · [3. Verification](#3-verification) · [4. Benchmark protocol](#4-benchmark-protocol) · [5. Results](#5-results) · [6. The generator options, timed](#6-the-generator-options-timed) · [7. Kernel choice: rules and switch](#7-kernel-choice-rules-and-switch) · [8. Export](#8-export) · [9. Generation, compile cost and code size](#9-generation-compile-cost-and-code-size) · [10. Observations and possible next steps](#10-observations-and-possible-next-steps) · [11. Prompts and console output](#11-prompts-and-console-output)
 

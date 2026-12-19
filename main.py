@@ -19,12 +19,12 @@
 #       HRR_A_B             different center: base integrals [LA+LB|0] (and lower) summed over the
 #                           primitive pairs, then the horizontal recurrence once per grid point.
 #       HRR_A_B_SAMECENTER  the same for A = B (the HRR is a relabeling). Only if both shells have L > 0.
-#       HRR_FR_A_B          (frame_rotation=True, different center) in the pair frame with AB along z
+#       FR_A_B              (frame rotation, different center) in the pair frame with AB along z
 #                           (frame.py): per primitive a 1-D recurrence along AB, summed over the primitives
 #                           in a tile, then the z-HRR, the transverse expansion and the rotation back to the
 #                           Cartesian functions of the molecule once per grid point (any LA, LB)
 #   Every kernel uses one algorithm for every nprim; the host chooses the kernel per case (switch_gen.py).
-#   HRR_FR assumes P - A parallel to AB (any physical pair) and that the primitives' P - G differ by their
+#   FR assumes P - A parallel to AB (any physical pair) and that the primitives' P - G differ by their
 #   P - A (it reads P - G of the first primitive only).
 #
 #   The options below change how a kernel computes, never its interface:
@@ -33,16 +33,15 @@
 #                     [different center: v_PAx, v_PAy, v_PAz, ABx, ABy, ABz,]
 #                     [multishells: v_ratios,] nprim, gb_size
 #       HRR kernels:  the same with base_integrals after integrals (not used: the kernels accumulate in an
-#                     on-stack tile); HRR_FR has the arguments of an HRR kernel
+#                     on-stack tile); FR has the arguments of an HRR kernel
 #
-#   Options of generate_vrr / generate_hrr (keyword arguments; README.md has the full description):
+#   Options of generate_vrr / generate_hrr / generate_fr (keyword arguments; README.md has the full description):
 #
-#       method            'auto' | 'cse' | 'dag' | 'hgp': how the per-primitive part is built (VRR / HRR)
+#       method            'auto' | 'cse' | 'dag' | 'hgp': how the per-primitive part is built (not generate_fr)
 #       hrr_method        (generate_hrr only) 'auto' | 'cse' | 'dag': the final HRR step
 #       store_order       'auto' | 'end' | 'greedy': statement order in the grid loop
 #       greedy_min_live   threshold of store_order='auto' (default 32)
 #       tile_bytes        scratch tile size in bytes (default 16384)
-#       frame_rotation    (generate_hrr, different center) the HRR_FR kernel instead of the OS one
 #
 #   Compile-time macros of the generated code (override with -D..., no regeneration needed):
 #
@@ -94,10 +93,10 @@ def hrr(d):
     codegen.generate_hrr("G", "S", same_center=False, dname=d + "/none", verbose=True)
 
 def frame_rotation(d):
-    # Different centers in the pair frame (frame.py): HRR_FR_* (any LA, LB; the P|S case: 4 operations and 2
+    # Different centers in the pair frame (frame.py): FR_* (any LA, LB; the P|S case: 4 operations and 2
     # accumulated values per primitive). verbose prints the operation counts.
-    codegen.generate_hrr("G", "F", same_center=False, dname=d, verbose=True, frame_rotation=True)
-    codegen.generate_hrr("P", "S", same_center=False, dname=d, verbose=True, frame_rotation=True)
+    codegen.generate_fr("G", "F", dname=d, verbose=True)
+    codegen.generate_fr("P", "S", dname=d, verbose=True)
 
 def multishells(d):
     # A multishell groups shells that share their exponents (SP of Pople basis sets, SS of larger
@@ -109,7 +108,7 @@ def multishells(d):
     codegen.generate_hrr("SPD", "P", same_center=True, dname=d, verbose=True)
     codegen.generate_hrr("SPD", "SP", same_center=False, dname=d, verbose=True)
     codegen.generate_vrr("D", "SS", same_center=False, dname=d, verbose=True)
-    codegen.generate_hrr("D", "SS", same_center=False, dname=d, verbose=True, frame_rotation=True)
+    codegen.generate_fr("D", "SS", dname=d, verbose=True)
 
 EXAMPLES = {f.__name__: f for f in (vrr_diff, statement_order_and_tiles, same_center, hrr, frame_rotation, multishells)}
 
